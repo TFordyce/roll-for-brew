@@ -183,7 +183,7 @@ export async function resolvePendingSpellDieInAppAction(formData: FormData) {
 
   const supabase = await createClient();
   try {
-    await resolvePendingSpellDieInApp(supabase, castId);
+    await resolvePendingSpellDieInApp(supabase, roundId, castId);
   } catch (error) {
     if (!isStaleRoundError(error)) throw error;
     revalidateRoundSurfaces();
@@ -216,7 +216,7 @@ export async function resolvePendingSpellDieManualAction(
 
   const supabase = await createClient();
   try {
-    await resolvePendingSpellDieManual(supabase, castId, value);
+    await resolvePendingSpellDieManual(supabase, roundId, castId, value);
   } catch (error) {
     return resolveSpellCastError(error);
   }

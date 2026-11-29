@@ -646,6 +646,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rounds/{roundId}/casts/{castId}/die/roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resolvePendingSpellDieInApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/casts/{castId}/die": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["resolvePendingSpellDieManual"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/revolt-pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setTeaPartyRevoltTarget"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/courage-tokens/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["spendCourageToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -726,6 +790,12 @@ export interface components {
             giverDisplayName: string;
             dice: string;
         };
+        DieRollResponse: {
+            /** Format: int32 */
+            value: number | string;
+            /** Format: int64 */
+            version: null | number | string;
+        };
         DispellableRow: {
             /** Format: uuid */
             effectId: string;
@@ -755,6 +825,10 @@ export interface components {
             polarity: string;
             /** Format: int32 */
             roundsRemaining: null | number | string;
+        };
+        EnterDieRequest: {
+            /** Format: int32 */
+            value: null | number | string;
         };
         EnterRoomResponse: {
             /** Format: uuid */
@@ -945,6 +1019,9 @@ export interface components {
         RecordDrawRequest: {
             trigger: string;
         };
+        RevoltPickRequest: {
+            targetPlayerId: string;
+        };
         RollAsRequest: {
             playerId: string;
         };
@@ -1006,6 +1083,12 @@ export interface components {
             hasVoted: boolean;
             canVote: boolean;
             waitedOn: boolean;
+        };
+        SpendResponse: {
+            /** Format: uuid */
+            castId: string;
+            /** Format: int64 */
+            version: null | number | string;
         };
         StartRoundRequest: {
             /** Format: uuid */
@@ -2031,6 +2114,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+        };
+    };
+    resolvePendingSpellDieInApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+                castId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DieRollResponse"];
+                };
+            };
+        };
+    };
+    resolvePendingSpellDieManual: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+                castId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterDieRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+        };
+    };
+    setTeaPartyRevoltTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevoltPickRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+        };
+    };
+    spendCourageToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendResponse"];
                 };
             };
         };

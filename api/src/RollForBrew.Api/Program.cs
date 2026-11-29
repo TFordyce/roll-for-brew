@@ -59,6 +59,7 @@ app.MapRoundCommands();
 app.MapRolls();
 app.MapDraws();
 app.MapCasting();
+app.MapSpellDice();
 app.Run();
 
 public partial class Program;

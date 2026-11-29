@@ -57,6 +57,12 @@ public sealed record MergeCastInputs(Guid RoundId, Guid CardInstanceId, string C
 /// <summary>A deferred target is named: the cast stops waiting on it.</summary>
 public sealed record SetCastTarget(Guid CastId, string TargetPlayerId) : Write;
 
+// Spell dice, Revolt Pick, Courage Token (#556). One statement each in WritePersister.
+/// <summary>A Pending Spell Die is rolled or entered: its raw, unsigned total lands in <c>cast_inputs.dice_roll</c>.</summary>
+public sealed record SetCastDiceRoll(Guid CastId, int DiceRoll) : Write;
+/// <summary>The Tea Party Revolt pick fills every outstanding Revolt cast and stamps who picked.</summary>
+public sealed record PickRevoltTarget(IReadOnlyList<Guid> CastIds, string TargetPlayerId, string PickedBy) : Write;
+
 public static class Committer
 {
     public static IReadOnlyList<Write> Commit(Resolution resolution)

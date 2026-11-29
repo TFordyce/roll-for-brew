@@ -115,6 +115,12 @@ public static class ProblemCatalog
         ["active_effect_not_found"] = (ProblemClass.Missing, "Active effect not found."),
         ["effect_undispellable"] = (ProblemClass.Rule, "That effect cannot be dispelled."),
         ["active_effect_not_in_room"] = (ProblemClass.Rule, "That active effect is not in this room."),
+        ["not_die_target"] = (ProblemClass.Auth, "Only the affected player can resolve this die."),
+        ["no_pending_spell_die"] = (ProblemClass.State, "This cast has no pending die to resolve."),
+        ["die_value_out_of_range"] = (ProblemClass.Input, "That total is not possible on these dice."),
+        ["no_revolt_pick_outstanding"] = (ProblemClass.State, "No Tea Party Revolt pick is outstanding."),
+        ["revolt_picker_not_ready"] = (ProblemClass.State, "Not everyone has rolled yet."),
+        ["not_revolt_picker"] = (ProblemClass.Auth, "Only the lowest roller can choose who makes tea."),
     };
 
     public static ProblemException FromRefusal(CommandRefusal e) =>
