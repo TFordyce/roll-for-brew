@@ -69,7 +69,7 @@ What the pages do (shells around `RoomViewProvider` + `RoomScreen`):
 * One store (`src/lib/room/roomViewStore.ts`) holds the view. A response lands only if its request sequence is newer **and** its `version` is not lower (equal is accepted: `rooms.version` is not bumped by SQL writes yet). Refetches coalesce into one follow-up.
 * One channel listener refetches on the old broadcast names and `room-changed`; the store also refetches on resubscribe, tab visible and when `nextStallDeadline` passes. No polling, no `router.refresh()`.
 * The panels' own `refresh` calls go through `useRoomRefresh()`: `store.refetch()` under the provider, `router.refresh()` otherwise.
-* Interim `enforceStall(roomId)` (`src/app/rounds/enforceStall.ts`) runs the stall timeout and the replay auto-decline on mount, resync and the deadline timer. Delete it with slice 7 (StallCheck).
+* Interim `enforceStall(roomId)` (`src/app/rounds/enforceStall.ts`) runs the stall timeout and the replay auto-decline on mount, resync and the deadline timer. Since slice 7 (#561) it stands down for a room whose `stallCheck` flag is on, because the view then enforces stalls itself. It is deleted with #562.
 * The view drops a round the moment it resolves, so `RoomScreen` keeps `RoundReveal` mounted until its results timer fires (`onRevealed` / `onResultsDone`).
 * The Test Room now shows the same panels as the home page (rating aside), driven by `viewer.panels`; its "Roll For" list is read from SQL in the browser (`LiveRollForOthers`) because the view has no per-other-player roll duties.
 
@@ -92,3 +92,7 @@ Slices `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow` a
 ## Reaction casts and the card swap (#559, human step, not run by the agent)
 
 Slices `castReactionSpellCard` and `resolveCardSwap`, seeded off by migration `0175`, globally and for the Test Room. `castReactionSpellCard` (`reactionWindow.ts`) decides with `useApiForRound`. `resolveCardSwap` (`spellCards.ts`) has no round, so it decides by room with `isPortEnabled(…, roomId)`, and with no room id it stays on the `.rpc`. Either way the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `reaction-cast-bridges.md`.
+
+## Stall enforcement (#561, human step, not run by the agent)
+
+Slice `stallCheck`, seeded off by migration `0177`, globally and for the Test Room. It is room-scoped: on for a room, `GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, and the interim `enforceStall` server action stands down for that room. C# and TS read the same row. Flip SQL, rollback and the bridges: `stall-check-bridges.md`.

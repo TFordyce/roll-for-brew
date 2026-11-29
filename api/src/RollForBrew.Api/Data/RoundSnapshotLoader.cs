@@ -84,7 +84,9 @@ public static class RoundSnapshotLoader
               from public.spell_reaction_skip_votes t
              where t.window_id in (select id from public.spell_reaction_windows where round_id in (select id from room_rounds))),
           'modifier_adjustments', (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]')
-              from public.modifier_adjustments t where t.room_id = @room)
+              from public.modifier_adjustments t where t.room_id = @room),
+          'pending_round_replays', (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.round_id), '[]')
+              from public.pending_round_replay t where t.room_id = @room)
         )::text
         """;
 }

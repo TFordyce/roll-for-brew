@@ -46,10 +46,14 @@ public sealed record ModifierAdjustmentRow(Guid Id, Guid RoomId, string TargetPl
 /// <summary>A Reaction Window. The trailing columns default for fixtures that predate them (#558).</summary>
 public sealed record ReactionWindowRow(
     Guid Id, Guid RoundId, int Layer, string Status, int PollRound = 1,
-    DateTimeOffset OpenedAt = default, DateTimeOffset PollRoundStartedAt = default);
+    DateTimeOffset OpenedAt = default, DateTimeOffset PollRoundStartedAt = default, DateTimeOffset? ClosedAt = null);
 
 /// <summary>A pass (own, or an auto-pass by vote or timeout) in one poll round of a window (#558).</summary>
 public sealed record ReactionPassRow(Guid WindowId, int PollRound, string PlayerId, string Reason = "pass");
 
 /// <summary>A Skip vote in one poll round of a window (#558).</summary>
 public sealed record ReactionSkipVoteRow(Guid WindowId, int PollRound, string PlayerId);
+
+/// <summary>A Round Replay decision the caster still owes (0090). The stall clock auto-declines it
+/// after 5 minutes (#561).</summary>
+public sealed record PendingRoundReplayRow(Guid RoundId, Guid RoomId, string CasterId, DateTimeOffset CreatedAt);

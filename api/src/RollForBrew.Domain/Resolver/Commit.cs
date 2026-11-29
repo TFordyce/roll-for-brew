@@ -81,6 +81,12 @@ public sealed record SetCastRedirectedTo(Guid CastId, Guid RedirectCastId) : Wri
 /// <summary>Keep-or-swap, keeping the new card: the pending instance becomes the held one.</summary>
 public sealed record HoldPendingCard(Guid InstanceId) : Write;
 
+// Stall recovery (#561). One statement in WritePersister.
+/// <summary>resolve_stalled_pending_forced_reroll_casts / resolve_stalled_revolt_picks: each held
+/// cast is negated and stamped <c>cast_inputs.{Flag} = true</c>; a deferred target also stops
+/// pending (<paramref name="ClearTargetPending"/>).</summary>
+public sealed record AbandonHeldCasts(IReadOnlyList<Guid> CastIds, string Flag, bool ClearTargetPending) : Write;
+
 public static class Committer
 {
     public static IReadOnlyList<Write> Commit(Resolution resolution)
