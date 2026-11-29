@@ -179,6 +179,21 @@ These are the logged rows that slices 5a and 6a left for the Reaction cast, and 
 
 That clears every logged `5–6` and `6` row. The `7` rows are stall (#561/#562).
 
+### Slice 8 coverage (#563 Exit 1)
+
+The rows above logged for slice 8, and where C# now covers each. `AdminDeleteRoundDomainTests` removes the round from the snapshot the way the foreign keys do (cascade, and `source_cast_id` set null, 0116), then evaluates the next round.
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `admin-delete-drain-origin-round.test.ts` | Bitter Leech: deleting the origin round succeeds, later ticks stay applied, the drain stops | `AdminHttpTests.Deleting_a_drains_origin_round_keeps_later_ticks_and_ends_the_drain`, `AdminDeleteRoundDomainTests.Bitter_Leech_deleting_the_origin_round_stops_the_drain` |
+| `admin-delete-drain-origin-round.test.ts` | Calami-Tea: deleting the origin round succeeds, later dice ticks stay, the drain stops | `AdminDeleteRoundDomainTests.Calami_Tea_deleting_the_origin_round_stops_the_dice_tick`. The foreign-key half is the Bitter Leech HTTP test, which uses the same `source_cast_id` path |
+| `admin-delete-round.test.ts` | reverts the brewer's cups-made modifier gain when deleting a resolved round | `AdminHttpTests.Deleting_a_resolved_round_reverts_the_brewers_cups_made_gain` |
+| `brew-iou.test.ts` | admin-deleting the paying round makes the debt owed again | `AdminDeleteRoundDomainTests.Brew_IOU_deleting_the_paying_round_makes_the_debt_owed_again` |
+| `brew-iou.test.ts` | admin-deleting the Brew IOU round erases the debt | `AdminDeleteRoundDomainTests.Brew_IOU_deleting_the_IOU_round_erases_the_debt` |
+| `resolve-round.test.ts` | admin_delete_round recomputes the cache with no bespoke revert | `AdminHttpTests.Deleting_a_round_recomputes_every_persistent_modifier_target_from_base_plus_other_deltas` |
+
+The live TS suites `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` still test the SQL path. Each of their cases has a twin in `AdminHttpTests`: allocation, unassign, the assignments list, the Stale Biscuit choices, RFB16–RFB18, and the audit row and cascade. End Test Session had no TS test, and `AdminHttpTests.End_test_session_clears_the_test_room_and_only_the_callers_pointer` now covers it.
+
 ### Not in the audit, already covered in C#
 
 | TS file | Test | C# equivalent |

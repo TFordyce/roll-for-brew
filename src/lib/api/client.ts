@@ -69,6 +69,12 @@ export type CastOptions = {
   invokedCardName?: string;
 };
 
+export type AdminCardAssignmentRow =
+  paths["/admin/card-assignments"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export type AdminAllocationResponse =
+  paths["/admin/cards/{cardId}/allocation"]["post"]["responses"][200]["content"]["application/json"];
+
 type BackfillResponse =
   paths["/rounds/backfill"]["post"]["responses"][200]["content"]["application/json"];
 
@@ -135,6 +141,11 @@ export interface ApiClient {
   closeReactionWindow(roundId: string, windowId: string): Promise<WindowResponse>;
   castReactionSpellCard(roundId: string, options: ReactionCastOptions): Promise<ReactionCastResponse>;
   resolveCardSwap(roomId: string, keepNew: boolean): Promise<CardSwapResponse>;
+  adminGetCardAssignments(): Promise<AdminCardAssignmentRow[]>;
+  adminAllocateSpellCard(cardId: string, playerId: string, markChoice: string | null): Promise<AdminAllocationResponse>;
+  adminUnassignSpellCard(cardId: string): Promise<void>;
+  adminDeleteRound(roundId: string, reason: string): Promise<CommandResponse>;
+  endTestSession(): Promise<CommandResponse>;
   adminBackfillRound(
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
@@ -269,6 +280,15 @@ export function createApiClient(
       ).json()) as ReactionCastResponse,
     resolveCardSwap: async (roomId, keepNew) =>
       (await (await call("POST", `/rooms/${roomId}/card-swap`, { keepNew })).json()) as CardSwapResponse,
+    adminGetCardAssignments: () => get<AdminCardAssignmentRow[]>("/admin/card-assignments"),
+    adminAllocateSpellCard: async (cardId, playerId, markChoice) =>
+      (await (await call("POST", `/admin/cards/${cardId}/allocation`, { playerId, markChoice })).json()) as AdminAllocationResponse,
+    adminUnassignSpellCard: async (cardId) => {
+      await call("DELETE", `/admin/cards/${cardId}/allocation`);
+    },
+    adminDeleteRound: async (roundId, reason) =>
+      (await (await call("POST", `/rounds/${roundId}/admin-delete`, { reason })).json()) as CommandResponse,
+    endTestSession: async () => (await (await call("POST", "/test-room/end-session")).json()) as CommandResponse,
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
   };

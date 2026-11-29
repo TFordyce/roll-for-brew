@@ -1,6 +1,7 @@
 using RollForBrew.Api;
 using Npgsql;
 using RollForBrew.Api.ActingAs;
+using RollForBrew.Api.Admin;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Casting;
 using RollForBrew.Api.Data;
@@ -63,6 +64,7 @@ app.MapCasting();
 app.MapSpellDice();
 app.MapReactionWindows();
 app.MapReactionCasts();
+app.MapAdmin();
 app.Run();
 
 public partial class Program;
