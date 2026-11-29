@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { setActingAs, endTestSession } from "@/lib/supabase/actingAs";
 import { submitManualRollAs, submitRollAs } from "@/lib/supabase/rolls";
-import { getRoundRoomId } from "@/lib/supabase/rounds";
 import { isStaleRoundError, maybeDrawSpellCardAs, revalidateRoundSurfaces } from "@/app/rounds/roundActionHelpers";
 import { advanceRound } from "@/app/rounds/advanceRound";
 
@@ -46,7 +45,7 @@ export async function submitRollAsAction(formData: FormData): Promise<void> {
     revalidateRoundSurfaces();
     return;
   }
-  await maybeDrawSpellCardAs(supabase, value, await getRoundRoomId(supabase, roundId), roundId, playerId, forcedCardId);
+  await maybeDrawSpellCardAs(supabase, value, roundId, playerId, forcedCardId);
   await advanceRound(supabase, roundId, "layerRolled");
 
   revalidateRoundSurfaces();
@@ -78,7 +77,7 @@ export async function submitManualRollAsAction(formData: FormData): Promise<void
     revalidateRoundSurfaces();
     return;
   }
-  await maybeDrawSpellCardAs(supabase, value, await getRoundRoomId(supabase, roundId), roundId, playerId, forcedCardId);
+  await maybeDrawSpellCardAs(supabase, value, roundId, playerId, forcedCardId);
   await advanceRound(supabase, roundId, "layerRolled");
 
   revalidateRoundSurfaces();

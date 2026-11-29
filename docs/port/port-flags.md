@@ -73,6 +73,6 @@ What the pages do (shells around `RoomViewProvider` + `RoomScreen`):
 * The view drops a round the moment it resolves, so `RoomScreen` keeps `RoundReveal` mounted until its results timer fires (`onRevealed` / `onResultsDone`).
 * The Test Room now shows the same panels as the home page (rating aside), driven by `viewer.panels`; its "Roll For" list is read from SQL in the browser (`LiveRollForOthers`) because the view has no per-other-player roll duties.
 
-## Spell draws (#553, human step, not run by the agent)
+## Retiring: spell draws (#553, #554)
 
-Slices `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManual` and `drawSpellCardAs`, seeded off by migration `0170`. The wrappers in `src/lib/supabase/spellCards.ts` decide with `useApiForRound` (`src/lib/supabase/rounds.ts`), so a Test Room row switches only that room. Flip SQL, rollback and the bridges: `spell-draws-bridges.md`.
+The four wrappers behind `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManual` and `drawSpellCardAs` call the API only and read no flag. All four were flipped on 29 Nov 2026 (Test Room rows, then global; recorded on #554) and Tom waived the soak. The rows and the SQL they used to fall back to stay until the #554 drop PR deletes them, and turning a row off changes nothing. To roll back, revert the #554 code-half PR. See `spell-draws-bridges.md`.

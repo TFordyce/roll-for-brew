@@ -19,13 +19,12 @@ export async function maybeRecordPendingSpellDraw(
 export async function maybeDrawSpellCardAs(
   supabase: Awaited<ReturnType<typeof createClient>>,
   value: number,
-  roomId: string,
   roundId: string,
   playerId: string,
   forcedCardId?: string,
 ) {
-  if (value === 1) await drawSpellCardAs(supabase, "nat1", roomId, roundId, playerId, forcedCardId);
-  else if (value === 20) await drawSpellCardAs(supabase, "nat20", roomId, roundId, playerId, forcedCardId);
+  if (value === 1) await drawSpellCardAs(supabase, "nat1", roundId, playerId, forcedCardId);
+  else if (value === 20) await drawSpellCardAs(supabase, "nat20", roundId, playerId, forcedCardId);
 }
 
 export function isStaleRoundError(error: unknown): boolean {
