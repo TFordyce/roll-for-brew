@@ -21,6 +21,8 @@ public class SpellCastingTests
     private static readonly SpellCardRow MugBond = Card("Steaming Mug Bond", "OPPONENT", tier: "rare");
     private static readonly SpellCardRow StirThePot = Card("Stir the Pot", "OPPONENT", tier: "rare");
     private static readonly SpellCardRow TeaLeaf = Card("Tea Leaf", "OPPONENT", tier: "rare");
+    private static readonly SpellCardRow BesTea = Card("Bes-Tea", "OPPONENT");
+    private static readonly SpellCardRow Spillage = Card("Spillage", "OPPONENT");
     private static readonly SpellCardRow Chainge = Card("Chai-nge of Heart", "OPPONENT", tier: "rare");
     private static readonly SpellCardRow BitterLeech = Card("Bitter Leech", "OPPONENT", tier: "rare", duration: 3);
     private static readonly SpellCardRow TeaHeist = Card("Tea Heist", "OPPONENT", tier: "rare");
@@ -30,13 +32,16 @@ public class SpellCastingTests
     private static readonly SpellCardRow Brewmageddon = Card("Brewmageddon", "TABLE", tier: "epic");
     private static readonly SpellCardRow DiceChosen = Card("Chosen Dice", "CHOSEN_PLAYERS");
     private static readonly SpellCardRow TableReroll = Card("Tea-M Reroll", "TABLE");
+    private static readonly SpellCardRow ColdTea = Card("Cold Tea", "OPPONENT");
+    private static readonly SpellCardRow KettleCrash = Card("Kettle Crash", "TABLE", tier: "rare");
+    private static readonly SpellCardRow TickChosen = Card("Chosen Tick", "CHOSEN_PLAYERS");
     private static readonly SpellCardRow Reaction = Card("A Reaction", "OPPONENT", castingTime: "R");
     private static readonly SpellCardRow Detox = Card("Greater Detox", "CARD", tier: "epic");
     private static readonly SpellCardRow Ward = Card("Eternal Steep", "SELF", tier: "rare");
     private static readonly SpellCardRow LastCuppa = Card("The Last Cuppa", "SELF", tier: "epic");
 
     private static readonly SpellCardRow[] Cards =
-        [Yorkshire, MugBond, StirThePot, TeaLeaf, Chainge, BitterLeech, TeaHeist, Wild, Genie, Saucer, Brewmageddon, DiceChosen, TableReroll, Reaction, Detox, Ward, LastCuppa];
+        [Yorkshire, MugBond, StirThePot, TeaLeaf, BesTea, Spillage, Chainge, BitterLeech, TeaHeist, Wild, Genie, Saucer, Brewmageddon, DiceChosen, TableReroll, ColdTea, KettleCrash, TickChosen, Reaction, Detox, Ward, LastCuppa];
 
     private static readonly SpellCardEffectRow[] Effects =
     [
@@ -46,6 +51,10 @@ public class SpellCastingTests
         Effect(Brewmageddon, "TABLE", "compel_cast", "{}"),
         Effect(DiceChosen, "CHOSEN_PLAYERS", "dice_modifier", """{"dice": "2d4", "max_targets": 2}"""),
         Effect(TableReroll, "TABLE", "forced_reroll", "{}"),
+        Effect(ColdTea, "TARGET", "flat_modifier", """{"delta": -3}"""),
+        Effect(ColdTea, "CASTER", "dice_modifier", """{"dice": "1d4"}""", ordinal: 2),
+        Effect(KettleCrash, "TABLE", "reset_persistent_modifier", "{}"),
+        Effect(TickChosen, "CHOSEN_PLAYERS", "per_round_dice_tick", """{"die": 4, "sign": -1, "max_targets": 1}"""),
         Effect(Detox, "TARGET", "dispel", """{"tiers": ["rare", "epic"]}"""),
         Effect(LastCuppa, "CASTER", "brewer_immunity", """{"mode": "last_cuppa", "persist": true, "undispellable": true}"""),
     ];
@@ -209,6 +218,41 @@ public class SpellCastingTests
     }
 
     [Fact]
+    public void Bes_Tea_copies_the_targets_modifier_onto_the_caster_for_the_round_and_needs_another_target()
+    {
+        var row = Assert.Single(Rows(Cast(Snapshot(modifiers: (0, 6, 0)), BesTea, new CastRequest("p-b"))));
+
+        Assert.Equal(("p-a", "set_modifier", 6, "CASTER", false, false),
+            (row.TargetPlayerId, row.EffectKind, ((JsonElement?)row.EffectParams).Int("value"), row.TargetRole, row.TargetPending, row.Negated));
+        Assert.Equal(6, row.CastInputs.Int("source_modifier"));
+        Assert.Equal("invalid_cast_target", Code(() => Cast(Snapshot(), BesTea)));
+        Assert.Equal("invalid_cast_target", Code(() => Cast(Snapshot(), BesTea, new CastRequest("p-a"))));
+    }
+
+    [Fact]
+    public void A_live_block_copy_ward_blocks_Bes_Tea_and_a_countered_one_does_not()
+    {
+        var (wardCast, wardEffect) = WardOn("p-b", """{"domain": ["modifier"], "polarity": ["positive", "negative"], "block_copy": true}""");
+
+        var live = Assert.Single(Rows(Cast(Snapshot(modifiers: (0, 9, 0), casts: [wardCast], effects: [wardEffect]), BesTea, new CastRequest("p-b"))));
+        Assert.True(live.Negated);
+        Assert.Equal(wardCast.Id, live.CastInputs.GuidOf("ward_blocked_by"));
+
+        var countered = Snapshot(modifiers: (0, 9, 0), casts: [wardCast with { Negated = true }], effects: [wardEffect]);
+        var copied = Assert.Single(Rows(Cast(countered, BesTea, new CastRequest("p-b"))));
+        Assert.Equal((false, 9), (copied.Negated, ((JsonElement?)copied.EffectParams).Int("value")));
+    }
+
+    [Fact]
+    public void Spillage_moves_half_the_targets_modifier_flooring_toward_negative_infinity()
+    {
+        var rows = Rows(Cast(Snapshot(modifiers: (0, -3, 0)), Spillage, new CastRequest("p-b")));
+
+        Assert.Equal(new (string?, string?, int?)[] { ("p-b", "flat_modifier", 2), ("p-a", "flat_modifier", -2) },
+            rows.Select(r => (r.TargetPlayerId, r.EffectKind, ((JsonElement?)r.EffectParams).Int("delta"))));
+    }
+
+    [Fact]
     public void A_negative_modifier_ward_blocks_the_whole_steal_and_marks_it()
     {
         var (wardCast, wardEffect) = WardOn("p-b", """{"domain": ["modifier"], "polarity": ["negative"]}""");
@@ -272,6 +316,19 @@ public class SpellCastingTests
     }
 
     [Fact]
+    public void Wild_Brew_Surge_branch_2_arms_three_for_the_caster_and_branch_4_a_table_reroll_placeholder()
+    {
+        var two = Rows(Cast(Snapshot(), Wild, dice: new ScriptedDieRoller(2)));
+        Assert.Equal(new (string?, string?, bool)[] { ("p-a", "persistent_modifier_transfer", false), (null, "wild_dispatch", false) },
+            two.Select(r => (r.TargetPlayerId, r.EffectKind, r.TargetPending)));
+        Assert.Equal(3, ((JsonElement?)two[0].EffectParams).Int("delta"));
+
+        var four = Rows(Cast(Snapshot(), Wild, dice: new ScriptedDieRoller(4)));
+        var placeholder = Assert.Single(four, r => r.EffectKind == "forced_reroll");
+        Assert.Equal((null, true, "TABLE"), (placeholder.TargetPlayerId, placeholder.TargetPending, placeholder.TargetRole));
+    }
+
+    [Fact]
     public void Wild_Brew_Surge_branch_3_swaps_with_a_random_other_player_as_a_transfer_pair()
     {
         var dice = new ScriptedDieRoller(3, 2);
@@ -307,9 +364,43 @@ public class SpellCastingTests
     // ---- Generic effect rows
 
     [Fact]
+    public void A_compound_card_emits_one_row_per_effect_in_order_and_leaves_the_caster_die_pending()
+    {
+        var rows = Rows(Cast(Snapshot(), ColdTea, new CastRequest("p-b")));
+
+        Assert.Equal(new (string?, string?, string?)[] { ("p-b", "flat_modifier", "TARGET"), ("p-a", "dice_modifier", "CASTER") },
+            rows.Select(r => (r.TargetPlayerId, r.EffectKind, r.TargetRole)));
+        Assert.Equal(-3, ((JsonElement?)rows[0].EffectParams).Int("delta"));
+        Assert.Null(rows[1].CastInputs);
+    }
+
+    [Fact]
+    public void Kettle_Crash_zeroes_every_room_modifier_at_cast_time_and_logs_one_table_row()
+    {
+        var d = Cast(Snapshot(modifiers: (5, -4, 9)), KettleCrash);
+
+        Assert.Contains(new ResetRoomModifiers(Room), d.Writes);
+        var row = Assert.Single(Rows(d));
+        Assert.Equal((null, false, "reset_persistent_modifier", "TABLE"), (row.TargetPlayerId, row.TargetPending, row.EffectKind, row.TargetRole));
+    }
+
+    [Fact]
+    public void A_chosen_player_tick_writes_one_anchor_per_pick_at_cast_time_without_rolling()
+    {
+        var d = Cast(Snapshot(), TickChosen, new CastRequest(ChosenPlayerIds: ["p-b"]));
+
+        var row = Assert.Single(Rows(d));
+        Assert.Equal(("p-b", false, "per_round_dice_tick", "CHOSEN_PLAYERS"), (row.TargetPlayerId, row.TargetPending, row.EffectKind, row.TargetRole));
+        Assert.Null(row.CastInputs);
+        Assert.Equal(row.Id, Assert.Single(Bridges(d, "record_active_effect_if_persistent")).Args[6]);
+        Assert.Equal("invalid_cast_target", Code(() => Cast(Snapshot(), TickChosen, new CastRequest(ChosenPlayerIds: ["p-b", "p-c"]))));
+    }
+
+    [Fact]
     public void A_declared_number_card_writes_a_one_round_sentinel_effect()
     {
         Assert.Equal("invalid_declared_number", Code(() => Cast(Snapshot(), Saucer, new CastRequest(DeclaredNumber: 21))));
+        Assert.Equal("invalid_declared_number", Code(() => Cast(Snapshot(), Saucer)));
 
         var d = Cast(Snapshot(), Saucer, new CastRequest(DeclaredNumber: 7));
         var row = Assert.Single(Rows(d));

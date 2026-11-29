@@ -83,11 +83,10 @@ public class ReactionWindowHttpTests(ApiHost api) : IClassFixture<ApiHost>
     }
 
     [Fact]
-    public async Task The_slice_flag_rows_outlive_the_sql_drop()
+    public async Task The_slice_flags_are_gone()
     {
-        // Retired at #560 (migration 0179): the wrappers call the API only. The rows stay as a race guard for the
-        // previous app build, which falls back to the dropped SQL when a row is missing; a later migration deletes them.
-        Assert.Equal(4, await api.Db.Scalar<long>("select count(*) from public.port_flags where room_id is null and slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')"));
+        // Retired at #560 (migration 0179). 0179 kept the rows for one release as a race guard; 0180 (#557) deletes them.
+        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')"));
     }
 
     // ---- pass
@@ -217,12 +216,13 @@ public class ReactionWindowHttpTests(ApiHost api) : IClassFixture<ApiHost>
     [Fact]
     public async Task A_chained_Reaction_bump_discards_the_votes_so_far_and_restarts_the_grace_period()
     {
-        // reaction-window-skip-vote.test.ts (parity audit row for slice 6). The bump is the SQL one a
-        // Reaction cast still runs (slice 6b), so this also proves the two paths agree on poll rounds.
+        // reaction-window-skip-vote.test.ts (parity audit row for slice 6). The bump is written the way
+        // ReactionWindows.ReopenOrClosePoll writes it (BumpReactionPoll) while someone still holds a Reaction Source;
+        // the SQL _rr_reopen_or_close_reaction_poll this used to call went at #557 (migration 0180).
         var t = await Window(t => [t.Guest]);
         Assert.False((await Json(await Post(t.Starter, t, "skip-vote"))).GetProperty("closed").GetBoolean());
 
-        await api.Db.Execute($"select public._rr_reopen_or_close_reaction_poll('{t.Round}', '{t.Window}')");
+        await api.Db.Execute($"update public.spell_reaction_windows set poll_round = poll_round + 1, poll_round_started_at = now() where id = '{t.Window}'");
         Assert.Equal((HttpStatusCode.Conflict, "skip_vote_too_early"), await Refusal(await Post(t.Third, t, "skip-vote")));
 
         await api.Db.Execute($"update public.spell_reaction_windows set poll_round_started_at = now() - interval '1 minute' where id = '{t.Window}'");

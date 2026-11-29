@@ -1,6 +1,6 @@
 # Spell dice, Revolt pick and Courage Token: flags and bridges (slice 5b, #556)
 
-Four commands run through the C# API: roll a Pending Spell Die in-app, enter one by hand, make the Tea Party Revolt pick, and spend a Courage Token. Since #557 the wrappers call the API only and read no flag. The SQL functions below stay until the #557 drop PR, and the flag rows a release longer as a race guard, but nothing in the app reads or calls them.
+Four commands run through the C# API: roll a Pending Spell Die in-app, enter one by hand, make the Tea Party Revolt pick, and spend a Courage Token. Since #557 the wrappers call the API only and read no flag. Migration `0180` deleted the SQL functions below. The flag rows stay as a race guard until a later migration deletes them (the release after the drop), but nothing in the app reads them.
 
 | Flag (`port_flags.slice`) | Wrapper | Endpoint | SQL it replaces |
 |---|---|---|---|
@@ -23,27 +23,25 @@ Both die wrappers now take the round id, because the flag is round-scoped and th
 | `_revolt_picker` | `SpellDice.RevoltPicker`, with the expected count from `LayerReadiness` | a pure read |
 | `_unspent_courage_tokens` | `ActiveEffects.AsOf`, kind `courage_token` | the projection (`_rr_active_effects_as_of`) is already C# |
 
-One write helper stayed in SQL, and C# called it as a bridge. **Since #558 it is C#** (`ReactionWindows.ReopenOrClosePoll`, judged with the spend in place), so the spend calls no bridge. The SQL function stays for `cast_reaction_spell_card` (slice 6b), and the slice-6 drop PR revokes its `rfb_api` grant. See `reaction-window-bridges.md`. As it was:
+One write helper stayed in SQL, and C# called it as a bridge. **Since #558 it is C#** (`ReactionWindows.ReopenOrClosePoll`, judged with the spend in place), so the spend calls no bridge. `0180` revokes its `rfb_api` grant and drops it: `spend_courage_token` was its last SQL caller once `0179` dropped `cast_reaction_spell_card`. See `reaction-window-bridges.md`. As it was:
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `_rr_reopen_or_close_reaction_poll(uuid, uuid)` | `0173` | the spend, after its cast row | `cast_reaction_spell_card` (slice 6) | slice 6 ports reactions |
+| `_rr_reopen_or_close_reaction_poll(uuid, uuid)` | `0173` | the spend, after its cast row | none | dropped in `0180` |
 
 It is security definer, so its own callees (`count_eligible_reaction_holders`, `close_reaction_window`) need no grant. Revoke the grant along with the bridge.
 
 ## Flip history
 
-Flipped on 29 Nov 2026: the Test Room rows at about 17:25 UTC, then global at about 22:07 UTC (recorded on #557). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback now: the wrappers no longer read the flags, so turning a row off changes nothing. Recovering the SQL path means reverting the #557 code-half PR and deploying.
+Flipped on 29 Nov 2026: the Test Room rows at about 17:25 UTC, then global at about 22:07 UTC (recorded on #557). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback: the SQL is gone (`0180`), and the flag rows left as a race guard switch nothing. Bringing the SQL path back means re-adding the old definitions by hand.
 
-## SQL-deletion list (#557)
+## SQL deleted at #557 (migration `0180`)
 
-* The four entry points in the table above, and their eight flag rows (global and Test Room).
+* The four entry points in the table above, but not their eight flag rows (see `port-flags.md`: kept as a race guard, deleted in the next release).
 * `_unspent_courage_tokens` stays: `_is_reaction_source` (slice 6) and `get_my_courage_tokens` (a read) still call it.
 * `_revolt_outstanding_casts`, `_revolt_pick_outstanding` and `_revolt_picker` stay while `resolve_stalled_revolt_picks` (stall, slice 7) and `get_tea_party_revolt_picker` (a read) call them.
 * `resolve_stalled_pending_spell_dice` is stall recovery (slice 7), not this slice.
-* The bridge stays. See its "Goes when" column.
-
-Check `sql-call-graph.md` again before dropping each one.
+* `_rr_reopen_or_close_reaction_poll` goes too, with its `rfb_api` grant (`0173`) revoked first. `0179` dropped `cast_reaction_spell_card`, so `spend_courage_token` was its last caller; C# has had its own copy (`ReactionWindows.ReopenOrClosePoll`) since #558.
 
 ## Known differences from the SQL path
 

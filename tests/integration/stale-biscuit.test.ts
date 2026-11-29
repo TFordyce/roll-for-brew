@@ -10,6 +10,7 @@ import {
   startRoundAs,
   recordPendingDrawAs,
   drawPendingAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Stale Biscuit (issue
@@ -68,10 +69,7 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
 
   async function castBiscuit(caster: Player, target: Player, roundId: string) {
     await forceHold(admin, caster.googleSub, "Stale Biscuit");
-    const { data: castId, error } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: target.googleSub,
-    });
+    const { data: castId, error } = await castCardAs(caster.client, roundId, { targetPlayerId: target.googleSub });
     expect(error).toBeNull();
     return castId as string;
   }
@@ -320,10 +318,7 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
     const [target, a, b] = await Promise.all(["target", "a", "b"].map((r) => signUp(`sb-chain-${r}`)));
     const castRound = await startRound(a!, [target!, b!]);
     await forceHold(admin, a!.googleSub, "Marked for Brew");
-    const { data: mfbCastId, error: mfbErr } = await a!.client.rpc("cast_spell_card", {
-      p_round_id: castRound,
-      p_target_player_id: target!.googleSub,
-    });
+    const { data: mfbCastId, error: mfbErr } = await castCardAs(a!.client, castRound, { targetPlayerId: target!.googleSub });
     expect(mfbErr).toBeNull();
     const sbCastId = await castBiscuit(b!, a!, castRound);
     await resolveInPast(castRound, 120);

@@ -1,6 +1,6 @@
 # Reaction Window lifecycle: flags and bridges (slice 6a, #558)
 
-Four Reaction Window commands run through the C# API: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Since #560 the wrappers call the API only and read no flag. The #560 drop (migration 0179) deleted the SQL functions below. The flag rows stay as a race guard until a later migration deletes them (next release, with the slice 5 drop), but nothing in the app reads them. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
+Four Reaction Window commands run through the C# API: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Since #560 the wrappers call the API only and read no flag. The #560 drop (migration 0179) deleted the SQL functions below. The flag rows stayed for one release as a race guard; `0180` (the #557 drop) deletes them. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
 
 | Flag (`port_flags.slice`) | Wrapper (`reactionWindow.ts`) | Endpoint | SQL it replaces |
 |---|---|---|---|
@@ -69,7 +69,7 @@ Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07
   * `close_reaction_window`: called by `open_reaction_window` and `_rr_reopen_or_close_reaction_poll`.
   * `get_open_reaction_window`, `get_reaction_window_skip_vote` and `count_eligible_reaction_holders`: TS stall enforcement (`stallEnforcement.ts`) still reads them. They go with `enforceStall` at #562, and with them `_reaction_window_waiting_on`, `_reaction_skip_threshold`, `has_passed_reaction_poll`, `_is_reaction_source` and `holds_usable_reaction_card`.
   * `_forfeit_compelled_card` and `_forfeit_untargetable_compelled_reactions`: C# bridges (stall, AdvanceRound).
-* **Grants left for the #570 sweep:** `authenticated` EXECUTE on `close_reaction_window` (no TS `.rpc` calls it now), and `rfb_api` EXECUTE on `get_open_reaction_window`, `get_reaction_window_skip_vote` and `_rr_reopen_or_close_reaction_poll` (C# stopped calling them at #558).
+* **Grants left for the #570 sweep:** `authenticated` EXECUTE on `close_reaction_window` (no TS `.rpc` calls it now), and `rfb_api` EXECUTE on `get_open_reaction_window` and `get_reaction_window_skip_vote` (C# stopped calling them at #558). `0180` revokes the grant on `_rr_reopen_or_close_reaction_poll` and drops it.
 
 ## Known differences from the SQL path
 

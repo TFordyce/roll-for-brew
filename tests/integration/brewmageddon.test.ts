@@ -10,6 +10,7 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #440 (spec #401, design #385):
@@ -56,7 +57,7 @@ describe.skipIf(!hasAnonTestEnv)("Brewmageddon: Compelled Cast and Forfeit (issu
 
   async function castBrewmageddon(caster: Player, roundId: string): Promise<string> {
     await forceHold(admin, caster.googleSub, "Brewmageddon");
-    const { data, error } = await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { data, error } = await castCardAs(caster.client, roundId);
     expect(error).toBeNull();
     return data as string;
   }
@@ -118,7 +119,7 @@ describe.skipIf(!hasAnonTestEnv)("Brewmageddon: Compelled Cast and Forfeit (issu
     expect((await step(bystander, roundId)).waiting_on).toEqual([holder.googleSub]);
 
     // The compelled cast is accepted while the round is closed.
-    const { error: castErr } = await holder.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { error: castErr } = await castCardAs(holder.client, roundId);
     expect(castErr).toBeNull();
 
     const adv = (await castRows(roundId)).find((c) => c.effect_kind === "advantage")!;
@@ -128,40 +129,6 @@ describe.skipIf(!hasAnonTestEnv)("Brewmageddon: Compelled Cast and Forfeit (issu
     const s = await step(bystander, roundId);
     expect(s.waiting_on).toEqual([]);
     expect(s.ended_at).not.toBeNull();
-  });
-
-  it("refuses a compelled cast with a deferred target, and accepts one naming its target now", async () => {
-    const [caster, holder] = await players("defer-caster", "defer-holder");
-    await forceHold(admin, holder.googleSub, "Fortune's Flavour"); // Action / PLAYER advantage
-    const roundId = await openRound(caster, [holder]);
-    await castBrewmageddon(caster, roundId);
-    await close(caster, roundId);
-
-    const { error: deferErr } = await holder.client.rpc("cast_spell_card", { p_round_id: roundId });
-    expect(deferErr?.code).toBe("RFB55");
-    expect(await heldBy(holder.googleSub)).toEqual(["held"]);
-
-    const { error } = await holder.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: holder.googleSub,
-    });
-    expect(error).toBeNull();
-    expect((await step(caster, roundId)).waiting_on).toEqual([]);
-  });
-
-  it("a player who owes nothing still cannot cast while the round is closed", async () => {
-    const [caster, holder, late] = await players("owe-caster", "owe-holder", "owe-late");
-    await forceHold(admin, holder.googleSub, "Sugar Rush");
-    const roundId = await openRound(caster, [holder]);
-    await castBrewmageddon(caster, roundId);
-    await close(caster, roundId);
-
-    // Declared in after close: not in the compelled set, so no closed-round cast.
-    const { error: lateErr } = await declareInAs(late.client, roundId);
-    expect(lateErr).toBeNull();
-    await forceHold(admin, late.googleSub, "Lucky Sip");
-    const { error } = await late.client.rpc("cast_spell_card", { p_round_id: roundId });
-    expect(error?.code).toBe("RFB03");
   });
 
   // ------------------------------------------------------------------------

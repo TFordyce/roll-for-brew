@@ -9,6 +9,7 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Tea Party Revolt (issue
@@ -16,7 +17,7 @@ import {
 //
 // A table-wide tea_maker_override in mode `chosen` whose target is named after
 // layer 0 is rolled, by the lowest layer-0 roller (a tie goes to the tied
-// roller with the smallest player id), through set_tea_party_revolt_target.
+// roller with the smallest player id). The pick itself is the API's since #557.
 // Layer 0 is held incomplete while the pick is outstanding, so neither
 // advance_layer nor finalize_layer does anything (noop reason
 // `revolt_pick_pending`). A stalled pick is abandoned: the cast is treated as
@@ -62,7 +63,7 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
   /** `caster` plays Tea Party Revolt through the real RPC, before close. */
   async function castRevolt(roundId: string, caster: Player) {
     await forceHold(admin, caster.googleSub, "Tea Party Revolt");
-    const { data, error } = await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { data, error } = await castCardAs(caster.client, roundId);
     expect(error).toBeNull();
     return data as string;
   }
@@ -103,11 +104,17 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     expect(error).toBeNull();
   }
 
-  function pick(picker: Player, roundId: string, target: Player) {
-    return picker.client.rpc("set_tea_party_revolt_target", {
-      p_round_id: roundId,
-      p_target_player_id: target.googleSub,
-    });
+  /** The Revolt pick as the API writes it (#557 dropped set_tea_party_revolt_target): every outstanding cast gets the target. */
+  async function seedPick(picker: Player, roundId: string, target: Player) {
+    const { data: ids, error } = await admin.rpc("_revolt_outstanding_casts", { p_round_id: roundId });
+    expect(error).toBeNull();
+    for (const id of ids as string[]) {
+      const { error: upErr } = await admin
+        .from("spell_casts")
+        .update({ target_player_id: target.googleSub, cast_inputs: { revolt_picked_by: picker.googleSub } })
+        .eq("id", id);
+      expect(upErr).toBeNull();
+    }
   }
 
   it("is live: no longer benched, and casting it needs no target", async () => {
@@ -120,74 +127,10 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     expect(data!.some((r) => r.location === "benched")).toBe(false);
   });
 
-  it("only the lowest roller can record the pick; anyone else is rejected", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    // p1 rolls lowest.
-    const roundId = await revoltRound([p0, p1, p2], [12, 4, 17]);
-
-    const byCaster = await pick(p0, roundId, p2);
-    expect(byCaster.error?.message).toMatch(/only the lowest roller/i);
-    const byHigh = await pick(p2, roundId, p0);
-    expect(byHigh.error?.message).toMatch(/only the lowest roller/i);
-
-    const byLowest = await pick(p1, roundId, p2);
-    expect(byLowest.error).toBeNull();
-
-    // Once made, the pick can't be made again.
-    const again = await pick(p1, roundId, p0);
-    expect(again.error?.message).toMatch(/no tea party revolt pick/i);
-  });
-
-  it("a tie for lowest goes to the tied roller with the smallest player id", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    // p1 and p2 tie for lowest; p1 has the smaller id.
-    const roundId = await revoltRound([p0, p1, p2], [15, 5, 5]);
-
-    const byLargerId = await pick(p2, roundId, p0);
-    expect(byLargerId.error?.message).toMatch(/only the lowest roller/i);
-    const bySmallerId = await pick(p1, roundId, p0);
-    expect(bySmallerId.error).toBeNull();
-  });
-
-  it("can't pick before layer 0 is fully rolled", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    const roundId = await startRound(p0, [p1, p2]);
-    await castRevolt(roundId, p0);
-    await closeRound(p0, roundId);
-    await seedRoll(roundId, p0.googleSub, 9);
-    await seedRoll(roundId, p1.googleSub, 2);
-
-    const early = await pick(p1, roundId, p2);
-    expect(early.error?.message).toMatch(/not everyone has rolled/i);
-  });
-
-  it("the pick must name a participant of the round", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    const outsider = await signUp("outsider");
-    const roundId = await revoltRound([p0, p1, p2], [12, 4, 17]);
-
-    const res = await pick(p1, roundId, outsider);
-    expect(res.error?.message).toMatch(/not a participant/i);
-  });
-
-  it("the pick can't name a participant who was excluded", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    const roundId = await revoltRound([p0, p1, p2], [12, 4, 17]);
-    const { error: xErr } = await admin
-      .from("round_participants")
-      .update({ excluded_at: new Date().toISOString() })
-      .eq("round_id", roundId)
-      .eq("player_id", p2.googleSub);
-    expect(xErr).toBeNull();
-
-    const res = await pick(p1, roundId, p2);
-    expect(res.error?.message).toMatch(/not a participant/i);
-  });
-
   it("stall recovery is a no-op when no pick is outstanding", async () => {
     const [p0, p1, p2] = await threePlayers();
     const roundId = await revoltRound([p0, p1, p2], [12, 4, 17]);
-    expect((await pick(p1, roundId, p0)).error).toBeNull();
+    await seedPick(p1, roundId, p0);
     await stallRound(roundId);
 
     const { data, error } = await p2.client.rpc("resolve_stalled_revolt_picks", { p_round_id: roundId });
@@ -203,7 +146,8 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     expect(error).toBeNull();
     expect(data).toBe(0);
     // The pick is still the lowest roller's to make.
-    expect((await pick(p1, roundId, p2)).error).toBeNull();
+    const { data: picker } = await p0.client.rpc("get_tea_party_revolt_picker", { p_round_id: roundId });
+    expect(picker).toBe(p1.googleSub);
   });
 
   it("get_tea_party_revolt_picker names the lowest roller only once layer 0 is rolled", async () => {
@@ -223,7 +167,7 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     expect(after.error).toBeNull();
     expect(after.data).toBe(p1.googleSub);
 
-    expect((await pick(p1, roundId, p2)).error).toBeNull();
+    await seedPick(p1, roundId, p2);
     const picked = await p0.client.rpc("get_tea_party_revolt_picker", { p_round_id: roundId });
     expect(picked.data).toBeNull();
   });

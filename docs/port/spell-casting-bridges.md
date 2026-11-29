@@ -1,6 +1,6 @@
 # Spell casting: flags and bridges (slice 5a, #555)
 
-Three commands run through the C# API: cast the held Action card, name a cast's deferred target, and dispel an active effect (Detox). Since #557 the wrappers in `src/lib/supabase/spellCasts.ts` call the API only and read no flag. The SQL functions below stay until the #557 drop PR, and the flag rows a release longer as a race guard, but nothing in the app reads or calls them.
+Three commands run through the C# API: cast the held Action card, name a cast's deferred target, and dispel an active effect (Detox). Since #557 the wrappers in `src/lib/supabase/spellCasts.ts` call the API only and read no flag. Migration `0180` deleted the SQL functions below. The flag rows stay as a race guard until a later migration deletes them (the release after the drop), but nothing in the app reads them.
 
 | Flag (`port_flags.slice`) | Endpoint | SQL it replaces |
 |---|---|---|
@@ -30,22 +30,22 @@ Three write helpers stay in SQL, called as bridges inside the API transaction, b
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)` | `0172` | the cast (generic rows, Bitter Leech), naming a target | `_fan_out_table_placeholder_casts`, `rebuild_active_effects_projection` | its last SQL caller is ported |
-| `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172` | every cast and dispel | `cast_reaction_spell_card` (slice 6) | slice 6 ports reactions |
-| `attach_pre_roll_forced_reroll_casts(uuid, uuid)` | `0172` | naming a target while the layer-0 window is open | `open_reaction_window` (a bridge of AdvanceRound) | `open_reaction_window` is ported |
+| `record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)` | `0172`, `0180` (service_role) | the cast (generic rows, Bitter Leech), naming a target | `_fan_out_table_placeholder_casts`, `rebuild_active_effects_projection` | its last SQL caller is ported |
+| `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172`, `0180` (service_role) | every cast and dispel | none (`0179` dropped `cast_reaction_spell_card`) | #570 ports it |
+| `attach_pre_roll_forced_reroll_casts(uuid, uuid)` | `0172`, `0180` (service_role) | naming a target while the layer-0 window is open | `open_reaction_window` (a bridge of AdvanceRound) | `open_reaction_window` is ported |
 
 All three are security definer, so their own callees (`_rr_ward_wards_ward`, `_compelled_outstanding`, `_fan_out_table_placeholder_casts`) need no grant. Revoke each grant along with its bridge.
 
 ## Flip history
 
-Flipped on 29 Nov 2026: the Test Room rows at about 17:25 UTC, then global at about 22:07 UTC (recorded on #557). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback now: the wrappers no longer read the flags, so turning a row off changes nothing. Recovering the SQL path means reverting the #557 code-half PR and deploying.
+Flipped on 29 Nov 2026: the Test Room rows at about 17:25 UTC, then global at about 22:07 UTC (recorded on #557). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback: the SQL is gone (`0180`), and the flag rows left as a race guard switch nothing. Bringing the SQL path back means re-adding the old definitions by hand.
 
-## SQL-deletion list (#557)
+## SQL deleted at #557 (migration `0180`)
 
-* The three entry points in the table above, and their three flag rows (global and Test Room).
-* With them, `_rr_emit_modifier_swap_pair` (no other caller) and `_rr_ward_block_marker` (no other caller). `_owes_compelled_action_cast` has no other caller either. Check `sql-call-graph.md` again before dropping each one.
-* `get_held_card_effect` stays while `get_dispellable_active_effects` (the Detox picker, a read) calls it. `_rr_active_ward_gate` stays for the SQL reaction appliers (`apply_forced_reroll`, `apply_roll_swap` and the rest).
-* The three bridges stay. See their "Goes when" column.
+* The three entry points in the table above, but not their six flag rows (see `port-flags.md`: kept as a race guard, deleted in the next release).
+* With them, every helper only they reached: `_rr_emit_modifier_swap_pair`, `_rr_ward_block_marker`, `_owes_compelled_action_cast`, and `_rr_active_ward_gate` with its one callee `_rr_ward_blocks_row`. The SQL reaction appliers that also called `_rr_active_ward_gate` went at slice 3, so `cast_spell_card` was its last caller.
+* `get_held_card_effect` stays while `get_dispellable_active_effects` (the Detox picker, a read) calls it.
+* The three bridges stay. See their "Goes when" column. `0180` also grants them to `service_role`, so the integration suite can cast through them (`castCardAs`, `setCastTargetAs`).
 
 ## Known differences from the SQL path
 

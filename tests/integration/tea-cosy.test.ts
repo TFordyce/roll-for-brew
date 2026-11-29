@@ -9,6 +9,7 @@ import {
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #434 (spec #401): Tea Cosy --
@@ -64,10 +65,10 @@ describe.skipIf(!hasAnonTestEnv)("Tea Cosy (#434)", () => {
     return roundId as string;
   }
 
-  /** Tea Cosy, cast for real through cast_spell_card while `roundId` is open. */
+  /** Tea Cosy, cast through castCardAs (the API's generic path) while `roundId` is open. */
   async function castCosy(caster: Player, roundId: string) {
     await forceHold(admin, caster.googleSub, COSY);
-    const { data, error } = await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { data, error } = await castCardAs(caster.client, roundId);
     expect(error).toBeNull();
     return data as string;
   }

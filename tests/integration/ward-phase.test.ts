@@ -10,6 +10,8 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  castCardAs,
+  setCastTargetAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Exercises the ward phase (#309, spec
@@ -116,7 +118,7 @@ describe.skipIf(!hasAnonTestEnv)("ward phase (#309): polarity x domain immunity 
 
     await forceHold(admin, p1.googleSub, "Jinxed Biscuit");
     // OPPONENT card cast with no target yet -> pending.
-    const { error: castErr } = await p1.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { error: castErr } = await castCardAs(p1.client, roundId);
     expect(castErr).toBeNull();
 
     await closeRoundAs(roundId);
@@ -127,10 +129,7 @@ describe.skipIf(!hasAnonTestEnv)("ward phase (#309): polarity x domain immunity 
       .eq("round_id", roundId)
       .eq("effect_kind", "ward")
       .single();
-    const { error: targetErr } = await p1.client.rpc("set_spell_cast_target", {
-      p_cast_id: pendingCast!.id,
-      p_target_player_id: p2.googleSub,
-    });
+    const { error: targetErr } = await setCastTargetAs(pendingCast!.id, p2.googleSub);
     expect(targetErr).toBeNull();
 
     const { data: ward } = await admin
@@ -159,7 +158,7 @@ describe.skipIf(!hasAnonTestEnv)("ward phase (#309): polarity x domain immunity 
     await declareInAs(p2.client, roundId);
 
     await forceHold(admin, p1.googleSub, "Bag for Life");
-    const { error: castErr } = await p1.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { error: castErr } = await castCardAs(p1.client, roundId);
     expect(castErr).toBeNull();
 
     const { data: ward } = await admin
@@ -193,7 +192,7 @@ describe.skipIf(!hasAnonTestEnv)("ward phase (#309): polarity x domain immunity 
     await declareInAs(p2.client, roundId);
 
     await forceHold(admin, p1.googleSub, "Bag for Life"); // SELF ward on p1
-    const { error: castErr } = await p1.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { error: castErr } = await castCardAs(p1.client, roundId);
     expect(castErr).toBeNull();
 
     const { data: wards } = await admin
@@ -228,7 +227,7 @@ describe.skipIf(!hasAnonTestEnv)("ward phase (#309): polarity x domain immunity 
     await declareInAs(p2.client, roundId);
 
     await forceHold(admin, p1.googleSub, "Bag for Life");
-    const { error: castErr } = await p1.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { error: castErr } = await castCardAs(p1.client, roundId);
     expect(castErr).toBeNull();
 
     const { data: wards } = await admin

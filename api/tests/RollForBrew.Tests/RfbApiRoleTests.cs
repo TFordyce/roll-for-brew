@@ -60,6 +60,10 @@ public class RfbApiRoleTests : IAsyncLifetime
             "pass_reaction_window", "vote_skip_reaction_window", "time_out_reaction_window",
             "cast_reaction_spell_card", "resolve_card_swap", "_auto_pass_reaction_window",
             "_rr_build_copy_inputs", "_rr_record_backfire", "get_reaction_window_pending_players",
+            "cast_spell_card", "set_spell_cast_target", "end_active_effect",
+            "resolve_pending_spell_die_in_app", "resolve_pending_spell_die_manual", "set_tea_party_revolt_target",
+            "spend_courage_token", "_rr_emit_modifier_swap_pair", "_rr_ward_block_marker", "_owes_compelled_action_cast",
+            "_rr_active_ward_gate", "_rr_ward_blocks_row", "_rr_reopen_or_close_reaction_poll",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
@@ -94,7 +98,7 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Role_has_execute_on_the_casting_bridges_but_not_the_casting_entry_points()
+    public async Task Role_has_execute_on_the_casting_bridges()
     {
         foreach (var bridge in new[]
         {
@@ -102,23 +106,6 @@ public class RfbApiRoleTests : IAsyncLifetime
             "_rr_finish_compelled_cast(uuid, text, uuid, uuid)", "attach_pre_roll_forced_reroll_casts(uuid, uuid)",
         })
             Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-        foreach (var replaced in new[]
-        {
-            "cast_spell_card(uuid, text, text[], integer, text)", "set_spell_cast_target(uuid, text)", "end_active_effect(uuid, uuid)",
-        })
-            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
-    }
-
-    [Fact]
-    public async Task Role_has_execute_on_the_spell_dice_bridge_but_not_the_slice_5b_entry_points()
-    {
-        Assert.True(await Flag("select has_function_privilege('rfb_api', 'public._rr_reopen_or_close_reaction_poll(uuid, uuid)', 'execute')"));
-        foreach (var replaced in new[]
-        {
-            "resolve_pending_spell_die_in_app(uuid)", "resolve_pending_spell_die_manual(uuid, integer)",
-            "set_tea_party_revolt_target(uuid, text)", "spend_courage_token(uuid)",
-        })
-            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
     }
 
     [Fact]

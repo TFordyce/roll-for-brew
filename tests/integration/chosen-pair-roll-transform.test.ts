@@ -53,24 +53,4 @@ describe.skipIf(!hasAnonTestEnv)("chosen-pair roll transform (#318)", () => {
   // ----------------------------------------------------------------------
   // The by-name cast branches: Stir the Pot / Steaming Mug Bond / Tea for Two
   // ----------------------------------------------------------------------
-
-  it("Stir the Pot rejects choosing the caster, and rejects not-exactly-two", async () => {
-    const p1 = await signUp("cp-stpbad-1");
-    const p2 = await signUp("cp-stpbad-2");
-    const p3 = await signUp("cp-stpbad-3");
-    const roundId = await startRound(p1, [p2, p3]);
-
-    await forceHold(admin, p1.googleSub, "Stir the Pot");
-    const includesCaster = await p1.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_chosen_player_ids: [p1.googleSub, p2.googleSub],
-    });
-    expect(includesCaster.error?.code).toBe("RFB46");
-
-    const onlyOne = await p1.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_chosen_player_ids: [p2.googleSub],
-    });
-    expect(onlyOne.error?.code).toBe("RFB46");
-  });
 });
