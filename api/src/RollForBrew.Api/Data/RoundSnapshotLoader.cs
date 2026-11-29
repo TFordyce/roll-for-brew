@@ -77,6 +77,12 @@ public static class RoundSnapshotLoader
               from public.room_players t where t.room_id = @room),
           'reaction_windows', (select coalesce(jsonb_agg(to_jsonb(t) order by t.round_id, t.layer, t.id), '[]')
               from public.spell_reaction_windows t where t.round_id in (select id from room_rounds)),
+          'reaction_passes', (select coalesce(jsonb_agg(to_jsonb(t) order by t.window_id, t.poll_round, t.player_id), '[]')
+              from public.spell_reaction_passes t
+             where t.window_id in (select id from public.spell_reaction_windows where round_id in (select id from room_rounds))),
+          'reaction_skip_votes', (select coalesce(jsonb_agg(to_jsonb(t) order by t.window_id, t.poll_round, t.player_id), '[]')
+              from public.spell_reaction_skip_votes t
+             where t.window_id in (select id from public.spell_reaction_windows where round_id in (select id from room_rounds))),
           'modifier_adjustments', (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]')
               from public.modifier_adjustments t where t.room_id = @room)
         )::text

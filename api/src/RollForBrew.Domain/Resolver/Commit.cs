@@ -63,6 +63,16 @@ public sealed record SetCastDiceRoll(Guid CastId, int DiceRoll) : Write;
 /// <summary>The Tea Party Revolt pick fills every outstanding Revolt cast and stamps who picked.</summary>
 public sealed record PickRevoltTarget(IReadOnlyList<Guid> CastIds, string TargetPlayerId, string PickedBy) : Write;
 
+// Reaction Window lifecycle (#558). One statement each in WritePersister.
+/// <summary>Pass rows for one poll round, with why: the player's own pass, or an auto-pass (vote, timeout).</summary>
+public sealed record InsertReactionPasses(Guid WindowId, int PollRound, IReadOnlyList<string> PlayerIds, string Reason) : Write;
+/// <summary>A Skip vote in one poll round.</summary>
+public sealed record InsertSkipVote(Guid WindowId, int PollRound, string PlayerId) : Write;
+/// <summary>close_reaction_window: the window closes now.</summary>
+public sealed record CloseReactionWindow(Guid WindowId) : Write;
+/// <summary>A chaining bump: a new poll round, with its clock restarted.</summary>
+public sealed record BumpReactionPoll(Guid WindowId) : Write;
+
 public static class Committer
 {
     public static IReadOnlyList<Write> Commit(Resolution resolution)

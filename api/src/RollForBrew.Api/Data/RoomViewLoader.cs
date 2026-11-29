@@ -26,6 +26,15 @@ public static class RoomViewLoader
             ("closed", NpgsqlDbType.Boolean, active?.Status == "closed"),
             ("layer", NpgsqlDbType.Integer, active?.CurrentLayer ?? 0));
 
+        // Slice 6a (#558): the window, who it waits on and the Skip vote come from the snapshot.
+        var reaction = ReactionWindowView.For(snapshot, active, viewer, extras.Players);
+        reads = reads with
+        {
+            ReactionWindow = reaction.Window,
+            ReactionPendingPlayers = reaction.PendingPlayers,
+            SkipVote = reaction.SkipVote,
+        };
+
         return new RoomViewInput(snapshot, room.Version, viewer, extras, reads);
     }
 
@@ -113,14 +122,8 @@ public static class RoomViewLoader
               else (select to_jsonb(t) from public.get_compelled_cast_step(@round) t limit 1) end,
           'revolt_picker_id', case when @round is null or not @closed then null
               else to_jsonb(public.get_tea_party_revolt_picker(@round)) end,
-          'reaction_window', case when @round is null or not @closed then null
-              else (select to_jsonb(t) from public.get_open_reaction_window(@round) t limit 1) end,
           'reaction_stack', case when @round is null or not @closed then '[]'::jsonb
               else coalesce((select jsonb_agg(to_jsonb(t) order by t.seq) from public.get_reaction_stack(@round) t), '[]') end,
-          'reaction_pending_players', case when @round is null or not @closed then '[]'::jsonb
-              else coalesce((select jsonb_agg(to_jsonb(t)) from public.get_reaction_window_pending_players(@round) t), '[]') end,
-          'skip_vote', case when @round is null or not @closed then null
-              else (select to_jsonb(t) from public.get_reaction_window_skip_vote(@round) t limit 1) end,
           'courage_tokens', case when @round is null or not @closed then '[]'::jsonb
               else coalesce((select jsonb_agg(to_jsonb(t)) from public.get_my_courage_tokens(@round) t), '[]') end,
           'expected_roller_ids', case when @round is null or not @closed then '[]'::jsonb

@@ -18,11 +18,21 @@ public sealed record RoundSnapshot(
     IReadOnlyList<SpellCardEffectRow> SpellCardEffects,
     IReadOnlyList<RoomPlayerRow> RoomPlayers,
     IReadOnlyList<ModifierAdjustmentRow> ModifierAdjustments,
-    IReadOnlyList<ReactionWindowRow>? ReactionWindows = null)
+    IReadOnlyList<ReactionWindowRow>? ReactionWindows = null,
+    IReadOnlyList<ReactionPassRow>? ReactionPasses = null,
+    IReadOnlyList<ReactionSkipVoteRow>? ReactionSkipVotes = null)
 {
     /// <summary>The golden fixtures predate this table, so it may be absent.</summary>
     [JsonIgnore]
     public IReadOnlyList<ReactionWindowRow> Windows => ReactionWindows ?? [];
+
+    /// <summary>Passes on the room's windows (#558); absent from older fixtures.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<ReactionPassRow> Passes => ReactionPasses ?? [];
+
+    /// <summary>Skip votes on the room's windows (#558); absent from older fixtures.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<ReactionSkipVoteRow> SkipVotes => ReactionSkipVotes ?? [];
 
     public static readonly JsonSerializerOptions Json = new()
     {

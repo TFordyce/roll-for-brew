@@ -101,7 +101,17 @@ public static class LayerReadiness
         return OwedCompelledActions(ctx, Rules.CastLogResolution(ctx)).Contains(player);
     }
 
-    private static List<string> OwedCompelledActions(EvalContext ctx, List<ClrRow> clr)
+    /// <summary>Whether <paramref name="player"/> owes Brewmageddon a compelled Reaction cast
+    /// (_compelled_outstanding, casting time R): they cannot pass the Layer-0 window (#558).</summary>
+    public static bool OwesCompelledReaction(RoundSnapshot s, Guid roundId, string player)
+    {
+        var ctx = new EvalContext(s, s.Rounds.First(r => r.Id == roundId), new NoDiceRoller());
+        return OwedCompelled(ctx, Rules.CastLogResolution(ctx), "R").Contains(player);
+    }
+
+    private static List<string> OwedCompelledActions(EvalContext ctx, List<ClrRow> clr) => OwedCompelled(ctx, clr, "A");
+
+    private static List<string> OwedCompelled(EvalContext ctx, List<ClrRow> clr, string castingTime)
     {
         var owed = new List<string>();
         foreach (var bm in ctx.Casts.Where(c => c.EffectKind == "compel_cast"))
@@ -113,7 +123,7 @@ public static class LayerReadiness
             foreach (var entry in bm.CastInputs.Get("compelled").Items())
             {
                 System.Text.Json.JsonElement? h = entry;
-                if (h.Text("casting_time") != "A") continue;
+                if (h.Text("casting_time") != castingTime) continue;
                 var player = h.Text("player_id");
                 var instance = h.GuidOf("card_instance_id");
                 var answered = ctx.Casts.Any(c => c.CasterId == player && c.CardInstanceId == instance

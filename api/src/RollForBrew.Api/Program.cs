@@ -10,6 +10,7 @@ using RollForBrew.Api.Orders;
 using RollForBrew.Api.Problems;
 using RollForBrew.Api.ModifierAdjustments;
 using RollForBrew.Api.Ratings;
+using RollForBrew.Api.Reactions;
 using RollForBrew.Api.RoomEntry;
 using RollForBrew.Api.Rolls;
 using RollForBrew.Api.RoundAdvance;
@@ -60,6 +61,7 @@ app.MapRolls();
 app.MapDraws();
 app.MapCasting();
 app.MapSpellDice();
+app.MapReactionWindows();
 app.Run();
 
 public partial class Program;

@@ -202,9 +202,21 @@ public class SpellDiceTests
         Assert.Equal("1d6", ((JsonElement?)row.EffectParams).Text("dice"));
         Assert.Equal(gift.Id.ToString(), row.CastInputs.Text("courage_token_cast_id"));
         Assert.False(row.CastInputs.Has("dice_roll"));
-        var bridge = Assert.IsType<Bridge>(d.Writes[1]);
-        Assert.Equal("_rr_reopen_or_close_reaction_poll", bridge.Function);
-        Assert.Equal<object?>([Round, Window], bridge.Args);
+        // _rr_reopen_or_close_reaction_poll in C# (#558): the spend leaves nobody with a Reaction
+        // Source, so the poll moves on and the window closes.
+        Assert.Equal<Write>([new BumpReactionPoll(Window), new CloseReactionWindow(Window)], d.Writes.Skip(1).ToList());
+    }
+
+    [Fact]
+    public void A_spend_keeps_the_window_open_while_someone_else_still_has_a_token()
+    {
+        var (gift, token) = Token("p-b", PrevRound, Now.AddHours(-2));
+        var (otherGift, otherToken) = Token("p-c", PrevRound, Now.AddHours(-2));
+        var s = Snapshot(casts: [gift, otherGift], effects: [token, otherToken], rolls: AllRolled());
+
+        var d = SpellDice.SpendCourageToken(s, Round, "p-b", Layer0);
+
+        Assert.Equal<Write>([new BumpReactionPoll(Window)], d.Writes.Skip(1).ToList());
     }
 
     [Fact]

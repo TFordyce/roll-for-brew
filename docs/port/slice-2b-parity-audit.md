@@ -146,6 +146,23 @@ The rows above whose subject is a Pending Spell Die, the Tea Party Revolt pick o
 
 The `tea-party-revolt.test.ts` stall row and the `round-advancement.test.ts` stall-resolved Pending Spell Die row belong to slice 7 (stall).
 
+### Slice 6a coverage (#558 Exit 1)
+
+The logged rows whose subject is a Reaction Window pass, Skip vote, time-out or close, and where C# now covers each. Reaction casts, the card-targeting check and Brew-tal Swap are slice 6b (#559).
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `reaction-window-skip-vote.test.ts` | rejects a vote inside the 30-second grace period | `ReactionWindowHttpTests.Rejects_a_vote_inside_the_30_second_grace_period`, `ReactionWindowsTests.Rejects_a_vote_inside_the_30_second_grace_period` |
+| `reaction-window-skip-vote.test.ts` | the player being waited on, a spectator and a stall-excluded participant can't vote | `ReactionWindowHttpTests.The_player_being_waited_on_a_spectator_and_a_stall_excluded_participant_cant_vote`, `ReactionWindowsTests` (same name) |
+| `reaction-window-skip-vote.test.ts` | 4 participants, 1 being waited on: the 1st vote doesn't skip, the 2nd does; a repeat vote is a no-op | `ReactionWindowsTests.Four_participants_one_waited_on_the_first_vote_does_not_skip_the_second_does_and_a_repeat_is_a_no_op`, `ReactionWindowHttpTests.The_threshold_skips_the_waited_on_a_repeat_is_a_no_op_and_a_compelled_holder_forfeits` (3 participants, threshold 2) |
+| `reaction-window-skip-vote.test.ts` | a chained Reaction cast discards the votes so far and restarts the grace period | `ReactionWindowHttpTests.A_chained_Reaction_bump_discards_the_votes_so_far_and_restarts_the_grace_period` (the SQL bump a Reaction cast runs, then the C# vote), `ReactionWindowsTests.A_chained_bump_discards_the_votes_so_far_and_restarts_the_grace_period` |
+| `liquid-courage.test.ts` | a Skip vote counts an unspent token holder as someone being waited on | `ReactionWindowHttpTests.A_Skip_vote_counts_an_unspent_token_holder_as_someone_being_waited_on`, `ReactionWindowsTests` (same name) |
+| `brewmageddon.test.ts` | a compelled Reaction holder cannot pass the Layer-0 window, and their cast counts (the pass half) | `ReactionWindowHttpTests.A_compelled_Reaction_holder_cannot_pass_the_Layer_0_window`, `ReactionWindowsTests` (same name). The cast half is `cast_reaction_spell_card` (6b) |
+| `brewmageddon.test.ts` (slice 7 row) | a compelled Reaction holder skipped by vote forfeits their card (the command half) | `ReactionWindowHttpTests.The_threshold_skips_the_waited_on_a_repeat_is_a_no_op_and_a_compelled_holder_forfeits`. Stall enforcement itself stays slice 7 |
+| `stall-timeout.test.ts` (slice 7 row) | a stall-excluded Reaction-card holder doesn't hold a reaction window open (issue #463) (the predicate half) | `ReactionWindowsTests.A_stall_excluded_holder_or_a_spectator_is_never_a_Reaction_Source` |
+
+Still not 6a: the `5–6` rows for a countered Last Cuppa, a countered Earl, Brewmageddon not re-firing on a replay, and a spend invisible to card-targeting Reactions. Each one asserts `cast_reaction_spell_card` (6b).
+
 ### Not in the audit, already covered in C#
 
 | TS file | Test | C# equivalent |

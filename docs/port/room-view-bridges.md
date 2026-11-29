@@ -24,15 +24,14 @@ The pure `RoomViewProjector` (Domain) turns those into the view. All derivations
 | `get_dispellable_active_effects(round)` | `viewer.dispellableEffects` | open round, or compelled Action cast |
 | `get_heist_targets(round)` | `viewer.heistTargetIds` | as above, and Tea Heist in hand |
 | `get_last_drip_preview(round)` | `viewer.lastDripPreview` | as above, and Last Drip in hand |
-| `get_open_reaction_window(round)` | `viewer.reaction` | closed round |
 | `get_reaction_stack(round)` | `viewer.reaction.stack` | open window |
-| `get_reaction_window_pending_players(round)` | `viewer.reaction.pendingPlayers` | open window |
-| `get_reaction_window_skip_vote(round)` | `viewer.reaction.skipVote`, stall clock | open window |
 | `get_my_courage_tokens(round)` | `viewer.reaction.courageTokens` | layer-0 window |
 | `get_expected_layer_roller_ids(round, layer)` | `isExpectedToRoll`, `isPlayersTurnToRoll` | closed round |
 | `get_layer_zero_window_closed_at(round)` | stall clock | closed layer 0 |
 | `get_room_active_effects(room)` | `room.roster[].effectBadges` | polarity not null |
 | `current_player_id(round, room)` | the viewer (granted in `0157`) | n/a |
+
+Ported to C# (#558): `viewer.reaction` itself, `viewer.reaction.pendingPlayers` and `viewer.reaction.skipVote` (and the stall clock it feeds) now come from the snapshot through `ReactionWindowView.For`. They no longer come from `get_open_reaction_window`, `get_reaction_window_pending_players` and `get_reaction_window_skip_vote`. The slice-6 drop PR revokes those functions' `rfb_api` grants (see `reaction-window-bridges.md`).
 
 Not bridged, and not in the view: Round Recap bodies. The view carries only the **history entries** (round id, resolved at, cups, Tea Maker). `RoundRecapHistory` and `RoundReveal` fetch a body when they need one, from `GET /rounds/{id}/recap` behind the `getRoundRecap` flag or from the old rpc with it off. See `recap-backfill-bridges.md`.
 
