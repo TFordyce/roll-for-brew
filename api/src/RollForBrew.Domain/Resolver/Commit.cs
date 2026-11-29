@@ -21,8 +21,9 @@ public sealed record EndEarlTitles(Guid RoundId, IReadOnlyList<Guid> EffectIds) 
 public sealed record SetRollValue(Guid RoundId, int Layer, string PlayerId, int Value) : Write;
 public sealed record SetCastRollTransform(Guid CastId, string RollTransformJson) : Write;
 
-/// <summary>A still-SQL write, run in order with the rest (ADR 0012: bridges are data).</summary>
-public sealed record Bridge(string Function, params object[] Args) : Write;
+/// <summary>A still-SQL write, run in order with the rest (ADR 0012: bridges are data). A null
+/// argument goes as an untyped SQL null; a <see cref="System.Text.Json.JsonElement"/> as jsonb.</summary>
+public sealed record Bridge(string Function, params object?[] Args) : Write;
 
 // Round lifecycle (#550). One statement each in WritePersister.
 public sealed record InsertRoundParticipant(Guid RoundId, string PlayerId) : Write;
@@ -41,6 +42,20 @@ public sealed record InsertRoll(
 public sealed record EnsureRoomPlayer(Guid RoomId, string PlayerId) : Write;
 /// <summary>A nat 1 / nat 20 draw for a Proxy Roll: goes to the crit-redirect recipient, and nothing is recorded when a redirect fizzles.</summary>
 public sealed record RecordCritDraw(Guid RoundId, string PlayerId, string Trigger) : Write;
+
+// Casting (#555). One statement each in WritePersister.
+/// <summary>A cast or dispel spends the card: its instance goes back to the deck.</summary>
+public sealed record ReturnCardToDeck(Guid InstanceId) : Write;
+/// <summary>Wild Brew Surge's branch 1 and Kettle Crash: every room player's stored modifier goes to 0.</summary>
+public sealed record ResetRoomModifiers(Guid RoomId) : Write;
+/// <summary>An active-effect row written straight from a cast (the declared-number sentinel), not through the persistence bridge.</summary>
+public sealed record InsertActiveEffect(
+    Guid RoomId, string TargetPlayerId, string CasterId, Guid SourceCastId, Guid CardId,
+    string EffectKind, string EffectParamsJson, int? RoundsRemaining) : Write;
+/// <summary>Merges <paramref name="PatchJson"/> into <c>cast_inputs</c> on every row of one cast.</summary>
+public sealed record MergeCastInputs(Guid RoundId, Guid CardInstanceId, string CasterId, string PatchJson) : Write;
+/// <summary>A deferred target is named: the cast stops waiting on it.</summary>
+public sealed record SetCastTarget(Guid CastId, string TargetPlayerId) : Write;
 
 public static class Committer
 {

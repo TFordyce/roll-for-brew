@@ -117,6 +117,26 @@ internal static class WritePersister
             select @round, id, @trigger from recipient where id is not null
             on conflict (round_id, player_id) do nothing
             """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("trigger", w.Trigger)),
+        // Casting (#555).
+        ReturnCardToDeck w => Run(s,
+            "update public.spell_deck_instances set location = 'in_deck', held_by_player = null where id = @instance",
+            ct, ("instance", w.InstanceId)),
+        ResetRoomModifiers w => Run(s, "update public.room_players set modifier = 0 where room_id = @room", ct, ("room", w.RoomId)),
+        InsertActiveEffect w => RunJson(s, """
+            insert into public.spell_active_effects (
+              room_id, target_player_id, caster_id, source_cast_id, card_id, effect_kind, effect_params, rounds_remaining
+            )
+            values (@room, @target, @caster, @cast, @card, @kind, @params, @remaining)
+            """, ct, [("params", w.EffectParamsJson)], ("room", w.RoomId), ("target", w.TargetPlayerId), ("caster", w.CasterId),
+            ("cast", w.SourceCastId), ("card", w.CardId), ("kind", w.EffectKind), ("remaining", w.RoundsRemaining)),
+        MergeCastInputs w => RunJson(s, """
+            update public.spell_casts
+               set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || @patch
+             where round_id = @round and card_instance_id = @instance and caster_id = @caster
+            """, ct, [("patch", w.PatchJson)], ("round", w.RoundId), ("instance", w.CardInstanceId), ("caster", w.CasterId)),
+        SetCastTarget w => Run(s,
+            "update public.spell_casts set target_player_id = @target, target_pending = false where id = @cast",
+            ct, ("cast", w.CastId), ("target", w.TargetPlayerId)),
         _ => throw new NotSupportedException($"no statement for write {write.GetType().Name}"),
     };
 
@@ -184,9 +204,22 @@ internal static class WritePersister
 
     private static async Task CallBridge(StoreSession s, Bridge w, CancellationToken ct)
     {
-        var args = string.Join(", ", w.Args.Select((_, i) => $"@a{i}"));
+        // A null goes in as a literal so Postgres types it from the function's signature.
+        var args = string.Join(", ", w.Args.Select((a, i) => a is null ? "null" : $"@a{i}"));
         await using var cmd = new NpgsqlCommand($"select public.{w.Function}({args})", s.Connection, s.Transaction);
-        for (var i = 0; i < w.Args.Length; i++) cmd.Parameters.AddWithValue($"a{i}", w.Args[i]);
+        for (var i = 0; i < w.Args.Length; i++)
+        {
+            switch (w.Args[i])
+            {
+                case null: break;
+                case System.Text.Json.JsonElement j:
+                    cmd.Parameters.Add(new NpgsqlParameter($"a{i}", NpgsqlDbType.Jsonb) { Value = j.GetRawText() });
+                    break;
+                case var v:
+                    cmd.Parameters.AddWithValue($"a{i}", v);
+                    break;
+            }
+        }
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

@@ -39,6 +39,16 @@ export type RollResponse = { value: number; version: number | null };
 /** A spell draw's answer: the drawn instance (null when nothing was drawn) and the bumped rooms.version. */
 export type DrawResponse = { instanceId: string | null; needsSwapDecision: boolean; version: number };
 
+/** A cast's answer: its first cast row (null for a card that wrote none) and the bumped rooms.version. */
+export type CastResponse = { castId: string | null; version: number | null };
+
+export type CastOptions = {
+  targetPlayerId?: string;
+  chosenPlayerIds?: string[];
+  declaredNumber?: number;
+  invokedCardName?: string;
+};
+
 type BackfillResponse =
   paths["/rounds/backfill"]["post"]["responses"][200]["content"]["application/json"];
 
@@ -92,6 +102,9 @@ export interface ApiClient {
   drawPendingSpellCard(roundId: string): Promise<DrawResponse>;
   drawPendingSpellCardManual(roundId: string, cardId: string): Promise<DrawResponse>;
   drawSpellCardAs(roundId: string, trigger: "nat1" | "nat20", playerId: string, cardId?: string): Promise<DrawResponse>;
+  castSpellCard(roundId: string, options: CastOptions): Promise<CastResponse>;
+  setSpellCastTarget(roundId: string, castId: string, targetPlayerId: string): Promise<CommandResponse>;
+  endActiveEffect(roundId: string, effectId: string): Promise<CommandResponse>;
   adminBackfillRound(
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
@@ -187,6 +200,19 @@ export function createApiClient(
       (await (await call("POST", `/rounds/${roundId}/draws/manual`, { cardId })).json()) as DrawResponse,
     drawSpellCardAs: async (roundId, trigger, playerId, cardId) =>
       (await (await call("POST", `/rounds/${roundId}/draws/as`, { trigger, playerId, cardId: cardId ?? null })).json()) as DrawResponse,
+    castSpellCard: async (roundId, options) =>
+      (await (
+        await call("POST", `/rounds/${roundId}/casts`, {
+          targetPlayerId: options.targetPlayerId ?? null,
+          chosenPlayerIds: options.chosenPlayerIds ?? null,
+          declaredNumber: options.declaredNumber ?? null,
+          invokedCardName: options.invokedCardName ?? null,
+        })
+      ).json()) as CastResponse,
+    setSpellCastTarget: async (roundId, castId, targetPlayerId) =>
+      (await (await call("PUT", `/rounds/${roundId}/casts/${castId}/target`, { targetPlayerId })).json()) as CommandResponse,
+    endActiveEffect: async (roundId, effectId) =>
+      (await (await call("POST", `/rounds/${roundId}/active-effects/${effectId}/end`)).json()) as CommandResponse,
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
   };
