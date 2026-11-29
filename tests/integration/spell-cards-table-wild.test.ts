@@ -238,45 +238,6 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: TABLE/WILD casting (#115)", () =>
     }
   });
 
-  it("Drip Tray (tea_maker_override/highest_modifier) surfaces its mode via get_tea_maker_override", async () => {
-    const [caster, target] = await Promise.all([
-      signUp("drip-tray-caster"),
-      signUp("drip-tray-target"),
-    ]);
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(target.client, roundId);
-    await closeRoundAs(roundId);
-
-    // Drip Tray is Reaction-timed; needs an open reaction window to cast
-    // into. forceHold must happen before opening the window — otherwise
-    // open_reaction_window sees nobody eligible yet and closes it immediately.
-    await forceHold(admin, caster.googleSub, "Drip Tray");
-
-    const { error: openError } = await admin.rpc("open_reaction_window", {
-      p_round_id: roundId,
-      p_layer: 0,
-    });
-    expect(openError).toBeNull();
-
-    const { error: castError } = await caster.client.rpc("cast_reaction_spell_card", { p_round_id: roundId });
-    expect(castError).toBeNull();
-
-    const { data: override, error: overrideError } = await caster.client.rpc("get_tea_maker_override", {
-      p_round_id: roundId,
-    });
-    expect(overrideError).toBeNull();
-    const rows = override as { mode: string; no_modifier_gain: boolean }[];
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toEqual({
-      mode: "highest_modifier",
-      no_modifier_gain: true,
-      chosen_player_id: null,
-      target_pending: false,
-    });
-  });
-
   it("Inscribed Saucer (declared_number_tea_maker) records its number as a duration-1 sentinel (#310)", async () => {
     const [caster, target] = await Promise.all([signUp("saucer-caster"), signUp("saucer-target")]);
     await forceHold(admin, caster.googleSub, "Inscribed Saucer");

@@ -54,15 +54,10 @@ These SQL helpers now have C# copies:
 
 Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07 UTC (recorded on #560). Tom waived the soak. There is no rollback now: the wrappers no longer read the flags. Recovering the SQL path means reverting the #560 code-half PR and deploying.
 
-## SQL-deletion list (#560, after the flip)
+## SQL deleted at #560 (migration 0180)
 
-* Drop `cast_reaction_spell_card` and `resolve_card_swap`, and the two flags' four rows (global and Test Room).
-* With them, drop `_rr_build_copy_inputs` and `_rr_record_backfire`, which have no other caller. `_rr_tier_default_dc` has no SQL caller left either.
-* `_rr_reopen_or_close_reaction_poll` is dead once `cast_reaction_spell_card` goes. Revoke `rfb_api` on it (`0173`).
-* `close_reaction_window` keeps one SQL caller, `open_reaction_window` (the kept bridge). `count_eligible_reaction_holders` and `_is_reaction_source` keep `open_reaction_window` and TS `countEligibleReactionHolders` (stall). See `reaction-window-bridges.md`.
-* `_rr_finish_compelled_cast` stays, because C# calls it. See its "Goes when" column.
-
-Check `sql-call-graph.md` again before dropping each one.
+* **Dropped:** `cast_reaction_spell_card`, `resolve_card_swap`, `_rr_build_copy_inputs` and `_rr_record_backfire`, and the two flags' four rows.
+* **Kept:** `_rr_reopen_or_close_reaction_poll` (still called by `spend_courage_token`, slice 5, which #557 retires); `_rr_tier_default_dc` (still reached from `_rr_cast_log_resolution`); `_rr_finish_compelled_cast` (C# bridge; port it at #570).
 
 ## Known differences from the SQL path
 

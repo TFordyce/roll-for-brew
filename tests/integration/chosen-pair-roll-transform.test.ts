@@ -6,7 +6,6 @@ import {
   forceHold,
   hasAnonTestEnv,
   signUpSignInAndEnterRoom,
-  closeRoundAs,
   declareInAs,
   startRoundAs,
 } from "./setup";
@@ -47,43 +46,9 @@ describe.skipIf(!hasAnonTestEnv)("chosen-pair roll transform (#318)", () => {
     return roundId as string;
   }
 
-  async function closeRound(starter: Player, roundId: string) {
-    const { error } = await closeRoundAs(roundId);
-    expect(error).toBeNull();
-  }
-
-  async function openAndCloseRound(starter: Player, others: Player[]) {
-    const roundId = await startRound(starter, others);
-    await closeRound(starter, roundId);
-    return roundId;
-  }
-
-  async function openWindow(roundId: string, status: "open" | "closed" = "closed") {
-    const { data, error } = await admin
-      .from("spell_reaction_windows")
-      .insert({ round_id: roundId, layer: 0, status })
-      .select("id")
-      .single();
-    expect(error).toBeNull();
-    return data!.id as string;
-  }
-
   // ----------------------------------------------------------------------
   // The by-name cast branches: Brew-tal Swap (Reaction)
   // ----------------------------------------------------------------------
-
-  it("Brew-tal Swap cannot target yourself", async () => {
-    const p1 = await signUp("cp-btsself-1");
-    const p2 = await signUp("cp-btsself-2");
-    const roundId = await openAndCloseRound(p1, [p2]);
-    await openWindow(roundId, "open");
-    await forceHold(admin, p1.googleSub, "Brew-tal Swap");
-    const { error } = await p1.client.rpc("cast_reaction_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: p1.googleSub,
-    });
-    expect(error).not.toBeNull();
-  });
 
   // ----------------------------------------------------------------------
   // The by-name cast branches: Stir the Pot / Steaming Mug Bond / Tea for Two

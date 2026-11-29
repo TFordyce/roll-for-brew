@@ -57,6 +57,9 @@ public class RfbApiRoleTests : IAsyncLifetime
             "submit_roll", "submit_manual_roll", "submit_roll_as", "submit_manual_roll_as", "admin_proxy_roll",
             "record_pending_spell_draw", "draw_pending_spell_card", "draw_pending_spell_card_manual",
             "draw_spell_card_as", "draw_spell_card",
+            "pass_reaction_window", "vote_skip_reaction_window", "time_out_reaction_window",
+            "cast_reaction_spell_card", "resolve_card_swap", "_auto_pass_reaction_window",
+            "_rr_build_copy_inputs", "_rr_record_backfire", "get_reaction_window_pending_players",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
