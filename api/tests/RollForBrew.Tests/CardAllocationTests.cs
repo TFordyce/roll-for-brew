@@ -80,6 +80,46 @@ public class CardAllocationTests
         Assert.Equal("player_already_holds_card", Refused(Facts(mark: Mark, freeSlot: null, targetHeld: "X"), "beneficiary"));
     }
 
+    // ---- Test copies (#644)
+
+    [Theory]
+    [InlineData("held")]
+    [InlineData("pending_swap")]
+    [InlineData("in_deck")]
+    public void A_test_player_always_gets_a_copy_wherever_the_real_instance_is(string location)
+    {
+        var plan = CardAllocation.Decide(Facts(location: location, holder: "Craig") with { TargetIsTest = true }, "target", null);
+        Assert.Equal(new AllocationPlan(Instance, "target", "held", null, null, TestCopy: true), plan);
+    }
+
+    [Fact]
+    public void A_test_player_holding_a_card_is_still_RFB08()
+    {
+        Assert.Equal("player_already_holds_card", Refused(Facts(location: "held", targetHeld: "X") with { TargetIsTest = true }));
+    }
+
+    [Fact]
+    public void Stale_Biscuit_rules_run_unchanged_for_a_copy()
+    {
+        var f = Facts(location: "held", mark: Mark) with { TargetIsTest = true, BeneficiaryIsTest = true };
+        Assert.Equal("stale_biscuit_choice_required", Refused(f));
+        Assert.Equal(new AllocationPlan(Instance, "marker", "held", "redirected", MarkCast, TestCopy: true),
+            CardAllocation.Decide(f, "target", "beneficiary"));
+        Assert.Equal(new AllocationPlan(Instance, "target", "held", "fizzled", MarkCast, TestCopy: true),
+            CardAllocation.Decide(f with { BeneficiaryFreeSlot = null }, "target", "beneficiary"));
+        Assert.Equal("stale_biscuit_mark_gone", Refused(Facts(location: "held") with { TargetIsTest = true }, "beneficiary"));
+    }
+
+    [Fact]
+    public void A_copy_never_lands_with_a_real_beneficiary()
+    {
+        var f = Facts(mark: Mark) with { TargetIsTest = true, BeneficiaryIsTest = false };
+        // The real instance is in the deck: the real marker gets it, as SQL would do.
+        Assert.Equal(new AllocationPlan(Instance, "marker", "held", "redirected", MarkCast), CardAllocation.Decide(f, "target", "beneficiary"));
+        // The real instance is held: no copy can go to a real player, so RFB07 as before.
+        Assert.Equal("card_already_held", Refused(f with { Location = "held" }, "beneficiary"));
+    }
+
     [Fact]
     public void Beneficiary_without_a_live_mark_is_refused()
     {

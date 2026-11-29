@@ -35,6 +35,8 @@ export type CardAssignment = {
   heldByPlayerId: string | null;
   heldByDisplayName: string | null;
   heldByEmail: string | null;
+  /** A Test Room copy (#644), made by allocating to a Test Player. Always false on the `.rpc` path. */
+  isTestCopy: boolean;
 };
 
 export async function getCardAssignments(
@@ -51,6 +53,7 @@ export async function getCardAssignments(
       heldByPlayerId: row.heldByPlayer,
       heldByDisplayName: row.heldByDisplayName,
       heldByEmail: row.heldByEmail,
+      isTestCopy: row.isTestCopy,
     }));
   }
   const { data, error } = await supabase.rpc("admin_get_card_assignments");
@@ -74,6 +77,7 @@ export async function getCardAssignments(
     heldByPlayerId: row.held_by_player,
     heldByDisplayName: row.held_by_display_name,
     heldByEmail: row.held_by_email,
+    isTestCopy: false,
   }));
 }
 
@@ -84,6 +88,8 @@ export type DrawRedirectOutcome = "redirected" | "fizzled";
 export type AllocationResult = {
   recipientPlayerId: string;
   drawRedirectOutcome: DrawRedirectOutcome | null;
+  /** The card went to a Test Player as a new test copy (#644); the real card was not touched. */
+  isTestCopy: boolean;
 };
 
 export async function allocateSpellCard(
@@ -99,6 +105,7 @@ export async function allocateSpellCard(
       return {
         recipientPlayerId: res.recipientPlayerId,
         drawRedirectOutcome: (res.drawRedirectOutcome ?? null) as DrawRedirectOutcome | null,
+        isTestCopy: res.isTestCopy,
       };
     } catch (error) {
       throw asRpcError(error);
@@ -112,17 +119,20 @@ export async function allocateSpellCard(
   if (error) throw error;
 
   const [row] = (data ?? []) as { recipient_player_id: string; draw_redirect_outcome: DrawRedirectOutcome | null }[];
-  return { recipientPlayerId: row!.recipient_player_id, drawRedirectOutcome: row!.draw_redirect_outcome };
+  return { recipientPlayerId: row!.recipient_player_id, drawRedirectOutcome: row!.draw_redirect_outcome, isTestCopy: false };
 }
 
+/** `instanceId` names one instance, as a test copy needs (#644); without it the card's real
+ * instance is unassigned. The `.rpc` path takes only the card. */
 export async function unassignSpellCard(
   supabase: SupabaseClient,
   cardId: string,
+  instanceId?: string,
   api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
   if (await isPortEnabled(supabase, "adminUnassignSpellCard")) {
     try {
-      await api().adminUnassignSpellCard(cardId);
+      await api().adminUnassignSpellCard(cardId, instanceId);
       return;
     } catch (error) {
       throw asRpcError(error);

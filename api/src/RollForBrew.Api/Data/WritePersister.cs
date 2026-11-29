@@ -119,7 +119,8 @@ internal static class WritePersister
             """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("trigger", w.Trigger)),
         // Casting (#555).
         ReturnCardToDeck w => Run(s,
-            "update public.spell_deck_instances set location = 'in_deck', held_by_player = null where id = @instance",
+            // A test copy (#644) never goes back to the deck: it is parked at test_spent.
+            "update public.spell_deck_instances set location = case when is_test_copy then 'test_spent' else 'in_deck' end, held_by_player = null where id = @instance",
             ct, ("instance", w.InstanceId)),
         ResetRoomModifiers w => Run(s, "update public.room_players set modifier = 0 where room_id = @room", ct, ("room", w.RoomId)),
         InsertActiveEffect w => RunJson(s, """
