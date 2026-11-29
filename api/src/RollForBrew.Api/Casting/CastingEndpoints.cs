@@ -66,7 +66,7 @@ public static class CastingEndpoints
             round is null ? throw new CommandRefusal(missing, missing == "round_not_found" ? "round not found" : "cast not found") : work(s, round), ct));
 
     /// <summary>The player's <c>held</c> card. SQL's <c>select into</c> took whichever row came first.</summary>
-    private static async Task<HeldCard?> Held(StoreSession s, string player, CancellationToken ct)
+    internal static async Task<HeldCard?> Held(StoreSession s, string player, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(
             "select id, card_id from public.spell_deck_instances where held_by_player = @player and location = 'held' limit 1",

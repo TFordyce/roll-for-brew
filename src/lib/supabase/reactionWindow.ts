@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { apiClientFor, type ApiClient } from "@/lib/api/client";
+import { apiClientFor, type ApiClient, type ReactionCastOptions } from "@/lib/api/client";
 import { SKIP_VOTE_GRACE_MS, type SkipVoteState } from "@/lib/game/skipVote";
 import { useApiForRound } from "./rounds";
 
@@ -53,11 +53,17 @@ export type ReactionWindowPendingPlayer = {
   displayName: string;
 };
 
+// Slice 6b (#559): the Reaction cast goes to the API when its port flag is on for the round's room,
+// and keeps its SQL `.rpc` otherwise. Flags: docs/port/reaction-cast-bridges.md.
 export async function castReactionSpellCard(
   supabase: SupabaseClient,
   roundId: string,
-  options: { targetPlayerId?: string; targetCastId?: string; spendAmount?: number } = {},
-): Promise<string> {
+  options: ReactionCastOptions = {},
+  api: ApiFactory = defaultApi(supabase),
+): Promise<string | null> {
+  if (await useApiForRound(supabase, "castReactionSpellCard", roundId)) {
+    return (await api().castReactionSpellCard(roundId, options)).castId;
+  }
   const { data, error } = await supabase.rpc("cast_reaction_spell_card", {
     p_round_id: roundId,
     p_target_player_id: options.targetPlayerId ?? null,

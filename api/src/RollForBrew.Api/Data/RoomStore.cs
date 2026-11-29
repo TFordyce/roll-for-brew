@@ -136,7 +136,7 @@ public sealed class RoomStore
         }
     }
 
-    private static async Task<RoundLock?> LockRound(StoreSession session, Guid roundId)
+    internal static async Task<RoundLock?> LockRound(StoreSession session, Guid roundId)
     {
         await using var cmd = new NpgsqlCommand(
             "select room_id, status, current_layer from public.rounds where id = @id for update", session.Connection, session.Transaction);

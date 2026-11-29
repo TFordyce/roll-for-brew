@@ -62,6 +62,7 @@ app.MapDraws();
 app.MapCasting();
 app.MapSpellDice();
 app.MapReactionWindows();
+app.MapReactionCasts();
 app.Run();
 
 public partial class Program;
