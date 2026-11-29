@@ -2,96 +2,42 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ApiClient } from "../api/client";
 import {
+  castReactionSpellCard,
   closeReactionWindow,
   passReactionWindow,
   timeOutReactionWindow,
   voteSkipReactionWindow,
 } from "./reactionWindow";
+import { resolveCardSwap } from "./spellCards";
 
-type Row = { room_id: string | null; enabled: boolean };
-
-/** Flag rows for any slice, a round that sits in `roundRoom`, and an RPC that answered `sqlData`. */
-function fake(flags: Row[], roundRoom = "room-a", sqlData: unknown = null) {
-  const rpc = vi.fn(async () => ({ data: sqlData, error: null }));
-  const from = vi.fn((table: string) =>
-    table === "port_flags"
-      ? { select: () => ({ eq: async () => ({ data: flags, error: null }) }) }
-      : { select: () => ({ eq: () => ({ single: async () => ({ data: { room_id: roundRoom }, error: null }) }) }) },
-  );
-  return { supabase: { from, rpc } as unknown as SupabaseClient, rpc };
-}
+/** A Supabase client that fails the test if a wrapper touches it: every slice-6 command goes to the API. */
+const supabase = new Proxy({}, { get: (_, k) => { throw new Error(`wrapper touched supabase.${String(k)}`); } }) as SupabaseClient;
 
 const api = () =>
   ({
     passReactionWindow: vi.fn(async () => ({ closed: true, version: 7 })),
-    voteSkipReactionWindow: vi.fn(async () => ({ closed: true, version: 7 })),
+    voteSkipReactionWindow: vi.fn(async () => ({ closed: false, version: 7 })),
     timeOutReactionWindow: vi.fn(async () => ({ playerIds: ["p-api"], version: 7 })),
     closeReactionWindow: vi.fn(async () => ({ closed: true, version: 7 })),
+    castReactionSpellCard: vi.fn(async () => ({ castId: "cast-api", version: 7 })),
+    resolveCardSwap: vi.fn(async () => ({ closedRoundId: "round-api", version: 7 })),
   }) as unknown as ApiClient & Record<string, ReturnType<typeof vi.fn>>;
 
-const on: Row[] = [{ room_id: null, enabled: true }];
+const options = { targetPlayerId: "p-b", targetCastId: "c-1", spendAmount: 2 };
 
-const cases: [string, string, Record<string, unknown>, unknown[], (s: SupabaseClient, a: () => ApiClient) => Promise<unknown>][] = [
-  ["passReactionWindow", "pass_reaction_window", { p_round_id: "r1" }, ["r1"], (s, a) => passReactionWindow(s, "r1", a)],
-  ["voteSkipReactionWindow", "vote_skip_reaction_window", { p_round_id: "r1" }, ["r1"], (s, a) => voteSkipReactionWindow(s, "r1", a)],
-  ["timeOutReactionWindow", "time_out_reaction_window", { p_round_id: "r1" }, ["r1"], (s, a) => timeOutReactionWindow(s, "r1", a)],
-  [
-    "closeReactionWindow",
-    "close_reaction_window",
-    { p_window_id: "w1" },
-    ["r1", "w1"],
-    (s, a) => closeReactionWindow(s, "r1", "w1", a),
-  ],
+const cases: [string, unknown[], unknown, (a: () => ApiClient) => Promise<unknown>][] = [
+  ["passReactionWindow", ["r1"], true, (a) => passReactionWindow(supabase, "r1", a)],
+  ["voteSkipReactionWindow", ["r1"], false, (a) => voteSkipReactionWindow(supabase, "r1", a)],
+  ["timeOutReactionWindow", ["r1"], ["p-api"], (a) => timeOutReactionWindow(supabase, "r1", a)],
+  ["closeReactionWindow", ["r1", "w1"], undefined, (a) => closeReactionWindow(supabase, "r1", "w1", a)],
+  ["castReactionSpellCard", ["r1", options], "cast-api", (a) => castReactionSpellCard(supabase, "r1", options, a)],
+  ["resolveCardSwap", ["room-a", false], "round-api", (a) => resolveCardSwap(supabase, false, "room-a", a)],
 ];
 
-describe.each(cases)("%s", (method, rpcName, rpcArgs, apiArgs, call) => {
-  it("keeps the RPC when the flag is off", async () => {
-    const { supabase, rpc } = fake([]);
+describe.each(cases)("%s", (method, apiArgs, expected, call) => {
+  it("goes to the API and returns its answer without the room version", async () => {
     const a = api();
-    await call(supabase, () => a);
-    expect(rpc).toHaveBeenCalledWith(rpcName, rpcArgs);
-    expect(a[method]).not.toHaveBeenCalled();
-  });
-
-  it("goes to the API when the global flag is on", async () => {
-    const { supabase, rpc } = fake(on);
-    const a = api();
-    await call(supabase, () => a);
+    expect(await call(() => a)).toEqual(expected);
     expect(a[method]).toHaveBeenCalledWith(...apiArgs);
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it("rolls back to the RPC when the flag is disabled", async () => {
-    const { supabase, rpc } = fake([{ room_id: null, enabled: false }]);
-    await call(supabase, () => api());
-    expect(rpc).toHaveBeenCalledWith(rpcName, rpcArgs);
-  });
-
-  it("lets a Test Room row switch only its own room", async () => {
-    const test = [{ room_id: "room-test", enabled: true }];
-    const inTest = fake(test, "room-test");
-    const a1 = api();
-    await call(inTest.supabase, () => a1);
-    expect(a1[method]).toHaveBeenCalledTimes(1);
-
-    const elsewhere = fake(test, "room-a");
-    const a2 = api();
-    await call(elsewhere.supabase, () => a2);
-    expect(a2[method]).not.toHaveBeenCalled();
-    expect(elsewhere.rpc).toHaveBeenCalledWith(rpcName, rpcArgs);
-  });
-});
-
-describe("what comes back", () => {
-  it("whether the window closed comes back from either path", async () => {
-    expect(await passReactionWindow(fake(on).supabase, "r1", () => api())).toBe(true);
-    expect(await passReactionWindow(fake([], "room-a", false).supabase, "r1", () => api())).toBe(false);
-    expect(await voteSkipReactionWindow(fake(on).supabase, "r1", () => api())).toBe(true);
-    expect(await voteSkipReactionWindow(fake([], "room-a", false).supabase, "r1", () => api())).toBe(false);
-  });
-
-  it("the auto-passed players come back from either path", async () => {
-    expect(await timeOutReactionWindow(fake(on).supabase, "r1", () => api())).toEqual(["p-api"]);
-    expect(await timeOutReactionWindow(fake([], "room-a", ["p-sql"]).supabase, "r1", () => api())).toEqual(["p-sql"]);
   });
 });
