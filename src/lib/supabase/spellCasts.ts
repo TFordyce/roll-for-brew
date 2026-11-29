@@ -31,8 +31,9 @@ export type PendingSpellDie = {
   dice: string;
 };
 
-// The three casting commands go to the API when their port flag is on for the round's room (Test
-// Room first), and keep their SQL `.rpc` otherwise: the rollback. Flags: docs/port/spell-casting-bridges.md.
+// The casting commands, the Pending Spell Die resolvers and the Revolt pick go to the API when their
+// port flag is on for the round's room (Test Room first), and keep their SQL `.rpc` otherwise: the
+// rollback. Flags: docs/port/spell-casting-bridges.md (slice 5a) and spell-dice-bridges.md (slice 5b).
 type ApiFactory = () => ApiClient;
 const defaultApi = (supabase: SupabaseClient): ApiFactory => () => apiClientFor(supabase);
 
@@ -78,7 +79,12 @@ export async function setTeaPartyRevoltTarget(
   supabase: SupabaseClient,
   roundId: string,
   targetPlayerId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
+  if (await useApiForRound(supabase, "setTeaPartyRevoltTarget", roundId)) {
+    await api().setTeaPartyRevoltTarget(roundId, targetPlayerId);
+    return;
+  }
   const { error } = await supabase.rpc("set_tea_party_revolt_target", {
     p_round_id: roundId,
     p_target_player_id: targetPlayerId,
@@ -111,8 +117,13 @@ export async function endActiveEffect(
 
 export async function resolvePendingSpellDieInApp(
   supabase: SupabaseClient,
+  roundId: string,
   castId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<number> {
+  if (await useApiForRound(supabase, "resolvePendingSpellDieInApp", roundId)) {
+    return (await api().resolvePendingSpellDieInApp(roundId, castId)).value;
+  }
   const { data, error } = await supabase.rpc("resolve_pending_spell_die_in_app", { p_cast_id: castId });
   if (error) throw error;
   return data as number;
@@ -120,9 +131,15 @@ export async function resolvePendingSpellDieInApp(
 
 export async function resolvePendingSpellDieManual(
   supabase: SupabaseClient,
+  roundId: string,
   castId: string,
   value: number,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
+  if (await useApiForRound(supabase, "resolvePendingSpellDieManual", roundId)) {
+    await api().resolvePendingSpellDieManual(roundId, castId, value);
+    return;
+  }
   const { error } = await supabase.rpc("resolve_pending_spell_die_manual", {
     p_cast_id: castId,
     p_value: value,

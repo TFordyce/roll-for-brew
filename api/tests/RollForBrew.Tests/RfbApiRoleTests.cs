@@ -107,6 +107,18 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Role_has_execute_on_the_spell_dice_bridge_but_not_the_slice_5b_entry_points()
+    {
+        Assert.True(await Flag("select has_function_privilege('rfb_api', 'public._rr_reopen_or_close_reaction_poll(uuid, uuid)', 'execute')"));
+        foreach (var replaced in new[]
+        {
+            "resolve_pending_spell_die_in_app(uuid)", "resolve_pending_spell_die_manual(uuid, integer)",
+            "set_tea_party_revolt_target(uuid, text)", "spend_courage_token(uuid)",
+        })
+            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
+    }
+
+    [Fact]
     public async Task Login_works_and_cannot_create_objects_or_touch_auth()
     {
         await using var conn = new NpgsqlConnection(_db.ApiConnectionString);

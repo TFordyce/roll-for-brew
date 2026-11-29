@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiClientFor, type ApiClient } from "@/lib/api/client";
 import { SKIP_VOTE_GRACE_MS, type SkipVoteState } from "@/lib/game/skipVote";
+import { useApiForRound } from "./rounds";
 
 export type OpenReactionWindow = {
   windowId: string;
@@ -73,7 +75,16 @@ export type CourageToken = {
   dice: string;
 };
 
-export async function spendCourageToken(supabase: SupabaseClient, roundId: string): Promise<string> {
+// Slice 5b (#556): the spend goes to the API when its port flag is on for the round's room, and
+// keeps its SQL `.rpc` otherwise. Flags: docs/port/spell-dice-bridges.md.
+export async function spendCourageToken(
+  supabase: SupabaseClient,
+  roundId: string,
+  api: () => ApiClient = () => apiClientFor(supabase),
+): Promise<string> {
+  if (await useApiForRound(supabase, "spendCourageToken", roundId)) {
+    return (await api().spendCourageToken(roundId)).castId;
+  }
   const { data, error } = await supabase.rpc("spend_courage_token", { p_round_id: roundId });
   if (error) throw error;
   return data as string;

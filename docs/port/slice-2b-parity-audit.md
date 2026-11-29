@@ -130,6 +130,22 @@ The rows above whose subject is `cast_spell_card`, `set_spell_cast_target` or `e
 The other `5–6 (cast or reaction)` rows are a Reaction counter or a Courage Token spend (slices 6 and 5b); their pre-roll cast is the generic effect-row path `SpellCastingTests` covers.
 
 
+### Slice 5b coverage (#556 Exit 1)
+
+The rows above whose subject is a Pending Spell Die, the Tea Party Revolt pick or a Courage Token spend, and where C# now covers each.
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `spell-cards-compound.test.ts` | layer 0 stays incomplete until the pending die is rolled | `SpellDiceHttpTests.Layer_0_stays_incomplete_until_the_pending_die_is_rolled` (the API's advance holds, then opens the window once the die is in), `SpellDiceTests.Layer_0_stays_incomplete_until_the_pending_die_is_rolled` |
+| `liquid-courage.test.ts` | the gift round resolves normally; the recipient may spend the new token in that round's window (the spend half) | `SpellDiceTests.The_recipient_may_spend_a_token_gifted_in_this_round`, `SpellDiceHttpTests.A_spend_writes_a_pending_die_on_the_gift_and_the_bridge_bumps_or_closes_the_poll` |
+| `liquid-courage.test.ts` | refuses a spend outside a Layer-0 window or without a token | `SpellDiceHttpTests.A_spend_refuses_outside_a_Layer_0_window_or_without_a_token`, `SpellDiceTests.A_spend_refuses_outside_a_Layer_0_window_without_a_roll_or_without_a_token` |
+| `liquid-courage.test.ts` | two tokens are independent: each is spent on its own | `SpellDiceTests.Two_tokens_are_spent_oldest_first_each_on_its_own` |
+| `liquid-courage.test.ts` | a Skip vote counts an unspent token holder as someone being waited on | not 5b: the Skip vote is slice 6 |
+| `liquid-courage.test.ts` | a spend is invisible to card-targeting Reactions | not 5b: the targeting check is `cast_reaction_spell_card` (slice 6). The spend row carries `courage_token_cast_id`, which the resolver reads as `IsCourageSpend` |
+| `tea-party-revolt.test.ts` (rows already covered above) | holds layer 0 while the pick is outstanding; after the pick the chosen player brews (the pick half) | `SpellDiceHttpTests.The_lowest_roller_picks_who_brews_and_the_SQL_hold_releases`, `SpellDiceTests.The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt`. Who then brews is golden `05-tea-party-revolt-picked` |
+
+The `tea-party-revolt.test.ts` stall row and the `round-advancement.test.ts` stall-resolved Pending Spell Die row belong to slice 7 (stall).
+
 ### Not in the audit, already covered in C#
 
 | TS file | Test | C# equivalent |

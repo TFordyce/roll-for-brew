@@ -80,3 +80,7 @@ The `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManua
 ## Spell casting (#555, human step, not run by the agent)
 
 Slices `castSpellCard`, `setSpellCastTarget` and `endActiveEffect`, seeded off by migration `0172`, globally and for the Test Room. The wrappers in `src/lib/supabase/spellCasts.ts` decide with `useApiForRound` (`src/lib/supabase/rounds.ts`), so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `spell-casting-bridges.md`.
+
+## Spell dice, Revolt pick and Courage Token (#556, human step, not run by the agent)
+
+Slices `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken`, seeded off by migration `0173`, globally and for the Test Room. The wrappers in `src/lib/supabase/spellCasts.ts` and `reactionWindow.ts` decide with `useApiForRound`, so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridge: `spell-dice-bridges.md`.

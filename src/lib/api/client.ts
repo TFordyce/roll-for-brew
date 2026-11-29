@@ -42,6 +42,12 @@ export type DrawResponse = { instanceId: string | null; needsSwapDecision: boole
 /** A cast's answer: its first cast row (null for a card that wrote none) and the bumped rooms.version. */
 export type CastResponse = { castId: string | null; version: number | null };
 
+/** A server-rolled Pending Spell Die: its raw total and the bumped rooms.version. */
+export type DieRollResponse = { value: number; version: number | null };
+
+/** A Courage Token spend: the spend's cast row (a Pending Spell Die) and the bumped rooms.version. */
+export type SpendResponse = { castId: string; version: number | null };
+
 export type CastOptions = {
   targetPlayerId?: string;
   chosenPlayerIds?: string[];
@@ -105,6 +111,10 @@ export interface ApiClient {
   castSpellCard(roundId: string, options: CastOptions): Promise<CastResponse>;
   setSpellCastTarget(roundId: string, castId: string, targetPlayerId: string): Promise<CommandResponse>;
   endActiveEffect(roundId: string, effectId: string): Promise<CommandResponse>;
+  resolvePendingSpellDieInApp(roundId: string, castId: string): Promise<DieRollResponse>;
+  resolvePendingSpellDieManual(roundId: string, castId: string, value: number): Promise<CommandResponse>;
+  setTeaPartyRevoltTarget(roundId: string, targetPlayerId: string): Promise<CommandResponse>;
+  spendCourageToken(roundId: string): Promise<SpendResponse>;
   adminBackfillRound(
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
@@ -213,6 +223,14 @@ export function createApiClient(
       (await (await call("PUT", `/rounds/${roundId}/casts/${castId}/target`, { targetPlayerId })).json()) as CommandResponse,
     endActiveEffect: async (roundId, effectId) =>
       (await (await call("POST", `/rounds/${roundId}/active-effects/${effectId}/end`)).json()) as CommandResponse,
+    resolvePendingSpellDieInApp: async (roundId, castId) =>
+      (await (await call("POST", `/rounds/${roundId}/casts/${castId}/die/roll`)).json()) as DieRollResponse,
+    resolvePendingSpellDieManual: async (roundId, castId, value) =>
+      (await (await call("PUT", `/rounds/${roundId}/casts/${castId}/die`, { value })).json()) as CommandResponse,
+    setTeaPartyRevoltTarget: async (roundId, targetPlayerId) =>
+      (await (await call("PUT", `/rounds/${roundId}/revolt-pick`, { targetPlayerId })).json()) as CommandResponse,
+    spendCourageToken: async (roundId) =>
+      (await (await call("POST", `/rounds/${roundId}/courage-tokens/spend`)).json()) as SpendResponse,
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
   };

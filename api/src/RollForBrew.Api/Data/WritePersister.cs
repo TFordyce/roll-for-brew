@@ -137,6 +137,11 @@ internal static class WritePersister
         SetCastTarget w => Run(s,
             "update public.spell_casts set target_player_id = @target, target_pending = false where id = @cast",
             ct, ("cast", w.CastId), ("target", w.TargetPlayerId)),
+        // Spell dice, Revolt Pick, Courage Token (#556).
+        SetCastDiceRoll w => Run(s,
+            "update public.spell_casts set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || jsonb_build_object('dice_roll', @roll) where id = @cast",
+            ct, ("cast", w.CastId), ("roll", w.DiceRoll)),
+        PickRevoltTarget w => PickRevolt(s, w, ct),
         _ => throw new NotSupportedException($"no statement for write {write.GetType().Name}"),
     };
 
@@ -183,6 +188,20 @@ internal static class WritePersister
             "update public.spell_active_effects set ended_in_round_id = @round where id = any(@ids)", s.Connection, s.Transaction);
         cmd.Parameters.AddWithValue("round", w.RoundId);
         cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = w.EffectIds.ToArray() });
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task PickRevolt(StoreSession s, PickRevoltTarget w, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            update public.spell_casts
+               set target_player_id = @target,
+                   cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || jsonb_build_object('revolt_picked_by', @picked_by)
+             where id = any(@ids)
+            """, s.Connection, s.Transaction);
+        cmd.Parameters.AddWithValue("target", w.TargetPlayerId);
+        cmd.Parameters.AddWithValue("picked_by", w.PickedBy);
+        cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = w.CastIds.ToArray() });
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
