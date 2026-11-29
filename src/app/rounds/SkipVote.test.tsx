@@ -207,3 +207,49 @@ describe("ReactionBanner with no legal target (issue #591)", () => {
     expect(html).not.toContain("No legal target");
   });
 });
+
+describe("ReactionBanner with Tea-tally Spent (issue #342)", () => {
+  const base = {
+    roomId: "room",
+    roundId: "r1",
+    selfPlayerId: "me",
+    stack: [],
+    participants: [],
+    pendingPlayers: [],
+    skipVote: null,
+    eligible: true,
+    alreadyPassed: false,
+  };
+  const card = (cardName: string): HeldSpellCard => ({
+    instanceId: "i1",
+    location: "held",
+    cardName,
+    castingTime: "R",
+    target: "SELF",
+    tier: "rare",
+    effectText: "",
+    effectKind: null,
+    edition: "4th",
+  });
+
+  it("offers a spend amount capped at the caster's modifier", () => {
+    const html = renderToStaticMarkup(<ReactionBanner {...base} heldReactionCard={card("Tea-tally Spent")} selfModifier={3} />);
+    expect(html).toContain("React with");
+    expect(html).toMatch(/<input[^>]*name="spendAmount"/);
+    expect(html).toMatch(/<input[^>]*min="1"[^>]*max="3"/);
+    expect(html).toMatch(/<input[^>]*name="spendAmount"[^>]*value="3"/);
+  });
+
+  it("no other Reaction card gets a spend amount", () => {
+    const html = renderToStaticMarkup(<ReactionBanner {...base} heldReactionCard={card("Tea Leaf")} selfModifier={3} />);
+    expect(html).toContain("React with");
+    expect(html).not.toContain("spendAmount");
+  });
+
+  it("with no modifier to spend, says so instead of offering the cast", () => {
+    const html = renderToStaticMarkup(<ReactionBanner {...base} heldReactionCard={card("Tea-tally Spent")} selfModifier={0} />);
+    expect(html).toContain("no modifier to spend");
+    expect(html).not.toContain("React with");
+    expect(html).toContain("Pass");
+  });
+});

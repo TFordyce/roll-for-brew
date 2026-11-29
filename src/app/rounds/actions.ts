@@ -432,6 +432,10 @@ export async function castReactionSpellCardAction(
   const targetPlayerId = typeof rawTargetPlayer === "string" && rawTargetPlayer ? rawTargetPlayer : undefined;
   const rawTargetCast = formData.get("targetCastId");
   const targetCastId = typeof rawTargetCast === "string" && rawTargetCast ? rawTargetCast : undefined;
+  // Tea-tally Spent's amount (#342); the server clamps it to the caster's modifier.
+  const rawSpend = formData.get("spendAmount");
+  const parsedSpend = typeof rawSpend === "string" && rawSpend.trim() ? Number(rawSpend) : NaN;
+  const spendAmount = Number.isInteger(parsedSpend) ? parsedSpend : undefined;
 
   if (typeof roundId !== "string" || !roundId) {
     throw new Error("castReactionSpellCardAction: missing roundId");
@@ -439,7 +443,7 @@ export async function castReactionSpellCardAction(
 
   const supabase = await createClient();
   try {
-    await castReactionSpellCard(supabase, roundId, { targetPlayerId, targetCastId });
+    await castReactionSpellCard(supabase, roundId, { targetPlayerId, targetCastId, spendAmount });
   } catch (error) {
     return resolveSpellCastError(error);
   }
