@@ -121,6 +121,11 @@ public static class ProblemCatalog
         ["no_revolt_pick_outstanding"] = (ProblemClass.State, "No Tea Party Revolt pick is outstanding."),
         ["revolt_picker_not_ready"] = (ProblemClass.State, "Not everyone has rolled yet."),
         ["not_revolt_picker"] = (ProblemClass.Auth, "Only the lowest roller can choose who makes tea."),
+        ["not_a_reaction_card"] = (ProblemClass.Rule, "Only Reaction cards can be cast into a reaction window."),
+        ["target_not_castable_as_reaction"] = (ProblemClass.Rule, "Cards with this target cannot be cast as a reaction yet."),
+        ["target_cast_not_found"] = (ProblemClass.Missing, "The target cast is not in this round."),
+        ["no_pending_swap_decision"] = (ProblemClass.State, "You have no keep-or-swap decision waiting."),
+        ["room_not_found"] = (ProblemClass.Missing, "Room not found."),
     };
 
     public static ProblemException FromRefusal(CommandRefusal e) =>

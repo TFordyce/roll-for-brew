@@ -155,6 +155,13 @@ internal static class WritePersister
         BumpReactionPoll w => Run(s,
             "update public.spell_reaction_windows set poll_round = poll_round + 1, poll_round_started_at = now() where id = @window",
             ct, ("window", w.WindowId)),
+        // Reaction casts and the card swap (#559).
+        MarkCastNegated w => Run(s, "update public.spell_casts set negated = true where id = @cast", ct, ("cast", w.CastId)),
+        SetCastRedirectedTo w => Run(s,
+            "update public.spell_casts set redirected_to_cast_id = @redirect where id = @cast",
+            ct, ("cast", w.CastId), ("redirect", w.RedirectCastId)),
+        HoldPendingCard w => Run(s,
+            "update public.spell_deck_instances set location = 'held' where id = @instance", ct, ("instance", w.InstanceId)),
         _ => throw new NotSupportedException($"no statement for write {write.GetType().Name}"),
     };
 

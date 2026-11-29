@@ -163,6 +163,22 @@ The logged rows whose subject is a Reaction Window pass, Skip vote, time-out or 
 
 Still not 6a: the `5–6` rows for a countered Last Cuppa, a countered Earl, Brewmageddon not re-firing on a replay, and a spend invisible to card-targeting Reactions. Each one asserts `cast_reaction_spell_card` (6b).
 
+### Slice 6b coverage (#559 Exit 1)
+
+These are the logged rows that slices 5a and 6a left for the Reaction cast, and where C# now covers each. In the original TS tests, the countered Last Cuppa and countered Earl rows faked the counter with an admin `negated = true`. Here a real CARD Reaction (Saving Steep) is cast through the new endpoint. Its d20 is then rewritten to a hit, because the API's die is random.
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `chosen-pair-roll-transform.test.ts` | Brew-tal Swap (Reaction) emits a swap roll_pair_transform cast over caster + target | `ReactionCastingTests.Brew_tal_Swap_emits_a_swap_roll_pair_transform_cast_over_caster_and_target`, `ReactionCastHttpTests.Brew_tal_Swap_emits_a_swap_over_caster_and_target_and_the_round_resolves_on_the_swapped_rolls` (the round then resolves on the swapped rolls) |
+| `brewer-immunity.test.ts` | a Last Cuppa countered in the layer-0 Reaction Window grants no immunity | `ReactionCastHttpTests.A_Last_Cuppa_countered_in_the_layer_0_Reaction_Window_grants_no_immunity` |
+| `earl-of-earl-grey.test.ts` | a countered Earl cast takes nothing from the sitting Earl | `ReactionCastHttpTests.A_countered_Earl_cast_takes_nothing_from_the_sitting_Earl` |
+| `brewmageddon.test.ts` | a compelled Reaction holder cannot pass the Layer-0 window, and their cast counts (the cast half) | `ReactionCastHttpTests.A_compelled_Reaction_holders_cast_counts_toward_Brewmageddon` (the bridge tags every row `compelled_by`, and the round resolves) |
+| `brewmageddon.test.ts` | does not re-fire on a Time for Brew replay | `ReactionCastHttpTests.Brewmageddon_does_not_re_fire_on_a_Time_for_Brew_replay`. No Reaction cast is involved: Brewmageddon and the compelled cast go through the 5a endpoint, and the replay through slice 3's confirm |
+| `liquid-courage.test.ts` | a spend is invisible to card-targeting Reactions | `ReactionCastingTests.A_spend_is_invisible_to_card_targeting_Reactions`, `ReactionCastHttpTests` (same name) |
+| `reaction-window-close-on-swap.test.ts`, `reaction-window-close-on-last-cast.test.ts` (not in the audit; the SQL path keeps them) | a swap or a last cast that leaves no Reaction Source closes the window | `ReactionCastHttpTests.Swapping_away_the_last_Reaction_card_closes_the_window_and_names_the_round`, `Keeping_the_Reaction_card_leaves_the_window_open`, `ReactionCastingTests.Swapping_away_the_last_Reaction_card_closes_the_window`, `Another_Reaction_Source_keeps_the_window_open_with_a_new_poll_round` |
+
+That clears every logged `5–6` and `6` row. The `7` rows are stall (#561/#562).
+
 ### Not in the audit, already covered in C#
 
 | TS file | Test | C# equivalent |

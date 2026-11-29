@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiClientFor, type ApiClient, type DrawResponse } from "@/lib/api/client";
+import { isPortEnabled } from "@/lib/api/portFlags";
 
 export type HeldSpellCard = {
   instanceId: string;
@@ -108,11 +109,19 @@ export async function getInDeckSpellCards(supabase: SupabaseClient, roomId: stri
   }));
 }
 
+// Slice 6b (#559): the keep-or-swap decision goes to the API when its port flag is on for the room.
+// It has no round, so the flag is read by room (`isPortEnabled`), not `useApiForRound`. With no
+// room id it stays on the `.rpc`, as the SQL path then skips the Reaction Window check.
+// Flags: docs/port/reaction-cast-bridges.md.
 export async function resolveCardSwap(
   supabase: SupabaseClient,
   keepNew: boolean,
   roomId?: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<string | null> {
+  if (roomId && (await isPortEnabled(supabase, "resolveCardSwap", roomId))) {
+    return (await api().resolveCardSwap(roomId, keepNew)).closedRoundId;
+  }
   const { data, error } = await supabase.rpc("resolve_card_swap", {
     p_keep_new: keepNew,
     p_room_id: roomId ?? null,

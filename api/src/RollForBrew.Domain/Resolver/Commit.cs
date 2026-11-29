@@ -73,6 +73,14 @@ public sealed record CloseReactionWindow(Guid WindowId) : Write;
 /// <summary>A chaining bump: a new poll round, with its clock restarted.</summary>
 public sealed record BumpReactionPoll(Guid WindowId) : Write;
 
+// Reaction casts and the card swap (#559). One statement each in WritePersister.
+/// <summary>A counter's provisional negation of its target cast; resolve_round Phase 1 recomputes it.</summary>
+public sealed record MarkCastNegated(Guid CastId) : Write;
+/// <summary>A redirect's provisional pointer on the cast it redirects.</summary>
+public sealed record SetCastRedirectedTo(Guid CastId, Guid RedirectCastId) : Write;
+/// <summary>Keep-or-swap, keeping the new card: the pending instance becomes the held one.</summary>
+public sealed record HoldPendingCard(Guid InstanceId) : Write;
+
 public static class Committer
 {
     public static IReadOnlyList<Write> Commit(Resolution resolution)

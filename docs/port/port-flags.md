@@ -88,3 +88,7 @@ Slices `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPar
 ## Reaction Window lifecycle (#558, human step, not run by the agent)
 
 Slices `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow` and `closeReactionWindow`, seeded off by migration `0174`, globally and for the Test Room. The wrappers in `src/lib/supabase/reactionWindow.ts` decide with `useApiForRound`, so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `reaction-window-bridges.md`.
+
+## Reaction casts and the card swap (#559, human step, not run by the agent)
+
+Slices `castReactionSpellCard` and `resolveCardSwap`, seeded off by migration `0175`, globally and for the Test Room. `castReactionSpellCard` (`reactionWindow.ts`) decides with `useApiForRound`. `resolveCardSwap` (`spellCards.ts`) has no round, so it decides by room with `isPortEnabled(…, roomId)`, and with no room id it stays on the `.rpc`. Either way the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `reaction-cast-bridges.md`.

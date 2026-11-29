@@ -1669,6 +1669,88 @@
           }
         }
       }
+    },
+    "/rounds/{roundId}/reaction-casts": {
+      "post": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "castReactionSpellCard",
+        "parameters": [
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionCastRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionCastResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/{roomId}/card-swap": {
+      "post": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "resolveCardSwap",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardSwapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSwapResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1843,6 +1925,41 @@
           "roundId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CardSwapRequest": {
+        "required": [
+          "keepNew"
+        ],
+        "type": "object",
+        "properties": {
+          "keepNew": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CardSwapResponse": {
+        "required": [
+          "closedRoundId",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "closedRoundId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -2795,6 +2912,63 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ReactionCastRequest": {
+        "required": [
+          "targetPlayerId",
+          "targetCastId",
+          "spendAmount"
+        ],
+        "type": "object",
+        "properties": {
+          "targetPlayerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetCastId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "spendAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ReactionCastResponse": {
+        "required": [
+          "castId",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "castId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },

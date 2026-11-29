@@ -54,6 +54,14 @@ export type WindowResponse = { closed: boolean; version: number | null };
 /** The stall backstop: who was auto-passed (empty when no window was open), and the bumped rooms.version. */
 export type TimeOutResponse = { playerIds: string[]; version: number | null };
 
+/** `castId` is the cast's first row, or null for a card that wrote none. */
+export type ReactionCastResponse = { castId: string | null; version: number | null };
+
+/** `closedRoundId` is the round whose Reaction Window this swap closed, or null. */
+export type CardSwapResponse = { closedRoundId: string | null; version: number };
+
+export type ReactionCastOptions = { targetPlayerId?: string; targetCastId?: string; spendAmount?: number };
+
 export type CastOptions = {
   targetPlayerId?: string;
   chosenPlayerIds?: string[];
@@ -125,6 +133,8 @@ export interface ApiClient {
   voteSkipReactionWindow(roundId: string): Promise<WindowResponse>;
   timeOutReactionWindow(roundId: string): Promise<TimeOutResponse>;
   closeReactionWindow(roundId: string, windowId: string): Promise<WindowResponse>;
+  castReactionSpellCard(roundId: string, options: ReactionCastOptions): Promise<ReactionCastResponse>;
+  resolveCardSwap(roomId: string, keepNew: boolean): Promise<CardSwapResponse>;
   adminBackfillRound(
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
@@ -249,6 +259,16 @@ export function createApiClient(
       (await (await call("POST", `/rounds/${roundId}/reaction-window/time-out`)).json()) as TimeOutResponse,
     closeReactionWindow: async (roundId, windowId) =>
       (await (await call("POST", `/rounds/${roundId}/reaction-windows/${windowId}/close`)).json()) as WindowResponse,
+    castReactionSpellCard: async (roundId, options) =>
+      (await (
+        await call("POST", `/rounds/${roundId}/reaction-casts`, {
+          targetPlayerId: options.targetPlayerId ?? null,
+          targetCastId: options.targetCastId ?? null,
+          spendAmount: options.spendAmount ?? null,
+        })
+      ).json()) as ReactionCastResponse,
+    resolveCardSwap: async (roomId, keepNew) =>
+      (await (await call("POST", `/rooms/${roomId}/card-swap`, { keepNew })).json()) as CardSwapResponse,
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
   };
