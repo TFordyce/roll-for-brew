@@ -353,7 +353,7 @@ export async function setSpellCastTargetAction(
 
   const supabase = await createClient();
   try {
-    await setSpellCastTarget(supabase, castId, targetPlayerId);
+    await setSpellCastTarget(supabase, roundId, castId, targetPlayerId);
   } catch (error) {
     return resolveSpellCastError(error);
   }

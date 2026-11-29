@@ -4,14 +4,14 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Commands;
 
-/// <summary>The earliest matching roll-domain ward on a player that predates the change
-/// (_rr_active_ward_gate), shared by the roll shim and roll submission. A neutral change is
-/// never warded.</summary>
+/// <summary>The earliest matching ward on a player that predates the change
+/// (_rr_active_ward_gate), shared by the roll shim, roll submission (the roll domain) and
+/// casting (the modifier domain). A neutral change is never warded.</summary>
 internal static class WardGate
 {
     public static (Guid CastId, string CardName)? Find(
         RoundSnapshot s, IReadOnlyList<ActiveEffectRow> liveEffects, IReadOnlyDictionary<Guid, SpellCastRow> casts,
-        Guid roundId, string player, string polarity, long? beforeSeq)
+        Guid roundId, string player, string polarity, long? beforeSeq, string domain = "roll")
     {
         if (polarity == "neutral") return null;
         var hit = liveEffects
@@ -19,7 +19,7 @@ internal static class WardGate
             .Where(e =>
             {
                 JsonElement? ep = e.EffectParams;
-                return ep.Get("domain").ContainsString("roll") && ep.Get("polarity").ContainsString(polarity);
+                return ep.Get("domain").ContainsString(domain) && ep.Get("polarity").ContainsString(polarity);
             })
             .Where(e => !casts.TryGetValue(e.SourceCastId, out var wc) || wc.RoundId != roundId || beforeSeq is null || wc.Seq < beforeSeq)
             .OrderBy(e => e.CreatedAt)

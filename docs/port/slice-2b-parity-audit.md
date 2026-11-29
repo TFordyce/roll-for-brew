@@ -113,6 +113,23 @@ The SQL these tests called is gone, so they were deleted from the TS integration
 | 8 (#563/#564) | `brew-iou.test.ts` | admin-deleting the Brew IOU round erases the debt |
 | 8 (#563/#564) | `resolve-round.test.ts` | admin_delete_round recomputes the cache with no bespoke revert |
 
+### Slice 5a coverage (#555 Exit 1)
+
+The rows above whose subject is `cast_spell_card`, `set_spell_cast_target` or `end_active_effect`, and where C# now covers each. The Pending Spell Die row is #556 (slice 5b), and Brew-tal Swap is a Reaction, so it is `cast_reaction_spell_card` (slice 6).
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `brewer-immunity.test.ts` | Greater Detox can't dispel it: refused directly | `SpellCastingHttpTests.Greater_Detox_cannot_dispel_The_Last_Cuppa_and_keeps_the_card`, `SpellCastingTests.Greater_Detox_cannot_dispel_an_undispellable_effect` |
+| `brewer-immunity.test.ts` | Greater Detox can't dispel it: never offered | not 5a: the picker is `get_dispellable_active_effects`, a read `RoomViewLoader` still calls in SQL |
+| `brewer-immunity.test.ts` | Greater Detox can't dispel it: a dispel naming it is ignored | `ActiveEffectsTests.Dispel_ends_the_effect_from_the_dispelling_round_on_unless_undispellable_or_negated` |
+| `chosen-pair-roll-transform.test.ts` | Steaming Mug Bond (Action, min) links caster + target and needs an explicit target | `SpellCastingTests.Steaming_Mug_Bond_needs_an_explicit_target_and_links_caster_and_target_on_the_lower_die`, `SpellCastingHttpTests.Steaming_Mug_Bond_needs_an_explicit_target_and_a_refusal_keeps_the_card` |
+| `yorkshire-terror.test.ts` | cast pre-roll at a declared-in target (the cast half; the reroll is the resolver's) | `SpellCastingHttpTests.Yorkshire_Terror_cast_pre_roll_at_a_declared_in_target_spends_the_card_and_announces_it` |
+| `yorkshire-terror.test.ts` | deferred target set after the window opens is still attached | `SpellCastingHttpTests.A_deferred_target_named_after_the_layer_0_window_opens_is_still_attached`, `SpellCastingTests.Naming_a_deferred_target_attaches_it_to_the_open_layer_0_window_and_records_its_effect` |
+| `brewmageddon.test.ts` | a compelled ... cast counts (the Action half) | `SpellCastingHttpTests.A_compelled_Action_cast_in_the_Compelled_Cast_step_counts_toward_Brewmageddon`; the Reaction half is slice 6 |
+
+The other `5–6 (cast or reaction)` rows are a Reaction counter or a Courage Token spend (slices 6 and 5b); their pre-roll cast is the generic effect-row path `SpellCastingTests` covers.
+
+
 ### Not in the audit, already covered in C#
 
 | TS file | Test | C# equivalent |

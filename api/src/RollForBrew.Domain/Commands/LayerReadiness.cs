@@ -93,6 +93,14 @@ public static class LayerReadiness
             .Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>Whether <paramref name="player"/> owes Brewmageddon a compelled Action cast now
+    /// (_owes_compelled_action_cast): casting and dispelling accept it while the round is closed.</summary>
+    public static bool OwesCompelledAction(RoundSnapshot s, Guid roundId, string player)
+    {
+        var ctx = new EvalContext(s, s.Rounds.First(r => r.Id == roundId), new NoDiceRoller());
+        return OwedCompelledActions(ctx, Rules.CastLogResolution(ctx)).Contains(player);
+    }
+
     private static List<string> OwedCompelledActions(EvalContext ctx, List<ClrRow> clr)
     {
         var owed = new List<string>();

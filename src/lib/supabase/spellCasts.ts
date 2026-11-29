@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiClientFor, type ApiClient, type CastOptions } from "@/lib/api/client";
+import { useApiForRound } from "./rounds";
 
 export type PendingCast = {
   castId: string;
@@ -29,16 +31,20 @@ export type PendingSpellDie = {
   dice: string;
 };
 
+// The three casting commands go to the API when their port flag is on for the round's room (Test
+// Room first), and keep their SQL `.rpc` otherwise: the rollback. Flags: docs/port/spell-casting-bridges.md.
+type ApiFactory = () => ApiClient;
+const defaultApi = (supabase: SupabaseClient): ApiFactory => () => apiClientFor(supabase);
+
 export async function castSpellCard(
   supabase: SupabaseClient,
   roundId: string,
-  options: {
-    targetPlayerId?: string;
-    chosenPlayerIds?: string[];
-    declaredNumber?: number;
-    invokedCardName?: string;
-  } = {},
+  options: CastOptions = {},
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<string> {
+  if (await useApiForRound(supabase, "castSpellCard", roundId)) {
+    return (await api().castSpellCard(roundId, options)).castId as string;
+  }
   const { data, error } = await supabase.rpc("cast_spell_card", {
     p_round_id: roundId,
     p_target_player_id: options.targetPlayerId ?? null,
@@ -52,9 +58,15 @@ export async function castSpellCard(
 
 export async function setSpellCastTarget(
   supabase: SupabaseClient,
+  roundId: string,
   castId: string,
   targetPlayerId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
+  if (await useApiForRound(supabase, "setSpellCastTarget", roundId)) {
+    await api().setSpellCastTarget(roundId, castId, targetPlayerId);
+    return;
+  }
   const { error } = await supabase.rpc("set_spell_cast_target", {
     p_cast_id: castId,
     p_target_player_id: targetPlayerId,
@@ -84,7 +96,12 @@ export async function endActiveEffect(
   supabase: SupabaseClient,
   roundId: string,
   effectId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
+  if (await useApiForRound(supabase, "endActiveEffect", roundId)) {
+    await api().endActiveEffect(roundId, effectId);
+    return;
+  }
   const { error } = await supabase.rpc("end_active_effect", {
     p_round_id: roundId,
     p_effect_id: effectId,

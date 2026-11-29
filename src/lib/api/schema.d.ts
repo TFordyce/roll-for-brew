@@ -598,6 +598,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rounds/{roundId}/casts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["castSpellCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/casts/{castId}/target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setSpellCastTarget"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/active-effects/{effectId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["endActiveEffect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -640,6 +688,19 @@ export interface components {
         BackfillResponse: {
             /** Format: uuid */
             roundId: string;
+        };
+        CastRequest: {
+            targetPlayerId: null | string;
+            chosenPlayerIds: null | string[];
+            /** Format: int32 */
+            declaredNumber: null | number | string;
+            invokedCardName: null | string;
+        };
+        CastResponse: {
+            /** Format: uuid */
+            castId: null | string;
+            /** Format: int64 */
+            version: null | number | string;
         };
         CommandResponse: {
             /** Format: int64 */
@@ -931,6 +992,9 @@ export interface components {
         };
         SetActingAsRequest: {
             targetPlayerId: null | string;
+        };
+        SetTargetRequest: {
+            targetPlayerId: string;
         };
         SkipVoteRow: {
             /** Format: date-time */
@@ -1891,6 +1955,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DrawResponse"];
+                };
+            };
+        };
+    };
+    castSpellCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CastRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastResponse"];
+                };
+            };
+        };
+    };
+    setSpellCastTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+                castId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+        };
+    };
+    endActiveEffect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+                effectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
                 };
             };
         };

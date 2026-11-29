@@ -103,6 +103,18 @@ public static class ProblemCatalog
         ["invalid_draw_trigger"] = (ProblemClass.Input, "A spell draw's trigger must be nat1 or nat20."),
         ["no_pending_spell_draw"] = (ProblemClass.State, "You have no pending spell draw for this round."),
         ["pending_swap_decision_open"] = (ProblemClass.State, "A keep-or-swap decision is still waiting on that player."),
+        ["not_round_participant"] = (ProblemClass.Rule, "You are not a participant in this round."),
+        ["no_held_card"] = (ProblemClass.State, "You are not holding a card."),
+        ["not_an_action_card"] = (ProblemClass.Rule, "Only Action cards can be cast pre-roll."),
+        ["target_not_castable_pre_roll"] = (ProblemClass.Rule, "Cards with this target cannot be cast pre-roll yet."),
+        ["invalid_declared_number"] = (ProblemClass.Input, "The declared number must be between 1 and 20."),
+        ["cast_not_found"] = (ProblemClass.Missing, "Cast not found."),
+        ["not_cast_caster"] = (ProblemClass.Auth, "Only the caster can set this cast's target."),
+        ["cast_not_awaiting_target"] = (ProblemClass.State, "This cast is not awaiting a target."),
+        ["held_card_cannot_dispel"] = (ProblemClass.Rule, "Your held card cannot end that effect."),
+        ["active_effect_not_found"] = (ProblemClass.Missing, "Active effect not found."),
+        ["effect_undispellable"] = (ProblemClass.Rule, "That effect cannot be dispelled."),
+        ["active_effect_not_in_room"] = (ProblemClass.Rule, "That active effect is not in this room."),
     };
 
     public static ProblemException FromRefusal(CommandRefusal e) =>

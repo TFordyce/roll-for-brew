@@ -91,6 +91,22 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Role_has_execute_on_the_casting_bridges_but_not_the_casting_entry_points()
+    {
+        foreach (var bridge in new[]
+        {
+            "record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)",
+            "_rr_finish_compelled_cast(uuid, text, uuid, uuid)", "attach_pre_roll_forced_reroll_casts(uuid, uuid)",
+        })
+            Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
+        foreach (var replaced in new[]
+        {
+            "cast_spell_card(uuid, text, text[], integer, text)", "set_spell_cast_target(uuid, text)", "end_active_effect(uuid, uuid)",
+        })
+            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
+    }
+
+    [Fact]
     public async Task Login_works_and_cannot_create_objects_or_touch_auth()
     {
         await using var conn = new NpgsqlConnection(_db.ApiConnectionString);
