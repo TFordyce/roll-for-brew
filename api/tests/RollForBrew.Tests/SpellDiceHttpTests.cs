@@ -216,7 +216,7 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
     private Task<HttpResponseMessage> Spend(TestUser who, Guid round) => As(who).PostAsync($"/rounds/{round}/courage-tokens/spend", null);
 
     [Fact]
-    public async Task A_spend_writes_a_pending_die_on_the_gift_and_the_bridge_bumps_or_closes_the_poll()
+    public async Task A_spend_writes_a_pending_die_on_the_gift_and_bumps_or_closes_the_poll()
     {
         var t = await Round();
         await Rolled(t, 8, 11);
@@ -237,7 +237,7 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
                and not (cast_inputs ? 'dice_roll')
                and card_instance_id = (select card_instance_id from public.spell_casts where id = '{gift}')
             """));
-        // The bridge ran: the poll moved on, and with nobody left holding a Reaction the window closed.
+        // The poll moved on (C# since #558), and with nobody left holding a Reaction the window closed.
         Assert.Equal(poll + 1, await api.Db.Scalar<int>($"select poll_round from public.spell_reaction_windows where id = '{window}'"));
         Assert.Equal("closed", await api.Db.Scalar<string>($"select status from public.spell_reaction_windows where id = '{window}'"));
         Assert.Equal(0, await api.Db.Scalar<long>($"select count(*) from public._unspent_courage_tokens('{t.Round}', '{t.Guest.PlayerId}')"));

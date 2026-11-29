@@ -93,7 +93,7 @@ export async function enforceStallTimeout(
 
       const openWindow = await getOpenReactionWindow(supabase, roundId);
       if (openWindow && (await countEligibleReactionHolders(supabase, roundId)) === 0) {
-        await closeReactionWindow(supabase, openWindow.windowId);
+        await closeReactionWindow(supabase, roundId, openWindow.windowId);
         await advanceRound(supabase, roundId, "stallCleared");
         return { action: "reactionWindowRecovered" };
       }

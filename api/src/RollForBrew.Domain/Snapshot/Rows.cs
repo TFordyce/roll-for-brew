@@ -43,4 +43,13 @@ public sealed record RoomPlayerRow(Guid RoomId, string PlayerId, int Modifier);
 
 public sealed record ModifierAdjustmentRow(Guid Id, Guid RoomId, string TargetPlayerId, string ActorPlayerId, int Delta, string Reason, DateTimeOffset CreatedAt);
 
-public sealed record ReactionWindowRow(Guid Id, Guid RoundId, int Layer, string Status);
+/// <summary>A Reaction Window. The trailing columns default for fixtures that predate them (#558).</summary>
+public sealed record ReactionWindowRow(
+    Guid Id, Guid RoundId, int Layer, string Status, int PollRound = 1,
+    DateTimeOffset OpenedAt = default, DateTimeOffset PollRoundStartedAt = default);
+
+/// <summary>A pass (own, or an auto-pass by vote or timeout) in one poll round of a window (#558).</summary>
+public sealed record ReactionPassRow(Guid WindowId, int PollRound, string PlayerId, string Reason = "pass");
+
+/// <summary>A Skip vote in one poll round of a window (#558).</summary>
+public sealed record ReactionSkipVoteRow(Guid WindowId, int PollRound, string PlayerId);

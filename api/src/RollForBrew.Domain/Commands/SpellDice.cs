@@ -16,7 +16,7 @@ public sealed record OpenWindow(Guid Id, int Layer);
 /// Slice 5b (spec #533, #556): what resolve_pending_spell_die_in_app / _manual,
 /// set_tea_party_revolt_target and spend_courage_token decide, as writes and events. The actor
 /// and (for a spend) the open window are resolved before the call, so each method is pure given
-/// its inputs and dice. One SQL write helper stays as a bridge: <c>_rr_reopen_or_close_reaction_poll</c>.
+/// its inputs and dice. The poll bump after a spend is <see cref="ReactionWindows.ReopenOrClosePoll"/> (a bridge until #558).
 /// </summary>
 public static class SpellDice
 {
@@ -125,8 +125,11 @@ public static class SpellDice
             Json(new JsonObject { ["dice"] = diceSpec }), null, s.DbNow, window.Id, false, 0, "CASTER",
             Json(new JsonObject { ["courage_token_cast_id"] = token.SourceCastId.ToString() }),
             null, null, null, 0, null);
+        // _rr_reopen_or_close_reaction_poll, in C# since #558: judged with the spend in place,
+        // because the spend is what can leave nobody with a Reaction Source.
+        var after = s with { SpellCasts = [.. s.SpellCasts, row] };
         return new Decision<Guid>(
-            [new InsertSpellCast(row), new Bridge("_rr_reopen_or_close_reaction_poll", roundId, window.Id)],
+            [new InsertSpellCast(row), .. ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id)],
             Changed, castId);
     }
 

@@ -142,6 +142,19 @@ internal static class WritePersister
             "update public.spell_casts set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || jsonb_build_object('dice_roll', @roll) where id = @cast",
             ct, ("cast", w.CastId), ("roll", w.DiceRoll)),
         PickRevoltTarget w => PickRevolt(s, w, ct),
+        // Reaction Window lifecycle (#558).
+        InsertReactionPasses w => InsertPasses(s, w, ct),
+        InsertSkipVote w => Run(s, """
+            insert into public.spell_reaction_skip_votes (window_id, poll_round, player_id)
+            values (@window, @poll, @player)
+            on conflict (window_id, poll_round, player_id) do nothing
+            """, ct, ("window", w.WindowId), ("poll", w.PollRound), ("player", w.PlayerId)),
+        CloseReactionWindow w => Run(s,
+            "update public.spell_reaction_windows set status = 'closed', closed_at = now() where id = @window",
+            ct, ("window", w.WindowId)),
+        BumpReactionPoll w => Run(s,
+            "update public.spell_reaction_windows set poll_round = poll_round + 1, poll_round_started_at = now() where id = @window",
+            ct, ("window", w.WindowId)),
         _ => throw new NotSupportedException($"no statement for write {write.GetType().Name}"),
     };
 
@@ -202,6 +215,20 @@ internal static class WritePersister
         cmd.Parameters.AddWithValue("target", w.TargetPlayerId);
         cmd.Parameters.AddWithValue("picked_by", w.PickedBy);
         cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = w.CastIds.ToArray() });
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task InsertPasses(StoreSession s, InsertReactionPasses w, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            insert into public.spell_reaction_passes (window_id, poll_round, player_id, reason)
+            select @window, @poll, unnest(@players), @reason
+            on conflict (window_id, poll_round, player_id) do nothing
+            """, s.Connection, s.Transaction);
+        cmd.Parameters.AddWithValue("window", w.WindowId);
+        cmd.Parameters.AddWithValue("poll", w.PollRound);
+        cmd.Parameters.Add(new NpgsqlParameter("players", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = w.PlayerIds.ToArray() });
+        cmd.Parameters.AddWithValue("reason", w.Reason);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

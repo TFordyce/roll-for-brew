@@ -23,7 +23,7 @@ Both die wrappers now take the round id, because the flag is round-scoped and th
 | `_revolt_picker` | `SpellDice.RevoltPicker`, with the expected count from `LayerReadiness` | a pure read |
 | `_unspent_courage_tokens` | `ActiveEffects.AsOf`, kind `courage_token` | the projection (`_rr_active_effects_as_of`) is already C# |
 
-One write helper stays in SQL. C# calls it as a bridge inside the API transaction, because unported SQL still calls it:
+One write helper stayed in SQL, and C# called it as a bridge. **Since #558 it is C#** (`ReactionWindows.ReopenOrClosePoll`, judged with the spend in place), so the spend calls no bridge. The SQL function stays for `cast_reaction_spell_card` (slice 6b), and the slice-6 drop PR revokes its `rfb_api` grant. See `reaction-window-bridges.md`. As it was:
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|

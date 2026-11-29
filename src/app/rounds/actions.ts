@@ -515,7 +515,8 @@ export async function voteSkipReactionWindowAction(formData: FormData) {
     await voteSkipReactionWindow(supabase, roundId);
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
-    if (!isStaleRoundError(error) && code !== "RFB51" && code !== "RFB52") throw error;
+    const refused = code === "RFB51" || code === "RFB52" || code === "skip_vote_too_early" || code === "skip_vote_not_allowed";
+    if (!isStaleRoundError(error) && !refused) throw error;
     revalidateRoundSurfaces();
     return;
   }

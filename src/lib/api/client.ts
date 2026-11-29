@@ -48,6 +48,12 @@ export type DieRollResponse = { value: number; version: number | null };
 /** A Courage Token spend: the spend's cast row (a Pending Spell Die) and the bumped rooms.version. */
 export type SpendResponse = { castId: string; version: number | null };
 
+/** A Reaction Window pass, Skip vote or stall-recovery close: whether the window closed, and the bumped rooms.version. */
+export type WindowResponse = { closed: boolean; version: number | null };
+
+/** The stall backstop: who was auto-passed (empty when no window was open), and the bumped rooms.version. */
+export type TimeOutResponse = { playerIds: string[]; version: number | null };
+
 export type CastOptions = {
   targetPlayerId?: string;
   chosenPlayerIds?: string[];
@@ -115,6 +121,10 @@ export interface ApiClient {
   resolvePendingSpellDieManual(roundId: string, castId: string, value: number): Promise<CommandResponse>;
   setTeaPartyRevoltTarget(roundId: string, targetPlayerId: string): Promise<CommandResponse>;
   spendCourageToken(roundId: string): Promise<SpendResponse>;
+  passReactionWindow(roundId: string): Promise<WindowResponse>;
+  voteSkipReactionWindow(roundId: string): Promise<WindowResponse>;
+  timeOutReactionWindow(roundId: string): Promise<TimeOutResponse>;
+  closeReactionWindow(roundId: string, windowId: string): Promise<WindowResponse>;
   adminBackfillRound(
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
@@ -231,6 +241,14 @@ export function createApiClient(
       (await (await call("PUT", `/rounds/${roundId}/revolt-pick`, { targetPlayerId })).json()) as CommandResponse,
     spendCourageToken: async (roundId) =>
       (await (await call("POST", `/rounds/${roundId}/courage-tokens/spend`)).json()) as SpendResponse,
+    passReactionWindow: async (roundId) =>
+      (await (await call("POST", `/rounds/${roundId}/reaction-window/pass`)).json()) as WindowResponse,
+    voteSkipReactionWindow: async (roundId) =>
+      (await (await call("POST", `/rounds/${roundId}/reaction-window/skip-vote`)).json()) as WindowResponse,
+    timeOutReactionWindow: async (roundId) =>
+      (await (await call("POST", `/rounds/${roundId}/reaction-window/time-out`)).json()) as TimeOutResponse,
+    closeReactionWindow: async (roundId, windowId) =>
+      (await (await call("POST", `/rounds/${roundId}/reaction-windows/${windowId}/close`)).json()) as WindowResponse,
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
   };

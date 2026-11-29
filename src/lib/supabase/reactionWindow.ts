@@ -80,7 +80,7 @@ export type CourageToken = {
 export async function spendCourageToken(
   supabase: SupabaseClient,
   roundId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<string> {
   if (await useApiForRound(supabase, "spendCourageToken", roundId)) {
     return (await api().spendCourageToken(roundId)).castId;
@@ -90,7 +90,20 @@ export async function spendCourageToken(
   return data as string;
 }
 
-export async function passReactionWindow(supabase: SupabaseClient, roundId: string): Promise<boolean> {
+// Slice 6a (#558): pass, Skip vote, the stall backstop and the stall-recovery close go to the API
+// when their port flag is on for the round's room, and keep their SQL `.rpc` otherwise.
+// Flags: docs/port/reaction-window-bridges.md.
+type ApiFactory = () => ApiClient;
+const defaultApi = (supabase: SupabaseClient): ApiFactory => () => apiClientFor(supabase);
+
+export async function passReactionWindow(
+  supabase: SupabaseClient,
+  roundId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<boolean> {
+  if (await useApiForRound(supabase, "passReactionWindow", roundId)) {
+    return (await api().passReactionWindow(roundId)).closed;
+  }
   const { data, error } = await supabase.rpc("pass_reaction_window", { p_round_id: roundId });
   if (error) throw error;
   return data as boolean;
@@ -126,13 +139,27 @@ export async function getReactionSkipVote(
   };
 }
 
-export async function voteSkipReactionWindow(supabase: SupabaseClient, roundId: string): Promise<boolean> {
+export async function voteSkipReactionWindow(
+  supabase: SupabaseClient,
+  roundId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<boolean> {
+  if (await useApiForRound(supabase, "voteSkipReactionWindow", roundId)) {
+    return (await api().voteSkipReactionWindow(roundId)).closed;
+  }
   const { data, error } = await supabase.rpc("vote_skip_reaction_window", { p_round_id: roundId });
   if (error) throw error;
   return data as boolean;
 }
 
-export async function timeOutReactionWindow(supabase: SupabaseClient, roundId: string): Promise<string[]> {
+export async function timeOutReactionWindow(
+  supabase: SupabaseClient,
+  roundId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<string[]> {
+  if (await useApiForRound(supabase, "timeOutReactionWindow", roundId)) {
+    return (await api().timeOutReactionWindow(roundId)).playerIds;
+  }
   const { data, error } = await supabase.rpc("time_out_reaction_window", { p_round_id: roundId });
   if (error) throw error;
   return (data as string[] | null) ?? [];
@@ -144,7 +171,18 @@ export async function countEligibleReactionHolders(supabase: SupabaseClient, rou
   return (data as number) ?? 0;
 }
 
-export async function closeReactionWindow(supabase: SupabaseClient, windowId: string): Promise<void> {
+// Stall recovery's close. On the API path the endpoint closes the window only while nobody has a
+// Reaction Source; the caller already checked that, so the answer is the same.
+export async function closeReactionWindow(
+  supabase: SupabaseClient,
+  roundId: string,
+  windowId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<void> {
+  if (await useApiForRound(supabase, "closeReactionWindow", roundId)) {
+    await api().closeReactionWindow(roundId, windowId);
+    return;
+  }
   const { error } = await supabase.rpc("close_reaction_window", { p_window_id: windowId });
   if (error) throw error;
 }
