@@ -176,6 +176,38 @@ Both drove the Marked for Brew / Stale Biscuit redirect through a Proxy Roll cri
 | 4 (#553/#554) | `marked-for-brew.test.ts` | admin_proxy_roll: a proxied nat 20 for the target is the caster's draw | `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` |
 | 4 (#553/#554) | `stale-biscuit.test.ts` | admin_proxy_roll: a proxied nat 20 for the target, drawn by the target, goes to the caster | `SpellDrawHttpTests.A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster` |
 
+## Retired at #554 (migration 0171)
+
+Slice 4's SQL (the spell draws) is gone, so tests that called it changed one of two ways:
+
+- **Setup only:** a test that only recorded or drew a crit's card to reach later-slice SQL now does it with `recordPendingDrawAs`, `drawPendingAs` and `drawCardAs` (`tests/integration/setup.ts`). These write the same rows as the service role through the same Draw Redirect bridges the API calls (`_apply_crit_redirect`, `_land_drawn_instance`), so the Marked for Brew and Stale Biscuit suites still drive the real redirect rules. Converted: `marked-for-brew`, `stale-biscuit` (including its manual-draw test), `pending-spell-draw-gate`, `spell-draws-read-policy`, the two `resolve_card_swap` tests in `spell-cards`, and the corpus's `marked-for-brew` scenarios. Nothing is lost.
+- **Slice 4 was the subject:** the test is deleted. Each has the C# equivalent below. `draw-spell-card-as-forced-nat1.test.ts` is gone; `manual-spell-card-draw.test.ts` keeps only its `get_pending_spell_draw` read-back.
+
+### Slice-4 tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `manual-spell-card-draw.test.ts` | record_pending_spell_draw is idempotent for a repeat call on the same round | `SpellDrawHttpTests.Recording_twice_keeps_one_pending_draw` |
+| `manual-spell-card-draw.test.ts` | draw_pending_spell_card draws in-app and clears the pending row | `SpellDrawHttpTests.Drawing_lands_a_card_in_an_empty_hand_logs_it_and_clears_the_pending_draw` |
+| `manual-spell-card-draw.test.ts` | draw_pending_spell_card forces the swap on nat1 when the player already holds a card (#267) | `SpellDrawHttpTests.A_nat_1_with_a_card_in_hand_forces_the_swap` |
+| `manual-spell-card-draw.test.ts` | draw_pending_spell_card rejects when there is no pending draw for the round | `SpellDrawHttpTests.Drawing_with_no_pending_draw_or_an_open_swap_decision_is_409` |
+| `manual-spell-card-draw.test.ts` | draw_pending_spell_card_manual forces the swap on nat1 when the player already holds a card (#267) | `SpellDrawHttpTests.A_nat_1_with_a_card_in_hand_forces_the_swap` (the manual draw shares `Land`) |
+| `manual-spell-card-draw.test.ts` | draw_pending_spell_card_manual draws the named card and clears the pending row | `SpellDrawHttpTests.A_manual_draw_claims_the_named_card` |
+| `manual-spell-card-draw.test.ts` | draw_pending_spell_card_manual rejects a card with no in-deck instance (RFB06) and leaves the pending row intact | `SpellDrawHttpTests.A_manual_draw_of_a_card_not_in_the_deck_is_409_and_keeps_the_pending_draw` |
+| `spell-cards.test.ts` | draw_spell_card gives a player holding nothing an immediate held card | `SpellDrawHttpTests.Drawing_lands_a_card_in_an_empty_hand_logs_it_and_clears_the_pending_draw` (`draw_spell_card` had no app caller and no endpoint) |
+| `spell-cards.test.ts` | draw_spell_card parks a new draw as pending_swap when the player already holds a card | `SpellDrawHttpTests.A_nat_20_with_a_card_in_hand_parks_the_new_one_for_keep_or_swap` |
+| `spell-cards.test.ts` | draw_spell_card forces the swap on nat1 when the player already holds a card (#267) | `SpellDrawHttpTests.A_nat_1_with_a_card_in_hand_forces_the_swap` |
+| `draw-spell-card-as-forced-nat1.test.ts` | forces the swap on nat1 for the target player, same as the in-app path | `SpellDrawHttpTests.An_admin_draws_now_for_a_test_room_player`, `A_nat_1_with_a_card_in_hand_forces_the_swap` (the puppet draw shares `Land`) |
+| `draw-spell-card-as-forced-nat1.test.ts` | still parks as pending_swap on nat20, unaffected by the nat1 forced path | `SpellDrawHttpTests.A_nat_20_with_a_card_in_hand_parks_the_new_one_for_keep_or_swap` (same) |
+| `draw-hooks-and-participation.test.ts` | draw_spell_card_as: draws for the rolled-for player and rejects a round from another room | `SpellDrawHttpTests.An_admin_draws_now_for_a_test_room_player`. The room check is gone: the API takes no room id (`spell-draws-bridges.md`, *Known differences*) |
+| `bench-nonworking-spell-cards.test.ts` | never draws a benched card across many draws | `DrawEndpoints.Claim` selects only `location = 'in_deck'`; `BENCHED_SPELL_CARDS` is empty, so the loop had no benched card left to miss. The location-constraint tests stay |
+| `marked-for-brew.test.ts` | draw_spell_card_as (Test-room puppet): the crit's card lands in the caster's hand | `SpellDrawHttpTests.A_puppet_crit_for_a_marked_player_goes_to_the_marks_caster` |
+| `stale-biscuit.test.ts` | draw_spell_card_as (Test-room puppet): the target's card lands in the caster's hand | `SpellDrawHttpTests.Drawing_for_a_player_under_stale_biscuit_lands_the_card_with_the_caster` (the puppet draw shares `Land`, so `_land_drawn_instance` fires the mark the same way) |
+
+The two Proxy Roll crit-redirect rows logged against slice 4 at #552 (above) are covered by `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` and `A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster`.
+
+No later-slice test was deleted here.
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.

@@ -5,11 +5,10 @@ import {
   createTestCleanup,
   forceHold,
   hasAnonTestEnv,
-  seedActiveEffect,
-  seedDedicatedRoom,
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  recordPendingDrawAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Marked for Brew (issue
@@ -119,7 +118,7 @@ describe.skipIf(!hasAnonTestEnv)("Marked for Brew (issue #436)", () => {
   }
 
   async function recordCrit(player: Player, roundId: string, trigger: "nat1" | "nat20" = "nat20") {
-    const { error } = await player.client.rpc("record_pending_spell_draw", { p_round_id: roundId, p_trigger: trigger });
+    const { error } = await recordPendingDrawAs(player.client, roundId, trigger);
     expect(error).toBeNull();
   }
 
@@ -321,44 +320,6 @@ describe.skipIf(!hasAnonTestEnv)("Marked for Brew (issue #436)", () => {
 
     expect(await pendingDraws(roundId)).toEqual({ [target.googleSub]: "nat20" });
     expect(await castInputs(castId)).not.toHaveProperty("consumed_by_round");
-  });
-
-  // ==========================================================================
-  // The other two crit entry points
-  // ==========================================================================
-
-  it("draw_spell_card_as (Test-room puppet): the crit's card lands in the caster's hand", async () => {
-    const [puppeteer, target] = await Promise.all([signUp("mfb-puppet-admin"), signUp("mfb-puppet-target")]);
-    const { error: adminErr } = await admin.from("players").update({ is_admin: true }).eq("id", puppeteer.googleSub);
-    expect(adminErr).toBeNull();
-    const roomId = await seedDedicatedRoom(admin, cleanup, [puppeteer.googleSub, target.googleSub], { isTest: true });
-    const castRound = await seedPastRound(roomId, [puppeteer.googleSub, target.googleSub], 60);
-    const { castId } = await seedActiveEffect(admin, cleanup, {
-      roomId,
-      targetPlayerId: target.googleSub,
-      casterId: puppeteer.googleSub,
-      cardName: "Marked for Brew",
-      effectKind: "draw_redirect",
-      effectParams: MARK_PARAMS,
-      roundId: castRound,
-    });
-    const critRound = await seedPastRound(roomId, [puppeteer.googleSub, target.googleSub], 30);
-
-    const { data, error } = await puppeteer.client.rpc("draw_spell_card_as", {
-      p_trigger: "nat20",
-      p_room_id: roomId,
-      p_round_id: critRound,
-      p_player_id: target.googleSub,
-    });
-    expect(error).toBeNull();
-    const [row] = data as { instance_id: string }[];
-    const { data: instance } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("id", row!.instance_id)
-      .single();
-    expect(instance).toEqual({ location: "held", held_by_player: puppeteer.googleSub });
-    expect(await castInputs(castId)).toMatchObject({ consumed_by_round: critRound });
   });
 
   // ==========================================================================

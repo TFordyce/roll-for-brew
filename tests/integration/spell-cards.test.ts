@@ -11,6 +11,7 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  drawCardAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises the
@@ -62,62 +63,11 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
     expect(count).toBe(71);
   });
 
-  it("draw_spell_card gives a player holding nothing an immediate held card", async () => {
-    const { client } = await signUpSignInAndEnter("draw-empty-handed");
-
-    const { data, error } = await client.rpc("draw_spell_card", { p_trigger: "nat1" });
-    expect(error).toBeNull();
-    const [row] = data as { instance_id: string; needs_swap_decision: boolean }[];
-    expect(row!.instance_id).toBeTruthy();
-    expect(row!.needs_swap_decision).toBe(false);
-
-    const { data: myCards, error: myCardsError } = await client.rpc("get_my_spell_cards");
-    expect(myCardsError).toBeNull();
-    expect(myCards).toHaveLength(1);
-    expect((myCards as { location: string }[])[0]!.location).toBe("held");
-  });
-
-  it("draw_spell_card parks a new draw as pending_swap when the player already holds a card", async () => {
-    const { client, googleSub } = await signUpSignInAndEnter("draw-already-holding");
-    await forceHold(admin, googleSub, "Lucky Sip");
-
-    const { data, error } = await client.rpc("draw_spell_card", { p_trigger: "nat20" });
-    expect(error).toBeNull();
-    const [row] = data as { instance_id: string; needs_swap_decision: boolean }[];
-    expect(row!.needs_swap_decision).toBe(true);
-
-    const { data: myCards } = await client.rpc("get_my_spell_cards");
-    const locations = (myCards as { location: string }[]).map((c) => c.location).sort();
-    expect(locations).toEqual(["held", "pending_swap"]);
-  });
-
-  it("draw_spell_card forces the swap on nat1 when the player already holds a card (issue #267)", async () => {
-    const { client, googleSub } = await signUpSignInAndEnter("draw-forced-nat1");
-    const oldInstanceId = await forceHold(admin, googleSub, "Lucky Sip");
-
-    const { data, error } = await client.rpc("draw_spell_card", { p_trigger: "nat1" });
-    expect(error).toBeNull();
-    const [row] = data as { instance_id: string; needs_swap_decision: boolean }[];
-    expect(row!.needs_swap_decision).toBe(false);
-
-    const { data: oldInstance } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("id", oldInstanceId)
-      .single();
-    expect(oldInstance).toEqual({ location: "in_deck", held_by_player: null });
-
-    const { data: myCards } = await client.rpc("get_my_spell_cards");
-    expect(myCards).toHaveLength(1);
-    const [held] = myCards as { location: string; instance_id: string }[];
-    expect(held!.location).toBe("held");
-    expect(held!.instance_id).toBe(row!.instance_id);
-  });
-
   it("resolve_card_swap keeping the new card reshuffles the old one back to in_deck", async () => {
     const { client, googleSub } = await signUpSignInAndEnter("swap-keep-new");
     const oldInstanceId = await forceHold(admin, googleSub, "Lucky Sip");
-    await client.rpc("draw_spell_card", { p_trigger: "nat20" });
+    const { error: drawErr } = await drawCardAs(client, "nat20");
+    expect(drawErr).toBeNull();
 
     const { error } = await client.rpc("resolve_card_swap", { p_keep_new: true });
     expect(error).toBeNull();
@@ -137,8 +87,9 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
   it("resolve_card_swap keeping the old card reshuffles the new one back to in_deck", async () => {
     const { client, googleSub } = await signUpSignInAndEnter("swap-keep-old");
     await forceHold(admin, googleSub, "Lucky Sip");
-    const { data: drawData } = await client.rpc("draw_spell_card", { p_trigger: "nat20" });
-    const [drawRow] = drawData as { instance_id: string }[];
+    const { data: drawData, error: drawErr } = await drawCardAs(client, "nat20");
+    expect(drawErr).toBeNull();
+    const [drawRow] = drawData;
     const newInstanceId = drawRow!.instance_id;
 
     const { error } = await client.rpc("resolve_card_swap", { p_keep_new: false });

@@ -55,6 +55,8 @@ public class RfbApiRoleTests : IAsyncLifetime
             "start_round", "declare_in", "declare_in_late", "withdraw_declaration", "close_round",
             "cancel_round", "exclude_round_participant", "confirm_round_replay", "decline_round_replay",
             "submit_roll", "submit_manual_roll", "submit_roll_as", "submit_manual_roll_as", "admin_proxy_roll",
+            "record_pending_spell_draw", "draw_pending_spell_card", "draw_pending_spell_card_manual",
+            "draw_spell_card_as", "draw_spell_card",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
@@ -82,16 +84,10 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Role_has_execute_on_the_card_landing_bridge_but_not_the_draw_entry_points()
+    public async Task Role_has_execute_on_the_card_landing_bridge()
     {
         foreach (var bridge in new[] { "_land_drawn_instance(text, uuid, text)", "_lock_next_draw_mark(text)", "_rr_free_hand_slot(text)" })
             Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-        foreach (var replaced in new[]
-        {
-            "record_pending_spell_draw(uuid, text)", "draw_pending_spell_card(uuid)",
-            "draw_pending_spell_card_manual(uuid, uuid)", "draw_spell_card_as(text, uuid, text, uuid, uuid)",
-        })
-            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
     }
 
     [Fact]
