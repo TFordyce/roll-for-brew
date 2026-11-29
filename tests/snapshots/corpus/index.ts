@@ -13,6 +13,7 @@
 // coverage test only fails on a *missing* phase or branch.
 
 import type { Scenario, ScenarioContext } from "./framework";
+import { recordPendingDrawAs } from "../../integration/setup";
 
 // tier-derived contested_negate DC: common 2 / rare 5 / epic 10 (migration
 // 0080 _rr_tier_default_dc). Lucky Sip is common, so dc_d20 >= 2 succeeds.
@@ -1398,10 +1399,10 @@ export const CORPUS: Scenario[] = [
         });
         const roundId = await ctx.openAndCloseRound(caster, [target]);
         if (outcome === "fizzled") {
-          const { error } = await caster.client.rpc("record_pending_spell_draw", { p_round_id: roundId, p_trigger: "nat1" });
+          const { error } = await recordPendingDrawAs(caster.client, roundId, "nat1");
           if (error) throw error;
         }
-        const { error } = await target.client.rpc("record_pending_spell_draw", { p_round_id: roundId, p_trigger: "nat20" });
+        const { error } = await recordPendingDrawAs(target.client, roundId, "nat20");
         if (error) throw error;
         await ctx.seedRoll(roundId, caster.googleSub, outcome === "fizzled" ? 1 : 5);
         await ctx.seedRoll(roundId, target.googleSub, 20);

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpSignInAndEnterRoom, closeRoundAs, declareInAs, startRoundAs } from "./setup";
+import { createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpSignInAndEnterRoom, closeRoundAs, declareInAs, startRoundAs, recordPendingDrawAs, drawPendingAs } from "./setup";
 
 type MyPendingSpellDraw = { roundId: string; trigger: "nat1" | "nat20"; otherCount: number };
 
@@ -47,7 +47,7 @@ describe.skipIf(!hasAnonTestEnv)("getMyPendingSpellDraw: the Spell Draw Window g
   }
 
   async function recordTrigger(client: SupabaseClient, roundId: string, trigger: "nat1" | "nat20") {
-    const { error } = await client.rpc("record_pending_spell_draw", { p_round_id: roundId, p_trigger: trigger });
+    const { error } = await recordPendingDrawAs(client, roundId, trigger);
     if (error) throw error;
   }
 
@@ -116,9 +116,9 @@ describe.skipIf(!hasAnonTestEnv)("getMyPendingSpellDraw: the Spell Draw Window g
     const result = await getMyPendingSpellDraw(player.client);
     expect(result).toEqual({ roundId: olderRoundId, trigger: "nat1", otherCount: 1 });
 
-    // Resolving the older one via draw_pending_spell_card clears its row —
-    // the newer one is then the only (and therefore oldest) one left.
-    const { error } = await player.client.rpc("draw_pending_spell_card", { p_round_id: olderRoundId });
+    // Drawing the older one clears its row — the newer one is then the only
+    // (and therefore oldest) one left.
+    const { error } = await drawPendingAs(player.client, olderRoundId);
     expect(error).toBeNull();
 
     const afterResult = await getMyPendingSpellDraw(player.client);

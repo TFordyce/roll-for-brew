@@ -6,7 +6,6 @@ import {
   hasAnonTestEnv,
   seedActiveEffect,
   seedDedicatedRoom,
-  signUpSignInAndEnterRoom,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Covers the shared
@@ -16,9 +15,9 @@ import {
 //     on the source cast (cast_inputs.consumed_by_round / consumed_by_draw);
 //   * _rr_participated_rounds_elapsed counts the resolved rounds one player
 //     took part in, next to _rr_effect_rounds_elapsed's count of room rounds.
-// The draw-hook refactor itself (_apply_crit_redirect, _land_drawn_instance)
-// is behaviour-neutral and covered by the existing draw / manual-draw /
-// keep-or-swap / admin-proxy / puppet suites staying green.
+// The draw hooks themselves (_apply_crit_redirect, _land_drawn_instance) are
+// the C# draws' bridges since #553, covered by SpellDrawHttpTests and the
+// Marked for Brew / Stale Biscuit suites.
 describe.skipIf(!hasAnonTestEnv)("draw hooks and participated rounds (#435)", () => {
   let admin: SupabaseClient;
   let cleanup: ReturnType<typeof createTestCleanup>;
@@ -190,53 +189,6 @@ describe.skipIf(!hasAnonTestEnv)("draw hooks and participated rounds (#435)", ()
       await markConsumed(castId, { dice_roll: 4 });
 
       expect(await liveEffectIds(roomId, roundId)).toContain(effectId);
-    });
-  });
-
-  describe("draw_spell_card_as with the crit's round (puppet crit entry point)", () => {
-    it("draws for the rolled-for player and rejects a round from another room", async () => {
-      const { client: adminClient, googleSub: adminId } = await signUpSignInAndEnterRoom(
-        admin,
-        cleanup,
-        "draw-hook-puppet-admin",
-      );
-      const { error: adminErr } = await admin.from("players").update({ is_admin: true }).eq("id", adminId);
-      if (adminErr) throw adminErr;
-      const [target] = await seedPlayers("draw-hook-puppet-target", 1);
-      const roomId = await seedDedicatedRoom(admin, cleanup, [adminId, target!], { isTest: true });
-      const otherRoomId = await seedDedicatedRoom(admin, cleanup, [adminId, target!], { isTest: true });
-      const round = await seedRound({ roomId, startedBy: adminId, startedAt: new Date(), participantIds: [target!] });
-      const otherRound = await seedRound({
-        roomId: otherRoomId,
-        startedBy: adminId,
-        startedAt: new Date(),
-        participantIds: [target!],
-      });
-
-      const { error: wrongRoundErr } = await adminClient.rpc("draw_spell_card_as", {
-        p_trigger: "nat20",
-        p_room_id: roomId,
-        p_round_id: otherRound.id,
-        p_player_id: target,
-      });
-      expect(wrongRoundErr?.message).toMatch(/round is not in this room/);
-
-      const { data, error } = await adminClient.rpc("draw_spell_card_as", {
-        p_trigger: "nat20",
-        p_room_id: roomId,
-        p_round_id: round.id,
-        p_player_id: target,
-      });
-      expect(error).toBeNull();
-      const [row] = data as { instance_id: string; needs_swap_decision: boolean }[];
-      expect(row!.needs_swap_decision).toBe(false);
-
-      const { data: instance } = await admin
-        .from("spell_deck_instances")
-        .select("location, held_by_player")
-        .eq("id", row!.instance_id)
-        .single();
-      expect(instance).toEqual({ location: "held", held_by_player: target });
     });
   });
 });

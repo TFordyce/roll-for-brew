@@ -5,11 +5,11 @@ import {
   createTestCleanup,
   forceHold,
   hasAnonTestEnv,
-  seedActiveEffect,
-  seedDedicatedRoom,
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  recordPendingDrawAs,
+  drawPendingAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Stale Biscuit (issue
@@ -91,14 +91,14 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
   }
 
   async function recordCrit(player: Player, roundId: string, trigger: "nat1" | "nat20" = "nat20") {
-    const { error } = await player.client.rpc("record_pending_spell_draw", { p_round_id: roundId, p_trigger: trigger });
+    const { error } = await recordPendingDrawAs(player.client, roundId, trigger);
     expect(error).toBeNull();
   }
 
   /** The player crits in roundId and draws the pending card in-app (a random card). */
   async function critAndDraw(player: Player, roundId: string, trigger: "nat1" | "nat20" = "nat20") {
     await recordCrit(player, roundId, trigger);
-    const { data, error } = await player.client.rpc("draw_pending_spell_card", { p_round_id: roundId });
+    const { data, error } = await drawPendingAs(player.client, roundId);
     expect(error).toBeNull();
     const [row] = data as DrawResult[];
     expect(row).toBeDefined();
@@ -208,10 +208,7 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
     await recordCrit(target, roundId);
     const cardId = await someInDeckCardId();
 
-    const { data, error } = await target.client.rpc("draw_pending_spell_card_manual", {
-      p_round_id: roundId,
-      p_card_id: cardId,
-    });
+    const { data, error } = await drawPendingAs(target.client, roundId, cardId);
     expect(error).toBeNull();
     const [row] = data as DrawResult[];
 
@@ -295,7 +292,7 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
     const roundId = await startRound(caster, [target]);
     const castId = await castBiscuit(caster, target, roundId);
 
-    const { data, error } = await target.client.rpc("draw_pending_spell_card", { p_round_id: earlier });
+    const { data, error } = await drawPendingAs(target.client, earlier);
     expect(error).toBeNull();
     const [row] = data as DrawResult[];
 
@@ -313,32 +310,6 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
 
     expect(await instance(drawn.instance_id)).toEqual({ location: "held", held_by_player: target.googleSub });
     expect(await castInputs(castId)).not.toHaveProperty("consumed_by_draw");
-  });
-
-  it("draw_spell_card_as (Test-room puppet): the target's card lands in the caster's hand", async () => {
-    const [puppeteer, target] = await Promise.all([signUp("sb-puppet-admin"), signUp("sb-puppet-target")]);
-    const { error: adminErr } = await admin.from("players").update({ is_admin: true }).eq("id", puppeteer.googleSub);
-    expect(adminErr).toBeNull();
-    const roomId = await seedDedicatedRoom(admin, cleanup, [puppeteer.googleSub, target.googleSub], { isTest: true });
-    const { castId } = await seedActiveEffect(admin, cleanup, {
-      roomId,
-      targetPlayerId: target.googleSub,
-      casterId: puppeteer.googleSub,
-      cardName: "Stale Biscuit",
-      effectKind: "draw_redirect",
-      effectParams: MARK_PARAMS,
-    });
-
-    const { data, error } = await puppeteer.client.rpc("draw_spell_card_as", {
-      p_trigger: "nat20",
-      p_room_id: roomId,
-      p_player_id: target.googleSub,
-    });
-    expect(error).toBeNull();
-    const [row] = data as DrawResult[];
-
-    expect(await instance(row!.instance_id)).toEqual({ location: "held", held_by_player: puppeteer.googleSub });
-    expect(await castInputs(castId)).toMatchObject({ draw_redirect_outcome: "redirected" });
   });
 
   // ==========================================================================
@@ -359,7 +330,7 @@ describe.skipIf(!hasAnonTestEnv)("Stale Biscuit (issue #437)", () => {
 
     const roundId = await startRound(a!, [target!, b!]);
     await recordCrit(target!, roundId);
-    const { data, error } = await a!.client.rpc("draw_pending_spell_card", { p_round_id: roundId });
+    const { data, error } = await drawPendingAs(a!.client, roundId);
     expect(error).toBeNull();
     const [row] = data as DrawResult[];
 

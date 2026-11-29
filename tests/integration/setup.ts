@@ -232,6 +232,91 @@ export function closeRoundAs(roundId: string): Promise<SeedResult<null>> {
   });
 }
 
+/** One drawn card, in the shape the dropped draw RPCs returned. */
+export type DrawRow = { instance_id: string; needs_swap_decision: boolean };
+
+/**
+ * Spell draws the API owns now (#554 dropped `record_pending_spell_draw` and the draw RPCs). Like `startRoundAs`,
+ * these write as the service role with no rule checks, through the Draw Redirect bridges the API calls:
+ * `_apply_crit_redirect` picks a crit's recipient, `_land_drawn_instance` places the card. This records a crit's
+ * Pending Spell Draw for `client`'s player in `roundId`.
+ */
+export function recordPendingDrawAs(
+  client: SupabaseClient,
+  roundId: string,
+  trigger: "nat1" | "nat20",
+): Promise<SeedResult<null>> {
+  return seeded(async () => {
+    const admin = seeder();
+    const playerId = await actingPlayer(client, { p_round_id: roundId });
+    const { data: recipient, error } = await admin.rpc("_apply_crit_redirect", {
+      p_round_id: roundId,
+      p_player_id: playerId,
+    });
+    if (error) throw error;
+    if (recipient === null) return null;
+    const { error: insErr } = await admin
+      .from("pending_spell_draws")
+      .upsert({ round_id: roundId, player_id: recipient, trigger }, { onConflict: "round_id,player_id", ignoreDuplicates: true });
+    if (insErr) throw insErr;
+    return null;
+  });
+}
+
+/** Draws `client`'s Pending Spell Draw for `roundId`: a random card, or `cardId` ("I drew this IRL"). */
+export function drawPendingAs(client: SupabaseClient, roundId: string, cardId?: string): Promise<SeedResult<DrawRow[]>> {
+  return seeded(async () => {
+    const admin = seeder();
+    const playerId = await actingPlayer(client, { p_round_id: roundId });
+    const { data: pending, error } = await admin
+      .from("pending_spell_draws")
+      .select("trigger")
+      .eq("round_id", roundId)
+      .eq("player_id", playerId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!pending) throw new Error(`drawPendingAs: no pending spell draw for ${playerId} in ${roundId}`);
+    const instanceId = await claimInDeck(cardId);
+    const { error: delErr } = await admin
+      .from("pending_spell_draws")
+      .delete()
+      .eq("round_id", roundId)
+      .eq("player_id", playerId);
+    if (delErr) throw delErr;
+    return instanceId ? [await land(playerId, instanceId, pending.trigger as string)] : [];
+  });
+}
+
+/** Draws a random card for `client`'s player with no round or pending row (what `draw_spell_card` did). */
+export function drawCardAs(client: SupabaseClient, trigger: "nat1" | "nat20"): Promise<SeedResult<DrawRow[]>> {
+  return seeded(async () => {
+    const playerId = await actingPlayer(client, {});
+    const instanceId = await claimInDeck();
+    return instanceId ? [await land(playerId, instanceId, trigger)] : [];
+  });
+}
+
+/** One in-deck instance, of `cardId` or at random; null for an empty deck. */
+async function claimInDeck(cardId?: string): Promise<string | null> {
+  let query = seeder().from("spell_deck_instances").select("id").eq("location", "in_deck");
+  if (cardId) query = query.eq("card_id", cardId);
+  const { data, error } = await query;
+  if (error) throw error;
+  const ids = (data ?? []).map((r) => r.id as string);
+  if (cardId && ids.length === 0) throw new Error(`claimInDeck: card ${cardId} is not in the deck`);
+  return ids.length ? ids[Math.floor(Math.random() * ids.length)]! : null;
+}
+
+async function land(playerId: string, instanceId: string, trigger: string): Promise<DrawRow> {
+  const { data, error } = await seeder().rpc("_land_drawn_instance", {
+    p_player_id: playerId,
+    p_instance_id: instanceId,
+    p_trigger: trigger,
+  });
+  if (error) throw error;
+  return { instance_id: instanceId, needs_swap_decision: data === true };
+}
+
 /**
  * Creates a fresh room with `is_test = false` and returns its id.
  *
@@ -295,7 +380,7 @@ export async function signUpSignInIntoNonTestRoom(
  * (issue #422).
  *
  * `isTest: true` gives an admin-puppet Test Room (submit_roll_as,
- * draw_spell_card_as) without flipping today's shared room: once that one is
+ * the puppet draw) without flipping today's shared room: once that one is
  * `is_test`, room entry makes a second today-dated room and it and
  * start_round() then pick between them arbitrarily.
  */
@@ -370,7 +455,7 @@ export async function seedPastRound(
 
 /**
  * The non-working spell cards still parked at location 'benched' (migration
- * 0074, issue #284) so draw_spell_card skips them. Kept in sync by hand as
+ * 0074, issue #284) so the deck claim skips them. Kept in sync by hand as
  * each card is implemented and un-benched: 0074 benched 39; Yorkshire Terror
  * (#286, migration 0075), Saving Steep (#308, migration 0081), the four ward
  * cards — Jinxed Biscuit, Cast-Iron Kettle, Bag for Life, Eternal Steep
@@ -766,7 +851,7 @@ export function createTestCleanup(admin: SupabaseClient) {
    * force-held was just sent back to 'in_deck' by releaseHeldCards, quietly
    * un-benching it for the rest of the run. Re-park every benched card
    * sitting loose in the deck so the non-working-card pool stays out of
-   * draw_spell_card. This scans the whole deck rather than one player's
+   * the deck. This scans the whole deck rather than one player's
    * rows, so run() calls it once per teardown layer, not once per entity.
    *
    * Gated on an existing 'benched' row so this is a no-op — and, crucially,

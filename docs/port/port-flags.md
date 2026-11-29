@@ -73,6 +73,6 @@ What the pages do (shells around `RoomViewProvider` + `RoomScreen`):
 * The view drops a round the moment it resolves, so `RoomScreen` keeps `RoundReveal` mounted until its results timer fires (`onRevealed` / `onResultsDone`).
 * The Test Room now shows the same panels as the home page (rating aside), driven by `viewer.panels`; its "Roll For" list is read from SQL in the browser (`LiveRollForOthers`) because the view has no per-other-player roll duties.
 
-## Retiring: spell draws (#553, #554)
+## Retired: spell draws (#553, #554)
 
-The four wrappers behind `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManual` and `drawSpellCardAs` call the API only and read no flag. All four were flipped on 29 Nov 2026 (Test Room rows, then global; recorded on #554) and Tom waived the soak. The rows and the SQL they used to fall back to stay until the #554 drop PR deletes them, and turning a row off changes nothing. To roll back, revert the #554 code-half PR. See `spell-draws-bridges.md`.
+The `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManual` and `drawSpellCardAs` flags are gone. Their wrappers call the API only and the SQL they used to fall back to is deleted (migration `0171`). All four were flipped on 29 Nov 2026 (Test Room rows, then global; recorded on #554) and Tom waived the soak. See `spell-draws-bridges.md`.

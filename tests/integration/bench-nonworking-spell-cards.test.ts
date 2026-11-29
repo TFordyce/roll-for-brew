@@ -5,11 +5,10 @@ import {
   createTestAdminClient,
   createTestCleanup,
   hasAnonTestEnv,
-  signUpSignInAndEnterRoom,
 } from "./setup";
 
 // Migration 0074 (issue #284): the 39 non-working spell cards are parked at
-// location 'benched' so draw_spell_card — which only ever picks a row where
+// location 'benched' so the deck claim (C# since #553) — which only picks a row where
 // location = 'in_deck' — can never hand one to a player. Catalog/collection
 // reads are unaffected (they read spell_cards, not the deck).
 //
@@ -115,31 +114,5 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: non-working cards benched from th
       .eq("id", someInstance!.id);
     expect(error).not.toBeNull();
     expect(error?.code).toBe("23514"); // check_violation
-  });
-
-  it("never draws a benched card across many draws", async () => {
-    const { client } = await signUpSignInAndEnterRoom(admin, cleanup, "bench-draw-loop");
-
-    for (let i = 0; i < 50; i++) {
-      const benchedNow = new Set(await benchedCardNames());
-
-      const { data, error } = await client.rpc("draw_spell_card", { p_trigger: "nat1" });
-      expect(error).toBeNull();
-      const [row] = data as { instance_id: string }[];
-
-      const { data: instance } = await admin
-        .from("spell_deck_instances")
-        .select("spell_cards!inner(name)")
-        .eq("id", row!.instance_id)
-        .single();
-      const name = (instance as unknown as { spell_cards: { name: string } }).spell_cards.name;
-      expect(benchedNow.has(name)).toBe(false);
-
-      // Reshuffle it so the next iteration draws from the full deck again.
-      await admin
-        .from("spell_deck_instances")
-        .update({ location: "in_deck", held_by_player: null })
-        .eq("id", row!.instance_id);
-    }
   });
 });

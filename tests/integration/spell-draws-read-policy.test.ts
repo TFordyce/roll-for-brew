@@ -6,6 +6,8 @@ import {
   hasAnonTestEnv,
   signUpSignInAndEnterRoom,
   startRoundAs,
+  recordPendingDrawAs,
+  drawPendingAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises the
@@ -27,8 +29,9 @@ describe.skipIf(!hasAnonTestEnv)("spell_draws: site-wide read RLS policy", () =>
   }
 
   async function drawACard(client: SupabaseClient, roundId: string) {
-    await client.rpc("record_pending_spell_draw", { p_round_id: roundId, p_trigger: "nat1" });
-    const { error } = await client.rpc("draw_pending_spell_card", { p_round_id: roundId });
+    const { error: recErr } = await recordPendingDrawAs(client, roundId, "nat1");
+    if (recErr) throw recErr;
+    const { error } = await drawPendingAs(client, roundId);
     if (error) throw error;
   }
 
