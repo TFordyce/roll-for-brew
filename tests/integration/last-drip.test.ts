@@ -10,6 +10,7 @@ import {
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #426 (spec #401, design #380):
@@ -95,7 +96,7 @@ describe.skipIf(!hasAnonTestEnv)("Last Drip: previous round's highest roller bre
       ]);
       const roundId = await openRound(caster, [exempt, second]);
       await forceHold(admin, exempt.googleSub, "Tea Cosy");
-      const { error } = await exempt.client.rpc("cast_spell_card", { p_round_id: roundId });
+      const { error } = await castCardAs(exempt.client, roundId);
       expect(error).toBeNull();
       await forceHold(admin, caster.googleSub, "Last Drip");
 

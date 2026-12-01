@@ -8,6 +8,7 @@ import {
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Exercises migration
@@ -55,9 +56,7 @@ describe.skipIf(!hasAnonTestEnv)("persistent advantage — Prophe-Tea (issue #32
     cleanup.trackRound(roundId as string);
     await declareInAs(other.client, roundId);
 
-    const { data: castId, error: castErr } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-    });
+    const { data: castId, error: castErr } = await castCardAs(caster.client, roundId);
     expect(castErr).toBeNull();
     expect(castId).toBeTruthy();
 

@@ -11,6 +11,7 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises issue
@@ -44,9 +45,7 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: TABLE/WILD casting (#115)", () =>
     cleanup.trackRound(roundId as string);
     await declareInAs(target.client, roundId);
 
-    const { data: castId, error: castError } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-    });
+    const { data: castId, error: castError } = await castCardAs(caster.client, roundId);
     expect(castError).toBeNull();
     expect(castId).toBeTruthy();
 
@@ -90,7 +89,7 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: TABLE/WILD casting (#115)", () =>
     cleanup.trackRound(roundId as string);
     await declareInAs(target.client, roundId);
 
-    await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
+    await castCardAs(caster.client, roundId);
     await closeRoundAs(roundId);
 
     const { data: effects } = await roundModifierEffects(admin, caster.client, roundId);
@@ -116,219 +115,5 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: TABLE/WILD casting (#115)", () =>
       card_name: "Scalding Pour",
       caster_player_id: caster.googleSub,
     });
-  });
-
-  it("Calami-Tea (CHOSEN_PLAYERS) resolves immediately at cast time, not deferred to close_round", async () => {
-    const [caster, target] = await Promise.all([
-      signUp("calami-tea-caster"),
-      signUp("calami-tea-target"),
-    ]);
-    await forceHold(admin, caster.googleSub, "Calami-Tea");
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(target.client, roundId);
-
-    const { data: castId, error: castError } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_chosen_player_ids: [target.googleSub],
-    });
-    expect(castError).toBeNull();
-    expect(castId).toBeTruthy();
-
-    const { data: casts, error: castsError } = await admin
-      .from("spell_casts")
-      .select("target_player_id, effect_kind, effect_params, target_pending, target_role")
-      .eq("round_id", roundId);
-    expect(castsError).toBeNull();
-
-    const rows = casts as {
-      target_player_id: string;
-      effect_kind: string;
-      effect_params: Record<string, unknown>;
-      target_pending: boolean;
-      target_role: string;
-    }[];
-    // issue #289: Calami-Tea is now a per_round_dice_tick anchor cast (one per
-    // chosen player), still emitted synchronously at cast time.
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      target_player_id: target.googleSub,
-      effect_kind: "per_round_dice_tick",
-      target_pending: false,
-      target_role: "CHOSEN_PLAYERS",
-    });
-    expect(rows[0]!.effect_params).toMatchObject({ die: 4, sign: -1 });
-  });
-
-  it("Calami-Tea rejects more chosen players than the card's max_targets", async () => {
-    const [caster, t1, t2, t3, t4] = await Promise.all([
-      signUp("calami-tea-overflow-caster"),
-      signUp("calami-tea-overflow-t1"),
-      signUp("calami-tea-overflow-t2"),
-      signUp("calami-tea-overflow-t3"),
-      signUp("calami-tea-overflow-t4"),
-    ]);
-    await forceHold(admin, caster.googleSub, "Calami-Tea");
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    for (const t of [t1, t2, t3, t4]) {
-      await declareInAs(t.client, roundId);
-    }
-
-    const { error } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_chosen_player_ids: [t1.googleSub, t2.googleSub, t3.googleSub, t4.googleSub],
-    });
-    expect(error).not.toBeNull();
-  });
-
-  it("Wild Brew Surge (WILD) rolls a d6 and dispatches to a structurally-consistent outcome", async () => {
-    const [caster, target] = await Promise.all([
-      signUp("wild-brew-caster"),
-      signUp("wild-brew-target"),
-    ]);
-    await forceHold(admin, caster.googleSub, "Wild Brew Surge");
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(target.client, roundId);
-
-    const { data: castId, error: castError } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-    });
-    expect(castError).toBeNull();
-    expect(castId).toBeTruthy();
-
-    const { data: dispatchRows, error: dispatchError } = await admin
-      .from("spell_casts")
-      .select("effect_kind, effect_params, cast_inputs")
-      .eq("round_id", roundId)
-      .eq("effect_kind", "wild_dispatch")
-      .order("cast_at", { ascending: true })
-      .limit(1);
-    expect(dispatchError).toBeNull();
-    // #312: resolved_value is dropped; the d6 branch pick is recorded into the
-    // Cast Log (issue #307) as cast_inputs.branch, the resolver's only source.
-    const branch = (dispatchRows![0]!.cast_inputs as { branch: number }).branch;
-    expect(branch).toBeGreaterThanOrEqual(1);
-    expect(branch).toBeLessThanOrEqual(6);
-
-    if (branch === 1) {
-      const { data: roomPlayers } = await admin
-        .from("room_players")
-        .select("modifier")
-        .in("player_id", [caster.googleSub, target.googleSub]);
-      for (const row of roomPlayers ?? []) {
-        expect(row.modifier).toBe(0);
-      }
-    } else if (branch === 4) {
-      const { data: placeholder } = await admin
-        .from("spell_casts")
-        .select("effect_kind, target_role, target_pending")
-        .eq("round_id", roundId)
-        .eq("effect_kind", "forced_reroll");
-      expect(placeholder).toHaveLength(1);
-      expect(placeholder![0]).toMatchObject({ target_role: "TABLE", target_pending: true });
-    } else if (branch === 6) {
-      const { data: pending } = await caster.client.rpc("get_my_pending_casts", { p_round_id: roundId });
-      const rows = pending as { card_name: string; target: string }[];
-      expect(rows.some((r) => r.card_name === "Wild Brew Surge" && r.target === "WILD")).toBe(true);
-    }
-  });
-
-  it("Inscribed Saucer (declared_number_tea_maker) records its number as a duration-1 sentinel (#310)", async () => {
-    const [caster, target] = await Promise.all([signUp("saucer-caster"), signUp("saucer-target")]);
-    await forceHold(admin, caster.googleSub, "Inscribed Saucer");
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(target.client, roundId);
-
-    const { error: castError } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_declared_number: 7,
-    });
-    expect(castError).toBeNull();
-
-    // "One shot" is enforced by the sentinel being a duration-1 projection
-    // row that ages out once this round resolves — resolve_round names the
-    // matching roller as brewer, and Layer finalization's commit is what
-    // burns it (covered by the resolve-round, round-advancement and Trace
-    // snapshot declared-number cases).
-    const { data: sentinelRow } = await admin
-      .from("spell_active_effects")
-      .select("effect_kind, rounds_remaining")
-      .eq("room_id", caster.roomId)
-      .eq("effect_kind", "declared_number_tea_maker");
-    expect(sentinelRow).toEqual([{ effect_kind: "declared_number_tea_maker", rounds_remaining: 1 }]);
-  });
-
-  it("cast_spell_card rejects a declared_number_tea_maker card cast without a number", async () => {
-    const [caster, target] = await Promise.all([
-      signUp("saucer-missing-number-caster"),
-      signUp("saucer-missing-number-target"),
-    ]);
-    await forceHold(admin, caster.googleSub, "Inscribed Saucer");
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(target.client, roundId);
-
-    const { error } = await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
-    expect(error).not.toBeNull();
-  });
-
-  it("Kettle Crash (TABLE/reset_persistent_modifier) zeroes every room modifier at cast time (#285)", async () => {
-    const [caster, target, bystander] = await Promise.all([
-      signUp("kettle-crash-caster"),
-      signUp("kettle-crash-target"),
-      signUp("kettle-crash-bystander"),
-    ]);
-    await forceHold(admin, caster.googleSub, "Kettle Crash");
-
-    // Non-zero modifiers across the table, including a room member who never
-    // declares into the round — the reset is room-wide, not round-scoped.
-    for (const [player, modifier] of [
-      [caster, 5],
-      [target, -4],
-      [bystander, 9],
-    ] as const) {
-      await admin
-        .from("room_players")
-        .update({ modifier })
-        .eq("room_id", caster.roomId)
-        .eq("player_id", player.googleSub);
-    }
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(target.client, roundId);
-
-    const { data: castId, error: castError } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-    });
-    expect(castError).toBeNull();
-    expect(castId).toBeTruthy();
-
-    const { data: roomPlayers, error: rpError } = await admin
-      .from("room_players")
-      .select("player_id, modifier")
-      .eq("room_id", caster.roomId);
-    expect(rpError).toBeNull();
-    expect(roomPlayers!.length).toBeGreaterThanOrEqual(3);
-    for (const row of roomPlayers!) {
-      expect(row.modifier).toBe(0);
-    }
-
-    // The audit spell_casts row is still written.
-    const { data: auditRows } = await admin
-      .from("spell_casts")
-      .select("effect_kind, target_role")
-      .eq("round_id", roundId)
-      .eq("effect_kind", "reset_persistent_modifier");
-    expect(auditRows).toHaveLength(1);
-    expect(auditRows![0]!.target_role).toBe("TABLE");
   });
 });

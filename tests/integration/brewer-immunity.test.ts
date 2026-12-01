@@ -10,6 +10,7 @@ import {
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #428 (spec #401 F2, design #381):
@@ -62,10 +63,10 @@ describe.skipIf(!hasAnonTestEnv)("brewer immunity -- The Last Cuppa (#428)", () 
     return roundId as string;
   }
 
-  /** The Last Cuppa, cast for real through cast_spell_card while `roundId` is open. */
+  /** The Last Cuppa, cast through castCardAs (the API's generic path) while `roundId` is open. */
   async function castLastCuppa(caster: Player, roundId: string) {
     await forceHold(admin, caster.googleSub, "The Last Cuppa");
-    const { data, error } = await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { data, error } = await castCardAs(caster.client, roundId);
     expect(error).toBeNull();
     return data as string;
   }

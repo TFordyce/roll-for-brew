@@ -97,11 +97,10 @@ public class ReactionCastHttpTests(ApiHost api) : IClassFixture<ApiHost>
     }
 
     [Fact]
-    public async Task The_slice_flag_rows_outlive_the_sql_drop()
+    public async Task The_slice_flags_are_gone()
     {
-        // Retired at #560 (migration 0179): the wrappers call the API only. The rows stay as a race guard for the
-        // previous app build, which falls back to the dropped SQL when a row is missing; a later migration deletes them.
-        Assert.Equal(2, await api.Db.Scalar<long>("select count(*) from public.port_flags where room_id is null and slice in ('castReactionSpellCard', 'resolveCardSwap')"));
+        // Retired at #560 (migration 0179). 0179 kept the rows for one release as a race guard; 0180 (#557) deletes them.
+        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice in ('castReactionSpellCard', 'resolveCardSwap')"));
     }
 
     // ---- cast_reaction_spell_card

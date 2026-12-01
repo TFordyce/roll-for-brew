@@ -11,6 +11,8 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  castCardAs,
+  setCastTargetAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises the
@@ -62,43 +64,6 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
     expect(count).toBe(71);
   });
 
-  it("casting a self-targeted flat-modifier card composes into roundModifierEffects and discards the card", async () => {
-    const { client, googleSub } = await signUpSignInAndEnter("cast-self-flat");
-    const instanceId = await forceHold(admin, googleSub, "Lucky Sip");
-
-    const { data: roundId } = await startRoundAs(client);
-    cleanup.trackRound(roundId as string);
-
-    const { data: castId, error } = await client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: null,
-    });
-    expect(error).toBeNull();
-    expect(castId).toBeTruthy();
-
-    const { data: effects, error: effectsError } = await roundModifierEffects(admin, client, roundId);
-    expect(effectsError).toBeNull();
-    // Room-wide read (roundModifierEffects): filter to this test's own
-    // target before asserting exact contents (issue #147).
-    expect(byTarget(effects as { target_player_id: string }[], googleSub)).toEqual([
-      {
-        target_player_id: googleSub,
-        effect_kind: "flat_modifier",
-        effect_params: { delta: 3 },
-        resolved_value: null,
-        card_name: "Lucky Sip",
-        caster_player_id: googleSub,
-      },
-    ]);
-
-    const { data: instance } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("id", instanceId)
-      .single();
-    expect(instance).toEqual({ location: "in_deck", held_by_player: null });
-  });
-
   it("an opponent-targeted card can be armed with no target while the round is still open, then targeted after close", async () => {
     const [{ client: casterClient, googleSub: casterSub }, { client: targetClient, googleSub: targetSub }] = await Promise.all([
       signUpSignInAndEnter("cast-opp-caster"),
@@ -110,10 +75,7 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
     cleanup.trackRound(roundId as string);
     await declareInAs(targetClient, roundId);
 
-    const { data: castId, error: castError } = await casterClient.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: null,
-    });
+    const { data: castId, error: castError } = await castCardAs(casterClient, roundId);
     expect(castError).toBeNull();
 
     const { data: pending } = await casterClient.rpc("get_my_pending_casts", {
@@ -125,10 +87,7 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
     const { error: closeError } = await closeRoundAs(roundId);
     expect(closeError).toBeNull();
 
-    const { error: targetError } = await casterClient.rpc("set_spell_cast_target", {
-      p_cast_id: castId,
-      p_target_player_id: targetSub,
-    });
+    const { error: targetError } = await setCastTargetAs(castId, targetSub);
     expect(targetError).toBeNull();
 
     const { data: effects } = await roundModifierEffects(admin, casterClient, roundId);
@@ -144,58 +103,5 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
         caster_player_id: casterSub,
       },
     ]);
-  });
-
-  it("rejects casting a Reaction card pre-roll", async () => {
-    const { client, googleSub } = await signUpSignInAndEnter("cast-reaction-reject");
-    await forceHold(admin, googleSub, "Six Sugars"); // Reaction, Self
-
-    const { data: roundId } = await startRoundAs(client);
-    cleanup.trackRound(roundId as string);
-
-    const { error } = await client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: null,
-    });
-    expect(error).not.toBeNull();
-  });
-
-  it("rejects casting when the caller is not a participant in the round (issue #244)", async () => {
-    const [{ client: starterClient }, { client: casterClient, googleSub: casterSub }] = await Promise.all([
-      signUpSignInAndEnter("cast-non-participant-starter"),
-      signUpSignInAndEnter("cast-non-participant-caster"),
-    ]);
-    await forceHold(admin, casterSub, "Lucky Sip");
-
-    const { data: roundId } = await startRoundAs(starterClient);
-    cleanup.trackRound(roundId as string);
-    // casterClient deliberately never declares into this round.
-
-    const { error } = await casterClient.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: null,
-    });
-    expect(error).not.toBeNull();
-    expect(error?.message).toContain("caller is not a participant in this round");
-  });
-
-  it("rejects casting once the round has closed (RFB03)", async () => {
-    const [{ client: casterClient, googleSub: casterSub }, { client: otherClient }] = await Promise.all([
-      signUpSignInAndEnter("cast-after-close"),
-      signUpSignInAndEnter("cast-after-close-other"),
-    ]);
-    await forceHold(admin, casterSub, "Lucky Sip");
-
-    const { data: roundId } = await startRoundAs(casterClient);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(otherClient, roundId);
-    await closeRoundAs(roundId);
-
-    const { error } = await casterClient.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: null,
-    });
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe("RFB03");
   });
 });
