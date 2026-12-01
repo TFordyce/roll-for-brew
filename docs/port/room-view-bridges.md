@@ -63,7 +63,7 @@ Profile / sign-out name, admin flags and admin mode, roll input mode picker sett
 
 ## Known gaps handed off
 
-* **StallCheck**: the GET does not enforce stalls (slice 7). `nextStallDeadline` is the earliest clock strictly in the future; an already-overdue clock is not offered (the interim `enforceStall(roomId)` server action covers it on mount, resync and the deadline timer).
-* **`autoDeclineStalledRoundReplays`** is a write and is not run by the view. `pendingRoundReplay` is shown until the interim sweep clears it.
+* **StallCheck** (closed by #561/#562): the GET enforces stalls itself, so an already-overdue clock is applied on load. `nextStallDeadline` is the earliest clock strictly in the future, for the client's deadline timer. The interim `enforceStall` server action is gone.
+* **The replay auto-decline** (closed by #561/#562): the GET clears this room's stalled decision as one of its stall actions. `auto_decline_stalled_round_replays` is dropped (`0181`).
 * **Rolls of a scrapped Replay generation** are filtered by `rounds.replay_generation`.
 * Bridges that call `current_player_id()` with no room (`get_my_pending_spell_draw`, `player_settings`) resolve the real caller, exactly as today's test-room page does.
