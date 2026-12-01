@@ -20,7 +20,8 @@ public sealed record RoundSnapshot(
     IReadOnlyList<ModifierAdjustmentRow> ModifierAdjustments,
     IReadOnlyList<ReactionWindowRow>? ReactionWindows = null,
     IReadOnlyList<ReactionPassRow>? ReactionPasses = null,
-    IReadOnlyList<ReactionSkipVoteRow>? ReactionSkipVotes = null)
+    IReadOnlyList<ReactionSkipVoteRow>? ReactionSkipVotes = null,
+    IReadOnlyList<PendingRoundReplayRow>? PendingRoundReplays = null)
 {
     /// <summary>The golden fixtures predate this table, so it may be absent.</summary>
     [JsonIgnore]
@@ -33,6 +34,10 @@ public sealed record RoundSnapshot(
     /// <summary>Skip votes on the room's windows (#558); absent from older fixtures.</summary>
     [JsonIgnore]
     public IReadOnlyList<ReactionSkipVoteRow> SkipVotes => ReactionSkipVotes ?? [];
+
+    /// <summary>The room's pending Round Replay decisions (#561); absent from older fixtures.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<PendingRoundReplayRow> PendingReplays => PendingRoundReplays ?? [];
 
     public static readonly JsonSerializerOptions Json = new()
     {

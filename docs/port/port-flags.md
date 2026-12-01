@@ -69,7 +69,7 @@ What the pages do (shells around `RoomViewProvider` + `RoomScreen`):
 * One store (`src/lib/room/roomViewStore.ts`) holds the view. A response lands only if its request sequence is newer **and** its `version` is not lower (equal is accepted: `rooms.version` is not bumped by SQL writes yet). Refetches coalesce into one follow-up.
 * One channel listener refetches on the old broadcast names and `room-changed`; the store also refetches on resubscribe, tab visible and when `nextStallDeadline` passes. No polling, no `router.refresh()`.
 * The panels' own `refresh` calls go through `useRoomRefresh()`: `store.refetch()` under the provider, `router.refresh()` otherwise.
-* Interim `enforceStall(roomId)` (`src/app/rounds/enforceStall.ts`) runs the stall timeout and the replay auto-decline on mount, resync and the deadline timer. Delete it with slice 7 (StallCheck).
+* Interim `enforceStall(roomId)` (`src/app/rounds/enforceStall.ts`) runs the stall timeout and the replay auto-decline on mount, resync and the deadline timer. Since slice 7 (#561) it stands down for a room whose `stallCheck` flag is on, because the view then enforces stalls itself. It is deleted with #562.
 * The view drops a round the moment it resolves, so `RoomScreen` keeps `RoundReveal` mounted until its results timer fires (`onRevealed` / `onResultsDone`).
 * The Test Room now shows the same panels as the home page (rating aside), driven by `viewer.panels`; its "Roll For" list is read from SQL in the browser (`LiveRollForOthers`) because the view has no per-other-player roll duties.
 
@@ -96,3 +96,7 @@ Slices `castReactionSpellCard` and `resolveCardSwap`, seeded off by migration `0
 ## Admin commands (#563, human step, not run by the agent)
 
 Slices `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound` and `endTestSession`, seeded off by migration `0176`. The three card flags have no round and no room, because the deck is global. So their wrappers in `adminCards.ts` read the global row only, and no Test Room row is seeded for them. `adminDeleteRound` (`adminRounds.ts`) decides with `useApiForRound`. `endTestSession` (`actingAs.ts`) acts only on the Test Room, so the Test Room's row decides, then the global row. Flip SQL, rollback and the bridges: `admin-command-bridges.md`.
+
+## Stall enforcement (#561, human step, not run by the agent)
+
+Slice `stallCheck`, seeded off by migration `0177`, globally and for the Test Room. It is room-scoped: on for a room, `GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, and the interim `enforceStall` server action stands down for that room. C# and TS read the same row. Flip SQL, rollback and the bridges: `stall-check-bridges.md`.
