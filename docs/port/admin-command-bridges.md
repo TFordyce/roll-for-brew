@@ -1,6 +1,6 @@
 # Admin commands: flags and bridges (slice 8, #563)
 
-Five admin commands run through the C# API, each behind its own flag. Merging changes nothing for players: with no row, or with the row off, every wrapper keeps its SQL `.rpc`.
+Five admin commands run through the C# API. They went behind their own flags at #563, and #564 retired the SQL path: the wrappers call the API only and read no flag, and migration `0182` drops the five SQL entry points below. The flag rows stay as a race guard until a later migration deletes them (see `port-flags.md`).
 
 | Flag (`port_flags.slice`) | Wrapper | Endpoint | SQL it replaces | Flag scope |
 |---|---|---|---|---|
@@ -29,7 +29,9 @@ Two write helpers stay in SQL. C# calls them as bridges inside the API transacti
 
 `_rr_recompute_modifier_cache` is security definer, so its callees (`_rr_base_modifier`, `_rr_spell_modifier_delta`) need no grant. `current_player_id` is the standing Acting As bridge. Revoke each grant along with its bridge.
 
-## Flip and rollback (human steps, outside play hours)
+## Flip and rollback (historical: no rollback since #564)
+
+Since #564 there is no SQL to roll back to. The SQL below is kept as the record of the flip.
 
 Preconditions: the API is deployed with this slice, `NEXT_PUBLIC_API_URL` is set, and the API's `CORS_ORIGINS` includes the app origin.
 
@@ -55,13 +57,13 @@ update public.port_flags set enabled = false
                  'adminDeleteRound', 'endTestSession');
 ```
 
-## SQL-deletion list (#564, after the flip)
+## SQL deleted at #564 (migration 0182)
 
-* The five entry points in the table above, and their seven flag rows.
-* The two bridges stay. See their "Goes when" column.
-* `_rr_base_modifier` and `_rr_spell_modifier_delta` stay, because `_rr_recompute_modifier_cache` calls them.
-
-Check `sql-call-graph.md` again before dropping each one.
+* Dropped: the five entry points in the table above. No helper went with them: reachability over the live function bodies (comments and strings stripped) still reaches every callee.
+* Kept: the two bridges (see their "Goes when" column), `_rr_free_hand_slot` (still called by `_land_drawn_instance` and `_rr_scrap_round`), and `_rr_base_modifier` and `_rr_spell_modifier_delta` (called by `_rr_recompute_modifier_cache`).
+* Kept: the seven flag rows, as the race guard. A later migration deletes them.
+* Kept: #644's table-level `is_test_copy` column, CHECK constraint and `spell_deck_instances_park_test_copy` trigger. None of them called the dropped SQL.
+* No grant revoked. The dropped functions were SECURITY DEFINER, so they never used the table grants.
 
 ## Known differences from the SQL path
 
@@ -78,14 +80,14 @@ An admin allocation to a Test Player (`players.is_test`) always makes a **test c
 is in the deck, so test play never takes a card out of the real deck. The real instance and its
 holder are never touched. RFB08 and the Stale Biscuit rules (RFB57/58) run as before. A copy only
 ever lands with a Test Player: if a Stale Biscuit redirect would send it to a real marker, the
-allocation is refused with RFB07, as it was before. The C# endpoint does this only; SQL
-`admin_allocate_spell_card` is unchanged and still refuses with RFB07 when the flag is off.
+allocation is refused with RFB07, as it was before. Only the C# endpoint ever made copies; SQL
+`admin_allocate_spell_card` refused with RFB07 until #564 dropped it.
 
 **Invariant: a copy is never `in_deck`.** The CHECK constraint `spell_deck_instances_test_copy_never_in_deck`
 enforces it. The BEFORE trigger `spell_deck_instances_park_test_copy` redirects any write that
 would put a copy back in the deck to the terminal location `test_spent`. A copy cannot be
 deleted on the spot because `spell_casts` and `spell_draws` reference it without ON DELETE.
-End Test Session (C# and SQL) deletes every copy and its `spell_draws` rows.
+End Test Session deletes every copy and its `spell_draws` rows.
 
 | Path | What happens to a copy |
 |---|---|
@@ -93,13 +95,11 @@ End Test Session (C# and SQL) deletes every copy and its `spell_draws` rows.
 | Cast (C# `ReturnCardToDeck`; SQL `cast_spell_card` / `cast_reaction_spell_card`) | C# parks the copy explicitly; the trigger parks it on the SQL paths |
 | Keep-or-swap discard (C# card swap; SQL `resolve_card_swap`) | Same as a cast |
 | Forfeited compelled card, `end_active_effect`, `_rr_scrap_round` | The trigger parks it |
-| Admin unassign | C# deletes the copy named by `instanceId`, with its draws (parks it if a cast references it). With no `instanceId`, unassign acts on the real instance only. SQL `admin_unassign_spell_card` is unchanged and the trigger parks any copy it touches |
+| Admin unassign | C# deletes the copy named by `instanceId`, with its draws (parks it if a cast references it). With no `instanceId`, unassign acts on the real instance only |
 | Tea Heist, Brew-tal Swap and other transfers | These stay among round participants. A Test Room round holds only Test Players, so a copy cannot reach a real player |
 | End Test Session | Deletes every copy and its draws, after the rounds (and their casts) are gone |
 | Room view | Shows a copy in the Test Player's hand, as intended |
 | Spell Collection | Already excludes test players' draws |
 | Admin cards list | Lists live copies with a "Test copy" label and leaves out `test_spent` copies |
 
-**Rollback caveat:** SQL `admin_allocate_spell_card` and `admin_unassign_spell_card` select by
-`card_id` with no ordering. If the C# flags are rolled back while copies exist, they could pick a
-copy row. Run End Test Session before you roll back.
+The old rollback caveat (SQL allocate and unassign could pick a copy row) went with that SQL at #564.
