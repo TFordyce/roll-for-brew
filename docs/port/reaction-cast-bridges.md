@@ -1,6 +1,6 @@
 # Reaction casts and the card swap: flags and bridges (slice 6b, #559)
 
-Two commands run through the C# API: casting a Reaction card into the round's open Reaction Window, and settling a keep-or-swap decision. Since #560 both wrappers call the API only and read no flag. The #560 drop (migration 0179) deleted the SQL functions below. The flag rows stay as a race guard until a later migration deletes them (next release, with the slice 5 drop), but nothing in the app reads them.
+Two commands run through the C# API: casting a Reaction card into the round's open Reaction Window, and settling a keep-or-swap decision. Since #560 both wrappers call the API only and read no flag. The #560 drop (migration 0179) deleted the SQL functions below. The flag rows stayed for one release as a race guard; `0180` (the #557 drop) deletes them.
 
 | Flag (`port_flags.slice`) | Wrapper | Endpoint | SQL it replaces |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07
 ## SQL deleted at #560 (migration 0179)
 
 * **Dropped:** `cast_reaction_spell_card`, `resolve_card_swap`, `_rr_build_copy_inputs` and `_rr_record_backfire`, but not the two flags' four rows (see `port-flags.md`: kept as a race guard, deleted in the next release).
-* **Kept:** `_rr_reopen_or_close_reaction_poll` (still called by `spend_courage_token`, slice 5, which #557 retires); `_rr_tier_default_dc` (still reached from `_rr_cast_log_resolution`); `_rr_finish_compelled_cast` (C# bridge; port it at #570).
+* **Kept:** `_rr_reopen_or_close_reaction_poll` (still called by `spend_courage_token`, slice 5; `0180` drops both); `_rr_tier_default_dc` (still reached from `_rr_cast_log_resolution`); `_rr_finish_compelled_cast` (C# bridge; port it at #570).
 
 ## Known differences from the SQL path
 

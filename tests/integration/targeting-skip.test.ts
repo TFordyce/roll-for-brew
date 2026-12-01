@@ -8,6 +8,7 @@ import {
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Covers issue #321 -- Tier A primitive 5,
@@ -49,7 +50,7 @@ describe.skipIf(!hasAnonTestEnv)("targeting skip -- Cloud of Cream (#321)", () =
     await declareInAs(p2.client, roundId);
 
     await forceHold(admin, p1.googleSub, "Cloud of Cream");
-    const { error: castErr } = await p1.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { error: castErr } = await castCardAs(p1.client, roundId);
     expect(castErr).toBeNull();
 
     const { data: effect, error } = await admin

@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError, apiClientFor, type ApiClient } from "@/lib/api/client";
 import { unwrapJoinedPlayer } from "./playerRow";
-import { useApiForRound } from "./rounds";
 
 export type AdminRoundListing = {
   id: string;
@@ -55,9 +54,8 @@ const SQL_STATE: Record<string, string> = {
   round_not_found: "RFB18",
 };
 
-// Slice 8 (#563): Admin Round Deletion goes to the API when its flag is on for the round's room
-// (`useApiForRound`, so the Test Room row switches only the Test Room). An API refusal is rethrown
-// in the `.rpc` error's shape so `deleteRoundAction` reads either. Flags:
+// Slice 8 (#563, retired at #564): Admin Round Deletion calls the C# API only. An API refusal is
+// rethrown in the `.rpc` error's old shape, which `deleteRoundAction` still reads. See
 // docs/port/admin-command-bridges.md.
 export async function adminDeleteRound(
   supabase: SupabaseClient,
@@ -65,17 +63,12 @@ export async function adminDeleteRound(
   reason: string,
   api: () => ApiClient = () => apiClientFor(supabase),
 ): Promise<void> {
-  if (await useApiForRound(supabase, "adminDeleteRound", roundId)) {
-    try {
-      await api().adminDeleteRound(roundId, reason);
-      return;
-    } catch (error) {
-      if (error instanceof ApiError && error.code && SQL_STATE[error.code]) {
-        throw { code: SQL_STATE[error.code], message: error.detail ?? "", details: error.detail ?? "" };
-      }
-      throw error;
+  try {
+    await api().adminDeleteRound(roundId, reason);
+  } catch (error) {
+    if (error instanceof ApiError && error.code && SQL_STATE[error.code]) {
+      throw { code: SQL_STATE[error.code], message: error.detail ?? "", details: error.detail ?? "" };
     }
+    throw error;
   }
-  const { error } = await supabase.rpc("admin_delete_round", { p_round_id: roundId, p_reason: reason });
-  if (error) throw error;
 }

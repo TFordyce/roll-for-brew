@@ -9,6 +9,7 @@ import {
   declareInAs,
   startRoundAs,
   recordPendingDrawAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Marked for Brew (issue
@@ -108,10 +109,7 @@ describe.skipIf(!hasAnonTestEnv)("Marked for Brew (issue #436)", () => {
     );
     const castRound = await startRound(caster!, [target!, ...others]);
     await forceHold(admin, caster!.googleSub, "Marked for Brew");
-    const { data: castId, error } = await caster!.client.rpc("cast_spell_card", {
-      p_round_id: castRound,
-      p_target_player_id: target!.googleSub,
-    });
+    const { data: castId, error } = await castCardAs(caster!.client, castRound, { targetPlayerId: target!.googleSub });
     expect(error).toBeNull();
     await resolveInPast(castRound, 120);
     return { caster: caster!, target: target!, others, castRound, castId: castId as string };
@@ -195,10 +193,7 @@ describe.skipIf(!hasAnonTestEnv)("Marked for Brew (issue #436)", () => {
     const [caster, target] = await Promise.all([signUp("mfb-castround-caster"), signUp("mfb-castround-target")]);
     const roundId = await startRound(caster, [target]);
     await forceHold(admin, caster.googleSub, "Marked for Brew");
-    const { data: castId, error } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: target.googleSub,
-    });
+    const { data: castId, error } = await castCardAs(caster.client, roundId, { targetPlayerId: target.googleSub });
     expect(error).toBeNull();
 
     await recordCrit(target, roundId);
@@ -276,10 +271,7 @@ describe.skipIf(!hasAnonTestEnv)("Marked for Brew (issue #436)", () => {
     // A second mark, cast by `second` a round later.
     const secondRound = await startRound(second, [target, first]);
     await forceHold(admin, second.googleSub, "Marked for Brew");
-    const { data: secondCastId, error } = await second.client.rpc("cast_spell_card", {
-      p_round_id: secondRound,
-      p_target_player_id: target.googleSub,
-    });
+    const { data: secondCastId, error } = await castCardAs(second.client, secondRound, { targetPlayerId: target.googleSub });
     expect(error).toBeNull();
     await resolveInPast(secondRound, 100);
 

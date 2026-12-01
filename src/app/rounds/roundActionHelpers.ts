@@ -46,12 +46,15 @@ export function isStaleRoundError(error: unknown): boolean {
 
 export type SpellCastActionState = { status: "idle" } | { status: "error"; message: string };
 
-export function spellCastActionError(error: unknown): { status: "error"; message: string } {
+export function spellCastActionError(
+  error: unknown,
+  fallback = "Something went wrong casting that card — try again.",
+): { status: "error"; message: string } {
   // The API's refusal carries SQL's own sentence in `detail`; its `message` is only the status line.
   const message = error instanceof ApiError ? (error.detail ?? error.message) : (error as { message?: string } | null)?.message;
   return {
     status: "error",
-    message: message ? message.replace(/^[a-z_]+: /, "") : "Something went wrong casting that card — try again.",
+    message: message ? message.replace(/^[a-z_]+: /, "") : fallback,
   };
 }
 
@@ -61,4 +64,14 @@ export function resolveSpellCastError(error: unknown): SpellCastActionState {
     return { status: "idle" };
   }
   return spellCastActionError(error);
+}
+
+export type DeclarationActionState = SpellCastActionState;
+
+export function resolveDeclarationError(error: unknown): DeclarationActionState {
+  if (isStaleRoundError(error)) {
+    revalidateRoundSurfaces();
+    return { status: "idle" };
+  }
+  return spellCastActionError(error, "Something went wrong with that declaration — try again.");
 }

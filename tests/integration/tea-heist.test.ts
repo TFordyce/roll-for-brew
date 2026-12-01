@@ -52,16 +52,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Heist (issue #438)", () => {
     return roundId as string;
   }
 
-  async function instance(id: string) {
-    const { data, error } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("id", id)
-      .single();
-    expect(error).toBeNull();
-    return data as { location: string; held_by_player: string | null };
-  }
-
   // ==========================================================================
   // Picker + cast validation
   // ==========================================================================
@@ -84,42 +74,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Heist (issue #438)", () => {
     const { data, error } = await thief.client.rpc("get_heist_targets", { p_round_id: roundId });
     expect(error).toBeNull();
     expect(data).toEqual([holder.googleSub]);
-  });
-
-  it("cast_spell_card rejects a Tea Heist on a target holding no card (RFB53) or with no target (RFB46)", async () => {
-    const [thief, emptyHanded] = await Promise.all([signUp("heist-val-thief"), signUp("heist-val-empty")]);
-    const roundId = await startRound(thief, [emptyHanded]);
-    const heistInstance = await forceHold(admin, thief.googleSub, "Tea Heist");
-
-    const { error: noCard } = await thief.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: emptyHanded.googleSub,
-    });
-    expect((noCard as { code?: string } | null)?.code).toBe("RFB53");
-
-    const { error: noTarget } = await thief.client.rpc("cast_spell_card", { p_round_id: roundId });
-    expect((noTarget as { code?: string } | null)?.code).toBe("RFB46");
-
-    // Both rejections rolled back: the thief still holds Tea Heist.
-    expect(await instance(heistInstance)).toEqual({ location: "held", held_by_player: thief.googleSub });
-  });
-
-  it("never pins a pending_swap card -- only the victim's held one", async () => {
-    const [thief, victim] = await Promise.all([signUp("heist-pin-thief"), signUp("heist-pin-victim")]);
-    const roundId = await startRound(thief, [victim]);
-    await forceHold(admin, thief.googleSub, "Tea Heist");
-    // Park a keep-or-swap draw first (one held card per player), then hold.
-    const parked = await forceHold(admin, victim.googleSub, "Tannin Tantrum");
-    await admin.from("spell_deck_instances").update({ location: "pending_swap" }).eq("id", parked);
-    const held = await forceHold(admin, victim.googleSub, "Lucky Sip");
-
-    const { data: castId, error } = await thief.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: victim.googleSub,
-    });
-    expect(error).toBeNull();
-    const { data: row } = await admin.from("spell_casts").select("cast_inputs").eq("id", castId).single();
-    expect((row!.cast_inputs as { stolen_instance_id: string }).stolen_instance_id).toBe(held);
   });
 
   // ==========================================================================

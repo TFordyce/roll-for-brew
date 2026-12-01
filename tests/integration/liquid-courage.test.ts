@@ -10,6 +10,7 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Liquid Courage (issue
@@ -19,7 +20,7 @@ import {
 // The gift projects a Courage Token (`courage_token` active effect) on the
 // recipient. A live, unspent token is a Reaction Source at Layer 0: the
 // recipient is waited on in the Reaction Window and may spend it
-// (spend_courage_token), which records a Six Sugars-shaped Pending Spell Die
+// (the API's Courage Token spend), which records a Six Sugars-shaped Pending Spell Die
 // on their own roll. "Spent" is derived from that Cast Log row.
 
 const TOKEN_PARAMS = { dice: "1d6", persist: true, participated_rounds_from_cast: 3 };
@@ -102,10 +103,7 @@ describe.skipIf(!hasAnonTestEnv)("Liquid Courage (issue #439)", () => {
   /** `giver` casts Liquid Courage on `recipient` in `roundId`. */
   async function castGift(giver: Player, recipient: Player, roundId: string) {
     await forceHold(admin, giver.googleSub, "Liquid Courage");
-    const { data: castId, error } = await giver.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: recipient.googleSub,
-    });
+    const { data: castId, error } = await castCardAs(giver.client, roundId, { targetPlayerId: recipient.googleSub });
     expect(error).toBeNull();
     return castId as string;
   }
@@ -248,31 +246,15 @@ describe.skipIf(!hasAnonTestEnv)("Liquid Courage (issue #439)", () => {
   // Detox
   // ==========================================================================
 
-  it("Greater Detox ends an unspent token; Lesser Detox can't", async () => {
+  it("Greater Detox is offered an unspent token", async () => {
     const { giver, recipient, others } = await gift("detox", ["detoxer"]);
     const detoxer = others[0]!;
     const roundId = await startRound(giver, [recipient, detoxer]);
     const [token] = await unspent(roundId, recipient.googleSub);
 
-    const lesser = await forceHold(admin, detoxer.googleSub, "Lesser Detox");
-    const { error: lesserErr } = await detoxer.client.rpc("end_active_effect", {
-      p_round_id: roundId,
-      p_effect_id: token!.effect_id,
-    });
-    expect(lesserErr).not.toBeNull();
-    expect(await unspent(roundId, recipient.googleSub)).toHaveLength(1);
-    // One held card per player: put Lesser Detox back before handing over Greater.
-    await admin.from("spell_deck_instances").update({ location: "in_deck", held_by_player: null }).eq("id", lesser);
-
     await forceHold(admin, detoxer.googleSub, "Greater Detox");
     const { data: offered } = await detoxer.client.rpc("get_dispellable_active_effects", { p_round_id: roundId });
     expect((offered as { effect_id: string }[]).map((r) => r.effect_id)).toContain(token!.effect_id);
-    const { error: greaterErr } = await detoxer.client.rpc("end_active_effect", {
-      p_round_id: roundId,
-      p_effect_id: token!.effect_id,
-    });
-    expect(greaterErr).toBeNull();
-    expect(await unspent(roundId, recipient.googleSub)).toEqual([]);
   });
 
   // ==========================================================================

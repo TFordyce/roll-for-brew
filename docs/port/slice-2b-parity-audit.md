@@ -179,6 +179,33 @@ These are the logged rows that slices 5a and 6a left for the Reaction cast, and 
 
 That clears every logged `5–6` and `6` row. The `7` rows are stall (#561/#562).
 
+### Slice 7 coverage (#561/#562 Exit 1)
+
+The rows above logged for slice 7, and where C# now covers each. `StallCheckTests` is the pure clock and the write under the lock; `StallCheckHttpTests` runs the view against real Postgres. "Then advances" means the same transaction runs `AdvanceRound`, so what the round does next is `AdvanceRoundScenarioTests` and the goldens.
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `brewmageddon.test.ts` | stall: forfeits outstanding compelled Action casts, excludes nobody, then restarts the roll clock | `StallCheckTests.An_owed_compelled_action_cast_is_forfeited_five_minutes_after_close_before_anyone_is_excluded`, `A_stalled_compelled_step_forfeits_each_owed_player_with_the_stall_reason`, `The_layer_zero_clock_runs_from_the_end_of_the_compelled_step` |
+| `brewmageddon.test.ts` | a compelled Reaction holder skipped by vote forfeits their card | `ReactionWindowHttpTests.The_threshold_skips_the_waited_on_a_repeat_is_a_no_op_and_a_compelled_holder_forfeits` (a Skip vote, not a stall: covered at 6a) |
+| `brewmageddon.test.ts` | a compelled Reaction holder timed out by the stall backstop forfeits their card | `StallCheckTests.An_open_window_times_out_five_minutes_into_its_poll_round`, `A_timed_out_window_auto_passes_through_the_locked_window`, `StallCheckHttpTests.A_stalled_reaction_window_times_out_with_a_timeout_pass`; the forfeit per auto-passed player is `ReactionWindowsTests.The_backstop_auto_passes_everyone_still_waited_on_in_ordinal_order_and_closes` |
+| `brewmageddon.test.ts` | a compelled Reaction holder excluded for never rolling forfeits their card | `StallCheckTests.An_exclusion_that_leaves_one_player_cancels_and_does_not_advance` (each Layer-0 exclusion writes `_forfeit_compelled_card` with reason `excluded`) |
+| `loaf-of-lipton.test.ts` | countered: the late roller's stall clock starts when the window closes, then a no-show is excluded | `StallCheckTests.A_closed_layer_zero_window_restarts_the_roll_clock` |
+| `loaf-of-lipton.test.ts` | stall: excluding one no-show leaves the round alive while the exempt caster is still a Participant | `StallCheckTests.Layer_zero_excludes_the_players_who_never_rolled`, `LayerReadinessTests.A_roll_exempt_caster_is_not_expected` (the exempt caster is neither expected nor excluded) |
+| `reaction-window-close-on-last-cast.test.ts` | enforceStallTimeout recovers a window some earlier code already stranded | `StallCheckTests.An_open_window_with_no_reaction_source_left_is_recovered`, `ReactionWindowHttpTests.Stall_recovery_closes_a_window_only_while_nobody_has_a_Reaction_Source` |
+| `round-advancement.test.ts` | a stall-resolved Pending Spell Die at Layer 0 opens the reaction window instead of resolving directly | `StallCheckTests.Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot` (the advance after the release writes the `open_reaction_window` bridge) |
+| `round-advancement.test.ts` | a stall-abandoned Deferred Forced-Reroll Target at Layer 0 opens the reaction window instead of resolving directly | `StallCheckTests.Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot`, `StallCheckHttpTests.A_stalled_deferred_reroll_target_is_abandoned` |
+| `round-advancement.test.ts` | stall exclusion at Layer 0 leads into the reaction window | `StallCheckTests.Layer_zero_excludes_the_players_who_never_rolled` (`Advances`), `AdvanceRoundScenarioTests.Pre_roll_transforms_attach_to_the_window_the_bridge_opens_and_are_shimmed` (a complete Layer 0 opens the window) |
+| `round-advancement.test.ts` | stall exclusion at a Tie-Break Reroll Layer finalizes it with no window | `StallCheckTests.A_tie_layer_excludes_its_non_rollers_from_when_it_was_entered_and_never_cancels`, `AdvanceRoundScenarioTests.The_tie_break_layer_resolves_with_a_late_heist_moving_the_card` |
+| `stall-timeout.test.ts` | excludes a declared player who never rolls and resolves the round off the rest | `StallCheckHttpTests.A_stalled_roller_is_excluded_and_the_round_then_resolves` |
+| `stall-timeout.test.ts` | a stall-excluded Reaction-card holder doesn't hold a reaction window open (issue #463) | `ReactionWindowsTests.A_stall_excluded_holder_or_a_spectator_is_never_a_Reaction_Source` (covered at 6a) |
+| `stall-timeout.test.ts` | cancels an open round whose starter never closes declarations | `StallCheckHttpTests.A_stalled_open_round_is_cancelled_announced_and_gone_from_the_fresh_view` |
+| `stall-timeout.test.ts` | does not cancel an open round before the timeout has elapsed | `StallCheckTests.An_open_round_is_cancelled_five_minutes_after_it_started_and_not_before`, `StallCheckHttpTests.Nothing_stalled_means_a_read_only_load` |
+| `stall-timeout.test.ts` | cancels the round instead of resolving when a stall exclusion drops active participants below 2 | `StallCheckTests.Layer_zero_cancels_when_fewer_than_two_would_be_left`, `An_exclusion_that_leaves_one_player_cancels_and_does_not_advance` |
+| `tea-party-revolt.test.ts` | stall enforcement abandons an outstanding pick and the round resolves | `StallCheckTests.Everyone_rolled_releases_every_layer_zero_hold_in_one_action`, `Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot`; how the round resolves is golden `05-tea-party-revolt-pick-abandoned` |
+| `yorkshire-terror.test.ts` | never-resolvable deferred target is force-negated by the stall timer as a recorded no-op (issue #325) | `StallCheckHttpTests.A_stalled_deferred_reroll_target_is_abandoned` |
+
+That clears every logged `7` row.
+
 ### Slice 8 coverage (#563 Exit 1)
 
 The rows above logged for slice 8, and where C# now covers each. `AdminDeleteRoundDomainTests` removes the round from the snapshot the way the foreign keys do (cascade, and `source_cast_id` set null, 0116), then evaluates the next round.
@@ -192,7 +219,7 @@ The rows above logged for slice 8, and where C# now covers each. `AdminDeleteRou
 | `brew-iou.test.ts` | admin-deleting the Brew IOU round erases the debt | `AdminDeleteRoundDomainTests.Brew_IOU_deleting_the_IOU_round_erases_the_debt` |
 | `resolve-round.test.ts` | admin_delete_round recomputes the cache with no bespoke revert | `AdminHttpTests.Deleting_a_round_recomputes_every_persistent_modifier_target_from_base_plus_other_deltas` |
 
-The live TS suites `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` still test the SQL path. Each of their cases has a twin in `AdminHttpTests`: allocation, unassign, the assignments list, the Stale Biscuit choices, RFB16–RFB18, and the audit row and cascade. End Test Session had no TS test, and `AdminHttpTests.End_test_session_clears_the_test_room_and_only_the_callers_pointer` now covers it.
+The TS suites `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` tested the SQL path until #564 deleted them (see *Retired at #564* below). Each of their cases has a twin in `AdminHttpTests`: allocation, unassign, the assignments list, the Stale Biscuit choices, RFB16–RFB18, and the audit row and cascade. End Test Session had no TS test, and `AdminHttpTests.End_test_session_clears_the_test_room_and_only_the_callers_pointer` now covers it.
 
 ### Not in the audit, already covered in C#
 
@@ -257,6 +284,40 @@ Both drove the Marked for Brew / Stale Biscuit redirect through a Proxy Roll cri
 | 4 (#553/#554) | `marked-for-brew.test.ts` | admin_proxy_roll: a proxied nat 20 for the target is the caster's draw | `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` |
 | 4 (#553/#554) | `stale-biscuit.test.ts` | admin_proxy_roll: a proxied nat 20 for the target, drawn by the target, goes to the caster | `SpellDrawHttpTests.A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster` |
 
+## Retired at #564 (migration 0182)
+
+Slice 8's SQL (`admin_get_card_assignments`, `admin_allocate_spell_card`, `admin_unassign_spell_card`, `admin_delete_round` and `end_test_session`) is gone. Every TS test that called it had slice 8 as its subject, so each is deleted; none was setup-only. `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` are gone as files. The slice's later-slice rows (Round Deletion in `admin-delete-drain-origin-round`, `brew-iou`, `resolve-round` and `admin-delete-round`) were already deleted at #549 and are covered under *Slice 8 coverage* above. End Test Session had no TS test.
+
+### Slice-8 tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `admin-card-allocation.test.ts` | rejects a non-admin caller | `AdminHttpTests.Every_admin_endpoint_refuses_a_non_admin_and_changes_nothing` |
+| `admin-card-allocation.test.ts` | admin_allocate_spell_card assigns the card, held_by_player, and a spell_draws row | `AdminHttpTests.Allocation_assigns_the_card_and_records_an_admin_allocation_draw` |
+| `admin-card-allocation.test.ts` | appears in the assigned player's spell collection as discovered | `AdminHttpTests.Allocation_assigns_the_card_and_records_an_admin_allocation_draw` (the `spell_draws` row is what `get_player_spell_collection` counts; that read is not slice 8 and is unchanged) |
+| `admin-card-allocation.test.ts` | rejects assigning a card that's already held by someone else (RFB07) | `AdminHttpTests.Allocation_refuses_bad_input_in_sql_order`, `CardAllocationTests` |
+| `admin-card-allocation.test.ts` | rejects assigning to a player who already holds a different card (RFB08) | `AdminHttpTests.Allocation_to_a_player_already_holding_a_card_is_refused_and_names_it` |
+| `admin-card-allocation.test.ts` | admin_unassign_spell_card returns a held card to in_deck without touching spell_draws | `AdminHttpTests.Unassign_returns_the_card_to_the_deck_keeps_the_draw_and_the_card_can_go_again` |
+| `admin-card-allocation.test.ts` | rejects unassigning a card that's already in_deck (RFB09) | `AdminHttpTests.Unassign_refuses_a_card_in_the_deck_and_an_unknown_card` |
+| `admin-card-allocation.test.ts` | after unassign, the card can be reassigned to a different player | `AdminHttpTests.Unassign_returns_the_card_to_the_deck_keeps_the_draw_and_the_card_can_go_again` |
+| `admin-card-allocation.test.ts` | admin_get_card_assignments reports every catalog card with its holder | `AdminHttpTests.Card_assignments_list_every_instance_with_its_holder_by_tier_then_name` |
+| `admin-card-allocation-draw-redirect.test.ts` | refuses with RFB57 naming the beneficiary, and changes nothing | `AdminHttpTests.A_live_mark_is_refused_with_the_beneficiary_and_changes_nothing` (the API names the beneficiary by id; see `admin-command-bridges.md`, *Known differences*) |
+| `admin-card-allocation-draw-redirect.test.ts` | 'target': allocates to the target anyway and the mark stays live | `AdminHttpTests.Target_allocates_anyway_and_the_mark_stays_live` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary': the card goes to the marker and the mark is spent | `AdminHttpTests.Beneficiary_sends_the_card_to_the_marker_and_spends_the_mark` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary' with a card already held: it lands as their keep-or-swap choice | `AdminHttpTests.Beneficiary_holding_a_card_gets_it_as_a_keep_or_swap_choice` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary' with a full hand fizzles: the target gets the card and the mark is spent | `AdminHttpTests.Beneficiary_with_a_full_hand_fizzles_to_the_target_and_spends_the_mark` |
+| `admin-card-allocation-draw-redirect.test.ts` | a fizzle onto a target already holding a card is refused (RFB08) and the mark stays live | `AdminHttpTests.A_fizzle_onto_a_target_holding_a_card_is_refused_and_the_mark_stays_live` |
+| `admin-card-allocation-draw-redirect.test.ts` | without a mark, a plain allocation is unchanged | `AdminHttpTests.Allocation_assigns_the_card_and_records_an_admin_allocation_draw` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary' when the target has no live mark is refused (RFB58) | `AdminHttpTests.Beneficiary_without_a_live_mark_is_refused` |
+| `admin-delete-round.test.ts` | rejects a non-admin caller (RFB16) | `AdminHttpTests.Every_admin_endpoint_refuses_a_non_admin_and_changes_nothing` |
+| `admin-delete-round.test.ts` | rejects a blank reason (RFB17) | `AdminHttpTests.Delete_round_refuses_a_blank_reason_and_a_missing_round` |
+| `admin-delete-round.test.ts` | rejects a round that doesn't exist (RFB18) | `AdminHttpTests.Delete_round_refuses_a_blank_reason_and_a_missing_round` |
+| `admin-delete-round.test.ts` | deletes the round, cascades its participants, and logs an audit row with the reason | `AdminHttpTests.Delete_round_cascades_logs_the_audit_row_and_announces_the_room` |
+
+C# test `TestCopyHttpTests.The_SQL_end_test_session_deletes_copies_too` (#644, called `end_test_session` directly) is deleted too. Its C# equivalent is `TestCopyHttpTests.End_test_session_deletes_every_copy_and_its_draws_and_leaves_real_instances`, which goes through `POST /test-room/end-session`. `RfbApiRoleTests` now asserts the five functions are gone.
+
+No later-slice test was deleted here.
+
 ## Retired at #560 (migration 0179)
 
 Slice 6's SQL (Reaction Window pass, Skip vote and time-out, the Reaction cast and the card swap) is gone. Every TS test that called it had slice 6 as its subject, or reached it only to read SQL with no app caller, so each is deleted; none was setup-only. `reaction-window-close-on-last-cast`, `reaction-window-close-on-swap`, `reaction-window-pending-players`, `spell-cards-reaction-modifiers` and `persistent-modifier-cards` (its one remaining test) are gone as files.
@@ -286,6 +347,19 @@ Slice 6's SQL (Reaction Window pass, Skip vote and time-out, the Reaction cast a
 C# test `ReactionWindowActingAsTests` (#591, called `pass_reaction_window` directly) is deleted too. Its C# equivalent is `ReactionWindowHttpTests.An_admin_passing_under_acting_as_passes_as_the_test_player`.
 
 No later-slice test was deleted here.
+
+## Retired at #562 (migration 0181)
+
+Slice 7's SQL stall sweeps and the interim `enforceStall` server action are gone, and the C# room view is the only stall enforcement. Most stall tests were already deleted at #549 (logged above, now covered by "Slice 7 coverage"). Only two TS tests still called a dropped function.
+
+### Slice-7 tests deleted here (2)
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `tea-party-revolt.test.ts` | stall recovery is a no-op when no pick is outstanding | `StallCheckTests.A_resolved_die_an_abandoned_target_and_a_made_pick_hold_nothing` |
+| `tea-party-revolt.test.ts` | nobody can abandon the pick before the stall clock runs out | `StallCheckTests.Layer_zero_waits_five_minutes_from_close` (the Layer-0 clock gates every hold release), `Applying_decides_again_and_writes_nothing_when_the_clock_no_longer_fires` |
+
+The unit tests of the deleted TS (`roomStall.test.ts`, `stallTimeout.test.ts`) and the API-only wrapper cases for `cancelRound`, `excludeRoundParticipant`, `timeOutReactionWindow` and `closeReactionWindow` went with the code they tested. No later-slice test was deleted here.
 
 ## Retired at #554 (migration 0171)
 
@@ -318,6 +392,66 @@ Slice 4's SQL (the spell draws) is gone, so tests that called it changed one of 
 The two Proxy Roll crit-redirect rows logged against slice 4 at #552 (above) are covered by `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` and `A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster`.
 
 No later-slice test was deleted here.
+
+## Retired at #557 (migration 0180)
+
+Slice 5's SQL (casting, the Pending Spell Dice, the Revolt pick and the Courage Token spend) is gone, so tests that called it changed one of three ways:
+
+- **Setup only:** a test that only cast a card, or named its target, to reach SQL that is still live now does it with `castCardAs` and `setCastTargetAs` (`tests/integration/setup.ts`). They write the rows the API's generic effect-row loop writes, as the service role and through the same bridges (`record_active_effect_if_persistent`, `_rr_finish_compelled_cast`, `attach_pre_roll_forced_reroll_casts`). So the active-effect projection, the ward-blocks-ward check, Brewmageddon's compelled bookkeeping and the close-time fan-out still run the real SQL. They do no rule checks and handle only generic cards, so a test of a by-name card or a refusal can't use them. Converted: `brewer-immunity`, `brewmageddon` (the step and forfeit tests), `carried-effects`, `earl-of-earl-grey`, `last-drip`, `liquid-courage`, `marked-for-brew`, `persistent-advantage`, `spell-active-effects` (negation and rebuild), `spell-cards` (the deferred-target test, for `get_my_pending_casts`), `spell-cards-table-wild` (Boil Over, Scalding Pour), `stale-biscuit`, `targeting-skip`, `tea-cosy`, `tea-party-revolt` (the stall and picker-read tests, with the pick seeded as the API writes it) and `ward-phase`.
+- **Trimmed:** two tests kept their `get_dispellable_active_effects` half and lost the dispel: `carried-effects` ("Lesser Detox held on day 2 is offered a day-1 carried effect") and `liquid-courage` ("Greater Detox is offered an unspent token").
+- **Slice 5 was the subject:** the test is deleted. Each one has the C# equivalent below. Where none existed, this PR added it to `SpellCastingTests`: Bes-Tea's copy and its block_copy ward, Spillage's floor, Kettle Crash, a CHOSEN_PLAYERS tick, a compound card, Wild Brew Surge branches 2 and 4, and Inscribed Saucer with no number. These files are gone: `calami-tea-dice-tick`, `declare-in-late`, `gamblers-infusion-cast`, `regression-net-working-cards`, `spell-cards-compound`, `spell-cast-action-errors` and `ward-transfer-interaction`.
+
+### Slice-5 tests deleted here (44)
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `gamblers-infusion-cast.test.ts` | cast_spell_card copies the condition param onto the cast row | `SpellCastingTests.A_self_card_targets_the_caster_and_records_its_persistent_effect` (the generic loop copies each row's `effect_params`) |
+| `yorkshire-terror.test.ts` | rejects casting Yorkshire Terror on yourself | `SpellCastingTests.The_entry_checks_refuse_with_their_codes` (an OPPONENT card naming the caster) |
+| `brewmageddon.test.ts` | refuses a compelled cast with a deferred target, and accepts one naming its target now | `SpellCastingTests.A_player_who_owes_a_compelled_cast_may_cast_while_the_round_is_closed_but_must_name_the_target` |
+| `brewmageddon.test.ts` | a player who owes nothing still cannot cast while the round is closed | `SpellCastingTests.The_entry_checks_refuse_with_their_codes` (`round_not_open_for_casting`), `SpellCastingHttpTests.Casting_refuses_a_closed_round_and_a_missing_one` |
+| `calami-tea-dice-tick.test.ts` | rejects more chosen players than the card's max_targets | `SpellCastingTests.A_chosen_player_die_rolls_at_cast_time_for_each_pick` (three picks over `max_targets` 2 is `invalid_cast_target`) |
+| `chosen-pair-roll-transform.test.ts` | Stir the Pot rejects choosing the caster, and rejects not-exactly-two | `SpellCastingTests.Stir_the_Pot_swaps_two_other_players_and_never_the_caster` |
+| `declare-in-late.test.ts` | lets a still-deferred opponent-targeted cast target a newly Late-Declared player | `SpellCastingTests.Naming_a_target_refuses_with_its_codes` (the target check reads the round's participants when the target is named), `DeclarationHttpTests.Late_declare_works_on_a_closed_round_nobody_has_rolled_in` |
+| `declare-in-late.test.ts` | leaves an already-targeted cast unaffected by a later Late Declare | `SpellCastingTests.Naming_a_target_refuses_with_its_codes` (`cast_not_awaiting_target`); a late declare writes only `round_participants` |
+| `effect-invocation.test.ts` | names an in_deck non-Epic Action card, resolves it, and does not move the instance | `SpellCastingTests.Genie_resolves_the_named_card_and_tags_every_row_with_it`, `SpellCastingHttpTests.Genie_tags_its_rows_with_the_card_it_invoked` |
+| `effect-invocation.test.ts` | two Genies naming the same card both resolve; the named instance never moves | `SpellCastingTests.Genie_resolves_the_named_card_and_tags_every_row_with_it` (the named instance is only read, never written) |
+| `effect-invocation.test.ts` | rejects a name whose sole edition instance is not in_deck (RFB50) | `SpellCastingTests.Genie_refuses_what_it_cannot_invoke` |
+| `effect-invocation.test.ts` | rejects naming an Epic card / Genie itself (RFB50) | `SpellCastingTests.Genie_refuses_what_it_cannot_invoke` |
+| `tea-heist.test.ts` | cast_spell_card rejects a Tea Heist on a target holding no card (RFB53) or with no target (RFB46) | `SpellCastingTests.Tea_Heist_pins_the_victims_held_card_and_refuses_an_empty_hand` |
+| `tea-heist.test.ts` | never pins a pending_swap card -- only the victim's held one | `SpellCastingTests.Tea_Heist_pins_the_victims_held_card_and_refuses_an_empty_hand` (the pin reads `location = 'held'` only) |
+| `round-scoped-modifier-cards.test.ts` | Bes-Tea emits one round-scoped set_modifier on the caster snapshotting the target's modifier | `SpellCastingTests.Bes_Tea_copies_the_targets_modifier_onto_the_caster_for_the_round_and_needs_another_target` (added here) |
+| `round-scoped-modifier-cards.test.ts` | Spillage floors toward negative infinity for a negative target modifier | `SpellCastingTests.Spillage_moves_half_the_targets_modifier_flooring_toward_negative_infinity` (added here) |
+| `round-scoped-modifier-cards.test.ts` | rejects a Bes-Tea cast with no target and does not consume the card | `SpellCastingTests.Bes_Tea_copies_the_targets_modifier_onto_the_caster_for_the_round_and_needs_another_target`; a refusal writes nothing (`SpellCastingHttpTests.Steaming_Mug_Bond_needs_an_explicit_target_and_a_refusal_keeps_the_card`) |
+| `round-scoped-modifier-cards.test.ts` | rejects casting Bes-Tea on yourself | `SpellCastingTests.Bes_Tea_copies_the_targets_modifier_onto_the_caster_for_the_round_and_needs_another_target` |
+| `spell-cards-table-wild.test.ts` | Calami-Tea (CHOSEN_PLAYERS) resolves immediately at cast time, not deferred to close_round | `SpellCastingTests.A_chosen_player_tick_writes_one_anchor_per_pick_at_cast_time_without_rolling` (added here) |
+| `spell-cards-table-wild.test.ts` | Calami-Tea rejects more chosen players than the card's max_targets | `SpellCastingTests.A_chosen_player_tick_writes_one_anchor_per_pick_at_cast_time_without_rolling` (added here), `A_chosen_player_die_rolls_at_cast_time_for_each_pick` |
+| `spell-cards-table-wild.test.ts` | Wild Brew Surge (WILD) rolls a d6 and dispatches to a structurally-consistent outcome | `SpellCastingTests.Wild_Brew_Surge_branch_1_resets_every_modifier_in_the_room`, `…branch_3…`, `…branch_5…`, `…branch_6…`, `…branch_2_arms_three_for_the_caster_and_branch_4_a_table_reroll_placeholder` (added here), `SpellCastingHttpTests.Wild_Brew_Surge_logs_its_d6_branch` |
+| `spell-cards-table-wild.test.ts` | Inscribed Saucer (declared_number_tea_maker) records its number as a duration-1 sentinel (#310) | `SpellCastingTests.A_declared_number_card_writes_a_one_round_sentinel_effect`, `SpellCastingHttpTests.A_declared_number_writes_its_one_round_sentinel` |
+| `spell-cards-table-wild.test.ts` | cast_spell_card rejects a declared_number_tea_maker card cast without a number | `SpellCastingTests.A_declared_number_card_writes_a_one_round_sentinel_effect` (no number is `invalid_declared_number`, added here) |
+| `spell-cards-table-wild.test.ts` | Kettle Crash (TABLE/reset_persistent_modifier) zeroes every room modifier at cast time (#285) | `SpellCastingTests.Kettle_Crash_zeroes_every_room_modifier_at_cast_time_and_logs_one_table_row` (added here) |
+| `spell-cards.test.ts` | casting a self-targeted flat-modifier card composes into roundModifierEffects and discards the card | `SpellCastingTests.A_self_card_targets_the_caster_and_records_its_persistent_effect`, `An_opponent_card_with_a_target_spends_the_card_and_emits_one_target_row` (the card goes back to the deck) |
+| `spell-cards.test.ts` | rejects casting a Reaction card pre-roll | `SpellCastingTests.The_entry_checks_refuse_with_their_codes` (`not_an_action_card`) |
+| `spell-cards.test.ts` | rejects casting when the caller is not a participant in the round (issue #244) | `SpellCastingTests.The_entry_checks_refuse_with_their_codes` (`not_round_participant`) |
+| `spell-cards.test.ts` | rejects casting once the round has closed (RFB03) | `SpellCastingTests.The_entry_checks_refuse_with_their_codes` (`round_not_open_for_casting`), `SpellCastingHttpTests.Casting_refuses_a_closed_round_and_a_missing_one` |
+| `spell-cards-compound.test.ts` | Cold Tea applies both the opponent's -3 penalty and the caster's 1d4 bonus | `SpellCastingTests.A_compound_card_emits_one_row_per_effect_in_order_and_leaves_the_caster_die_pending` (added here), `SpellDiceTests.Rolling_a_pending_die_records_the_raw_total_and_returns_it` |
+| `spell-cards-compound.test.ts` | Slipped Spoon applies both the opponent's disadvantage and the caster's 1d4 bonus | same two tests (one row per effect row; the caster's die is rolled through the Pending Spell Die) |
+| `carried-effects.test.ts` | Lesser Detox cast on day 2 lists and ends a day-1 carried effect, for every later room (the dispel half; the picker half stays as "Lesser Detox held on day 2 is offered a day-1 carried effect") | `SpellCastingTests.A_dispel_spends_the_card_and_logs_which_effect_it_ended`, `ActiveEffectsTests.Dispel_ends_the_effect_from_the_dispelling_round_on_unless_undispellable_or_negated`, `Carried_effect_follows_the_target_into_a_later_room_of_the_same_kind_only` |
+| `liquid-courage.test.ts` | Greater Detox ends an unspent token; Lesser Detox can't (the dispel half; the picker half stays as "Greater Detox is offered an unspent token") | `SpellCastingTests.A_dispel_refuses_with_its_codes` (a tier the card cannot end), `A_dispel_spends_the_card_and_logs_which_effect_it_ended`, `SpellCastingHttpTests.Greater_Detox_ends_a_rare_effect_and_logs_the_dispel` |
+| `regression-net-working-cards.test.ts` | Lesser Detox ends a common-tier active effect and logs a dispel cast; rejects a rare-tier one | `SpellCastingTests.A_dispel_spends_the_card_and_logs_which_effect_it_ended`, `A_dispel_refuses_with_its_codes` |
+| `regression-net-working-cards.test.ts` | Greater Detox ends a rare-tier active effect and logs a dispel cast; rejects a common-tier one | `SpellCastingHttpTests.Greater_Detox_ends_a_rare_effect_and_logs_the_dispel`, `SpellCastingTests.A_dispel_refuses_with_its_codes` (Greater Detox on a common effect) |
+| `regression-net-working-cards.test.ts` | Wild Brew Surge dispatches every one of its six d6 branches to a consistent outcome | `SpellCastingTests.Wild_Brew_Surge_branch_1_resets_every_modifier_in_the_room`, `…branch_3_swaps_with_a_random_other_player_as_a_transfer_pair`, `…branch_5_swaps_the_highest_and_lowest_participant`, `…branch_6_defers_the_tea_maker_choice_and_returns_the_override`, `…branch_2_arms_three_for_the_caster_and_branch_4_a_table_reroll_placeholder` (added here), `SpellCastingHttpTests.Wild_Brew_Surge_logs_its_d6_branch` |
+| `spell-active-effects.test.ts` | Lesser Detox ends a Common-tier active effect early, but is rejected against a Rare one | `SpellCastingTests.A_dispel_spends_the_card_and_logs_which_effect_it_ended`, `A_dispel_refuses_with_its_codes`. The `get_dispellable_active_effects` picker read stays covered by `brewer-immunity`, `tea-cosy`, `carried-effects` and `liquid-courage` |
+| `spell-active-effects.test.ts` | Greater Detox (issue #70) ends a Rare-tier active effect early, but is rejected against a Common one | `SpellCastingHttpTests.Greater_Detox_ends_a_rare_effect_and_logs_the_dispel`, `SpellCastingTests.A_dispel_refuses_with_its_codes` |
+| `tea-party-revolt.test.ts` | only the lowest roller can record the pick; anyone else is rejected | `SpellDiceTests.The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt`, `The_pick_refuses_with_the_SQL_order_of_checks` |
+| `tea-party-revolt.test.ts` | a tie for lowest goes to the tied roller with the smallest player id | `SpellDiceTests.A_tied_lowest_roll_goes_to_the_smallest_player_id` |
+| `tea-party-revolt.test.ts` | can't pick before layer 0 is fully rolled | `SpellDiceHttpTests.The_pick_waits_for_every_roll_and_a_closed_round`, `SpellDiceTests.The_pick_refuses_with_the_SQL_order_of_checks` |
+| `tea-party-revolt.test.ts` | the pick must name a participant of the round | `SpellDiceTests.The_pick_refuses_with_the_SQL_order_of_checks` |
+| `tea-party-revolt.test.ts` | the pick can't name a participant who was excluded | `SpellDiceTests.An_excluded_player_neither_holds_up_the_pick_nor_can_be_picked` |
+| `ward-transfer-interaction.test.ts` | Bes-Tea against a negated / dispelled block_copy ward copies normally (issue #464), both cases | `SpellCastingTests.A_live_block_copy_ward_blocks_Bes_Tea_and_a_countered_one_does_not` (added here); a dispelled ward is not live: `ActiveEffectsTests.Dispel_ends_the_effect_from_the_dispelling_round_on_unless_undispellable_or_negated`, which the gate reads through `ActiveEffects.AsOf` |
+| `spell-cast-action-errors.test.ts` | castSpellCardAction returns a typed error, rather than throwing, for a non-stale-round precondition failure | `spellCasts.test.ts` "a refused cast's message" (the action shows the API's `detail`, prefix stripped), `SpellCastingTests.The_entry_checks_refuse_with_their_codes` (no chosen player is `invalid_cast_target`). The action now calls the API only, which a local integration run has no server for |
+
+No later-slice test was deleted here. The Six Sugars Reaction test in `spell-cards-reaction-modifiers` went at #560 (above).
+
 
 ## Every test
 

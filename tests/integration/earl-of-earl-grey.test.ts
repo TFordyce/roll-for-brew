@@ -9,6 +9,7 @@ import {
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
+  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #429 (spec #401, design #381):
@@ -66,10 +67,10 @@ describe.skipIf(!hasAnonTestEnv)("Earl of Earl Grey (#429)", () => {
     return roundId as string;
   }
 
-  /** Earl of Earl Grey, cast for real through cast_spell_card while `roundId` is open. */
+  /** Earl of Earl Grey, cast through castCardAs (the API's generic path) while `roundId` is open. */
   async function castEarl(caster: Player, roundId: string) {
     await forceHold(admin, caster.googleSub, EARL);
-    const { data, error } = await caster.client.rpc("cast_spell_card", { p_round_id: roundId });
+    const { data, error } = await castCardAs(caster.client, roundId);
     expect(error).toBeNull();
     return data as string;
   }

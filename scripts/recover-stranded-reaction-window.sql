@@ -2,7 +2,7 @@
 -- (issue #387): casting the last held Reaction card reopened the chaining
 -- poll but left nobody eligible to Pass, so close_reaction_window never
 -- fired and the round can't finalize. Migration 0104 stops this happening
--- going forward, and stallEnforcement.ts now self-heals such a window ~5
+-- going forward, and stall enforcement (the C# room view since #562) self-heals such a window ~5
 -- minutes after the round closed -- so once both are deployed this script is
 -- only needed for a round already stuck before the deploy.
 --

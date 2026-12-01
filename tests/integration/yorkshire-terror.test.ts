@@ -3,11 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createTestAdminClient,
   createTestCleanup,
-  forceHold,
   hasAnonTestEnv,
-  signUpSignInAndEnterRoom,
-  declareInAs,
-  startRoundAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Covers issue #286:
@@ -31,10 +27,6 @@ describe.skipIf(!hasAnonTestEnv)("Yorkshire Terror: forced_reroll effect row (is
   });
 
   afterEach(() => cleanup.run());
-
-  function signUp(label: string) {
-    return signUpSignInAndEnterRoom(admin, cleanup, label);
-  }
 
   it("has exactly one forced_reroll / TARGET effect row", async () => {
     const { data: card } = await admin
@@ -66,31 +58,5 @@ describe.skipIf(!hasAnonTestEnv)("Yorkshire Terror: forced_reroll effect row (is
       .eq("card_id", card!.id)
       .single();
     expect(instance).toEqual({ location: "in_deck", held_by_player: null });
-  });
-
-  it("rejects casting Yorkshire Terror on yourself", async () => {
-    const [caster, other] = await Promise.all([
-      signUp("yorkshire-self-caster"),
-      signUp("yorkshire-self-other"),
-    ]);
-    await forceHold(admin, caster.googleSub, "Yorkshire Terror");
-
-    const { data: roundId } = await startRoundAs(caster.client);
-    cleanup.trackRound(roundId as string);
-    await declareInAs(other.client, roundId);
-
-    const { error } = await caster.client.rpc("cast_spell_card", {
-      p_round_id: roundId,
-      p_target_player_id: caster.googleSub,
-    });
-    expect(error?.message).toContain("cannot target yourself");
-
-    // The card must not have been consumed by the rejected cast.
-    const { data: held } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("held_by_player", caster.googleSub)
-      .maybeSingle();
-    expect(held).toMatchObject({ location: "held", held_by_player: caster.googleSub });
   });
 });

@@ -12,7 +12,6 @@ import {
   dot,
   faceCenter,
   normalize,
-  scaleVec,
   subtract,
 } from "@/lib/game/d20Geometry";
 

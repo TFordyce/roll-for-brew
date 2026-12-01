@@ -1,18 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { STALL_TIMEOUT_MS } from "../../src/lib/game/stallTimeout";
 
 export const TEST_URL = process.env.SUPABASE_TEST_URL;
 export const TEST_ANON_KEY = process.env.SUPABASE_TEST_ANON_KEY;
 export const TEST_SERVICE_ROLE_KEY = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
-
-/**
- * A fixed instant just past the 5-minute closed-round stall window, for
- * enforceStallTimeout's injectable `now` — lets a stall-timeout test fire
- * the timer without sleeping ~5 minutes for real.
- */
-export function stallTimeoutFuture(): Date {
-  return new Date(Date.now() + STALL_TIMEOUT_MS + 5_000);
-}
 
 export const hasTestEnv = Boolean(TEST_URL && TEST_SERVICE_ROLE_KEY);
 export const hasAnonTestEnv = Boolean(hasTestEnv && TEST_ANON_KEY);
@@ -293,6 +283,165 @@ export function drawCardAs(client: SupabaseClient, trigger: "nat1" | "nat20"): P
     const playerId = await actingPlayer(client, {});
     const instanceId = await claimInDeck();
     return instanceId ? [await land(playerId, instanceId, trigger)] : [];
+  });
+}
+
+/**
+ * Casts `client`'s held Action card pre-roll (#557 dropped `cast_spell_card`). Like `startRoundAs`, this writes as
+ * the service role with no rule checks, and only for a card the generic `spell_card_effects` loop handles (no
+ * CHOSEN_PLAYERS, no by-name card). It writes the rows the API's loop writes, through the same bridges:
+ * `record_active_effect_if_persistent` projects each targeted row, `_rr_finish_compelled_cast` runs Brewmageddon's
+ * bookkeeping. An OPPONENT card with no `targetPlayerId` is deferred (`target_pending`). Returns the first cast id.
+ */
+export function castCardAs(
+  client: SupabaseClient,
+  roundId: string,
+  opts: { targetPlayerId?: string; declaredNumber?: number } = {},
+): Promise<SeedResult<string>> {
+  return seeded(async () => {
+    const admin = seeder();
+    const casterId = await actingPlayer(client, { p_round_id: roundId });
+    const { data: round, error: roundErr } = await admin.from("rounds").select("room_id").eq("id", roundId).single();
+    if (roundErr) throw roundErr;
+    const roomId = round.room_id as string;
+    const { data: held, error: heldErr } = await admin
+      .from("spell_deck_instances")
+      .select("id, card_id")
+      .eq("held_by_player", casterId)
+      .eq("location", "held")
+      .single();
+    if (heldErr) throw heldErr;
+    const { data: effects, error: effErr } = await admin
+      .from("spell_card_effects")
+      .select("target_role, effect_kind, effect_params")
+      .eq("card_id", held.card_id)
+      .neq("target_role", "WILD")
+      .order("ordinal");
+    if (effErr) throw effErr;
+    if (!effects?.length) throw new Error("castCardAs: the held card has no generic effect rows");
+
+    const { error: returnErr } = await admin
+      .from("spell_deck_instances")
+      .update({ location: "in_deck", held_by_player: null })
+      .eq("id", held.id);
+    if (returnErr) throw returnErr;
+
+    const placeholderKinds = ["flat_modifier", "dice_modifier", "modifier_multiplier", "set_modifier", "forced_reroll"];
+    let firstCastId: string | null = null;
+    for (const e of effects) {
+      const role = e.target_role as string;
+      const kind = e.effect_kind as string;
+      if (role === "CHOSEN_PLAYERS") throw new Error("castCardAs: CHOSEN_PLAYERS cards are not supported");
+      let params = e.effect_params as Record<string, unknown>;
+      let target: string | null = null;
+      let pending = false;
+      if (kind === "declared_number_tea_maker") params = { number: opts.declaredNumber };
+      else if (role === "CASTER") target = casterId;
+      else if (role === "TABLE" || role === "ALL_OTHER_PLAYERS") pending = placeholderKinds.includes(kind);
+      else {
+        target = opts.targetPlayerId ?? null;
+        pending = target === null;
+      }
+
+      const { data: cast, error: castErr } = await admin
+        .from("spell_casts")
+        .insert({
+          round_id: roundId,
+          caster_id: casterId,
+          card_instance_id: held.id,
+          target_player_id: target,
+          target_pending: pending,
+          effect_kind: kind,
+          effect_params: params,
+          target_role: role,
+        })
+        .select("id")
+        .single();
+      if (castErr) throw castErr;
+      firstCastId ??= cast.id as string;
+
+      if (kind === "declared_number_tea_maker") {
+        const { error: sentinelErr } = await admin.from("spell_active_effects").insert({
+          room_id: roomId,
+          target_player_id: casterId,
+          caster_id: casterId,
+          source_cast_id: cast.id,
+          card_id: held.card_id,
+          effect_kind: kind,
+          effect_params: params,
+          rounds_remaining: 1,
+        });
+        if (sentinelErr) throw sentinelErr;
+      } else if (kind === "reset_persistent_modifier") {
+        const { error: resetErr } = await admin.from("room_players").update({ modifier: 0 }).eq("room_id", roomId);
+        if (resetErr) throw resetErr;
+      } else if (target !== null) {
+        const { error: projErr } = await admin.rpc("record_active_effect_if_persistent", {
+          p_room_id: roomId,
+          p_caster_id: casterId,
+          p_target_player_id: target,
+          p_card_id: held.card_id,
+          p_effect_kind: kind,
+          p_effect_params: params,
+          p_source_cast_id: cast.id,
+        });
+        if (projErr) throw projErr;
+      }
+    }
+
+    const { data: castId, error: finishErr } = await admin.rpc("_rr_finish_compelled_cast", {
+      p_round_id: roundId,
+      p_player_id: casterId,
+      p_card_instance_id: held.id,
+      p_cast_id: firstCastId,
+    });
+    if (finishErr) throw finishErr;
+    return castId as string;
+  });
+}
+
+/**
+ * Names a deferred cast's target after declarations close (#557 dropped `set_spell_cast_target`), as the API does:
+ * the cast row gets the target, a cast named while the layer-0 Reaction Window is open is attached to it
+ * (`attach_pre_roll_forced_reroll_casts`), and the row is projected through `record_active_effect_if_persistent`.
+ */
+export function setCastTargetAs(castId: string, targetPlayerId: string): Promise<SeedResult<null>> {
+  return seeded(async () => {
+    const admin = seeder();
+    const { data: cast, error: castErr } = await admin
+      .from("spell_casts")
+      .update({ target_player_id: targetPlayerId, target_pending: false })
+      .eq("id", castId)
+      .select("round_id, caster_id, effect_kind, effect_params, spell_deck_instances(card_id), rounds(room_id)")
+      .single();
+    if (castErr) throw castErr;
+    const { data: window, error: winErr } = await admin
+      .from("spell_reaction_windows")
+      .select("id")
+      .eq("round_id", cast.round_id)
+      .eq("layer", 0)
+      .eq("status", "open")
+      .maybeSingle();
+    if (winErr) throw winErr;
+    if (window) {
+      const { error } = await admin.rpc("attach_pre_roll_forced_reroll_casts", {
+        p_round_id: cast.round_id,
+        p_window_id: window.id,
+      });
+      if (error) throw error;
+    }
+    const one = <T>(v: T | T[]) => (Array.isArray(v) ? v[0]! : v);
+    const { error } = await admin.rpc("record_active_effect_if_persistent", {
+      p_room_id: one(cast.rounds as { room_id: string } | { room_id: string }[]).room_id,
+      p_caster_id: cast.caster_id,
+      p_target_player_id: targetPlayerId,
+      p_card_id: one(cast.spell_deck_instances as { card_id: string } | { card_id: string }[]).card_id,
+      p_effect_kind: cast.effect_kind,
+      p_effect_params: cast.effect_params,
+      p_source_cast_id: castId,
+    });
+    if (error) throw error;
+    return null;
   });
 }
 

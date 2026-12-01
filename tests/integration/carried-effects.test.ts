@@ -366,7 +366,7 @@ describe.skipIf(!hasAnonTestEnv)("Carried Effects (issue #472)", () => {
     expect(await badges()).toEqual([]);
   });
 
-  it("Lesser Detox cast on day 2 lists and ends a day-1 carried effect, for every later room", async () => {
+  it("Lesser Detox held on day 2 is offered a day-1 carried effect", async () => {
     const [caster, target, detoxer] = await Promise.all([
       signUp("dispel-caster"),
       signUp("dispel-target"),
@@ -387,17 +387,6 @@ describe.skipIf(!hasAnonTestEnv)("Carried Effects (issue #472)", () => {
     });
     expect(offErr).toBeNull();
     expect((offered as { effect_id: string }[]).map((r) => r.effect_id)).toContain(effectId);
-
-    const { error: endErr } = await detoxer.client.rpc("end_active_effect", {
-      p_round_id: open,
-      p_effect_id: effectId,
-    });
-    expect(endErr).toBeNull();
-    expect((await liveAsOf(day2, open)).map((r) => r.id)).not.toContain(effectId);
-
-    const day3 = await seedDedicatedRoom(admin, cleanup, [target.googleSub]);
-    const d3 = await seedRound(day3, [target.googleSub], 0, target.googleSub);
-    expect(await liveAsOf(day3, d3)).toEqual([]);
   });
 
   it("a duration ward gates in the target's next room; a no-duration ward is not visible there", async () => {
@@ -412,8 +401,8 @@ describe.skipIf(!hasAnonTestEnv)("Carried Effects (issue #472)", () => {
       card: "Jinxed Biscuit",
     });
     const d2 = await seedRound(carried.day2, [target.googleSub], 100, target.googleSub);
-    // _rr_active_ward_gate and cast_spell_card's Bes-Tea gate read exactly
-    // this projection, so a ward live here gates in the new room.
+    // The API's ward gates (WardGate, the Bes-Tea gate) read exactly this
+    // projection, so a ward live here gates in the new room.
     expect((await liveAsOf(carried.day2, d2)).map((r) => r.id)).toEqual([carried.effectId]);
 
     const unbounded = await dayOneEffect({

@@ -60,6 +60,16 @@ public class RfbApiRoleTests : IAsyncLifetime
             "pass_reaction_window", "vote_skip_reaction_window", "time_out_reaction_window",
             "cast_reaction_spell_card", "resolve_card_swap", "_auto_pass_reaction_window",
             "_rr_build_copy_inputs", "_rr_record_backfire", "get_reaction_window_pending_players",
+            "cast_spell_card", "set_spell_cast_target", "end_active_effect",
+            "resolve_pending_spell_die_in_app", "resolve_pending_spell_die_manual", "set_tea_party_revolt_target",
+            "spend_courage_token", "_rr_emit_modifier_swap_pair", "_rr_ward_block_marker", "_owes_compelled_action_cast",
+            "_rr_active_ward_gate", "_rr_ward_blocks_row", "_rr_reopen_or_close_reaction_poll",
+            "admin_get_card_assignments", "admin_allocate_spell_card", "admin_unassign_spell_card",
+            "admin_delete_round", "end_test_session",
+            "resolve_stalled_pending_spell_dice", "resolve_stalled_pending_forced_reroll_casts",
+            "resolve_stalled_revolt_picks", "forfeit_stalled_compelled_casts", "auto_decline_stalled_round_replays",
+            "get_open_reaction_window", "get_reaction_window_skip_vote",
+            "_reaction_window_waiting_on", "_reaction_skip_threshold", "has_passed_reaction_poll",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
@@ -94,7 +104,7 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Role_has_execute_on_the_casting_bridges_but_not_the_casting_entry_points()
+    public async Task Role_has_execute_on_the_casting_bridges()
     {
         foreach (var bridge in new[]
         {
@@ -102,36 +112,13 @@ public class RfbApiRoleTests : IAsyncLifetime
             "_rr_finish_compelled_cast(uuid, text, uuid, uuid)", "attach_pre_roll_forced_reroll_casts(uuid, uuid)",
         })
             Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-        foreach (var replaced in new[]
-        {
-            "cast_spell_card(uuid, text, text[], integer, text)", "set_spell_cast_target(uuid, text)", "end_active_effect(uuid, uuid)",
-        })
-            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
     }
 
     [Fact]
-    public async Task Role_has_execute_on_the_spell_dice_bridge_but_not_the_slice_5b_entry_points()
-    {
-        Assert.True(await Flag("select has_function_privilege('rfb_api', 'public._rr_reopen_or_close_reaction_poll(uuid, uuid)', 'execute')"));
-        foreach (var replaced in new[]
-        {
-            "resolve_pending_spell_die_in_app(uuid)", "resolve_pending_spell_die_manual(uuid, integer)",
-            "set_tea_party_revolt_target(uuid, text)", "spend_courage_token(uuid)",
-        })
-            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
-    }
-
-    [Fact]
-    public async Task Role_has_execute_on_the_admin_bridges_but_not_the_slice_8_entry_points()
+    public async Task Role_has_execute_on_the_admin_bridges()
     {
         foreach (var bridge in new[] { "_rr_recompute_modifier_cache(uuid, text)", "_lock_next_draw_mark(text)" })
             Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-        foreach (var replaced in new[]
-        {
-            "admin_allocate_spell_card(uuid, text, text)", "admin_unassign_spell_card(uuid)", "admin_get_card_assignments()",
-            "admin_delete_round(uuid, text)", "end_test_session()",
-        })
-            Assert.False(await Flag($"select has_function_privilege('rfb_api', 'public.{replaced}', 'execute')"), replaced);
     }
 
     [Fact]
