@@ -343,22 +343,4 @@ public class TestCopyHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(0, await api.Db.Scalar<long>($"select count(*) from public.spell_draws where card_instance_id = '{held}'"));
         Assert.Equal(("held", craig.PlayerId), await Where(real));
     }
-
-    [Fact]
-    public async Task The_SQL_end_test_session_deletes_copies_too()
-    {
-        var admin = await User("admin", admin: true);
-        var puppet = await User("puppet", test: true);
-        await CopyOf("Six Sugars", puppet);
-        var (_, real) = await Card();
-
-        await api.Db.AsCaller(admin, async (conn, tx) =>
-        {
-            await using var cmd = new Npgsql.NpgsqlCommand("select public.end_test_session()", conn, tx);
-            return await cmd.ExecuteNonQueryAsync();
-        });
-
-        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.spell_deck_instances where is_test_copy"));
-        Assert.Equal(("in_deck", null), await Where(real));
-    }
 }

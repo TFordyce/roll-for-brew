@@ -143,7 +143,7 @@ A purely visual cue on `RollCalculation`'s modifier term: a shake animation that
 _Avoid_: danger cue, warning animation.
 
 **Admin Round Deletion**:
-An admin-gated, reason-required hard delete of a round (`admin_delete_round`) that also reverts the round's `brewer_modifier_gain` from the brewer's modifier before deleting. Logs to its own append-only, service-role-only audit table (`admin_round_deletions`) with no in-app viewer.
+An admin-gated, reason-required hard delete of a round (`POST /rounds/{roundId}/admin-delete` in the C# API; SQL `admin_delete_round` until #564) that also reverts the round's `brewer_modifier_gain` from the brewer's modifier before deleting. Logs to its own append-only, service-role-only audit table (`admin_round_deletions`) with no in-app viewer.
 _Avoid_: undo, purge, admin undo.
 
 **Admin Adjustment Deletion**:

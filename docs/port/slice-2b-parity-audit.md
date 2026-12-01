@@ -192,7 +192,7 @@ The rows above logged for slice 8, and where C# now covers each. `AdminDeleteRou
 | `brew-iou.test.ts` | admin-deleting the Brew IOU round erases the debt | `AdminDeleteRoundDomainTests.Brew_IOU_deleting_the_IOU_round_erases_the_debt` |
 | `resolve-round.test.ts` | admin_delete_round recomputes the cache with no bespoke revert | `AdminHttpTests.Deleting_a_round_recomputes_every_persistent_modifier_target_from_base_plus_other_deltas` |
 
-The live TS suites `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` still test the SQL path. Each of their cases has a twin in `AdminHttpTests`: allocation, unassign, the assignments list, the Stale Biscuit choices, RFB16–RFB18, and the audit row and cascade. End Test Session had no TS test, and `AdminHttpTests.End_test_session_clears_the_test_room_and_only_the_callers_pointer` now covers it.
+The TS suites `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` tested the SQL path until #564 deleted them (see *Retired at #564* below). Each of their cases has a twin in `AdminHttpTests`: allocation, unassign, the assignments list, the Stale Biscuit choices, RFB16–RFB18, and the audit row and cascade. End Test Session had no TS test, and `AdminHttpTests.End_test_session_clears_the_test_room_and_only_the_callers_pointer` now covers it.
 
 ### Not in the audit, already covered in C#
 
@@ -256,6 +256,40 @@ Both drove the Marked for Brew / Stale Biscuit redirect through a Proxy Roll cri
 |---|---|---|---|
 | 4 (#553/#554) | `marked-for-brew.test.ts` | admin_proxy_roll: a proxied nat 20 for the target is the caster's draw | `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` |
 | 4 (#553/#554) | `stale-biscuit.test.ts` | admin_proxy_roll: a proxied nat 20 for the target, drawn by the target, goes to the caster | `SpellDrawHttpTests.A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster` |
+
+## Retired at #564 (migration 0182)
+
+Slice 8's SQL (`admin_get_card_assignments`, `admin_allocate_spell_card`, `admin_unassign_spell_card`, `admin_delete_round` and `end_test_session`) is gone. Every TS test that called it had slice 8 as its subject, so each is deleted; none was setup-only. `admin-card-allocation.test.ts`, `admin-card-allocation-draw-redirect.test.ts` and `admin-delete-round.test.ts` are gone as files. The slice's later-slice rows (Round Deletion in `admin-delete-drain-origin-round`, `brew-iou`, `resolve-round` and `admin-delete-round`) were already deleted at #549 and are covered under *Slice 8 coverage* above. End Test Session had no TS test.
+
+### Slice-8 tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `admin-card-allocation.test.ts` | rejects a non-admin caller | `AdminHttpTests.Every_admin_endpoint_refuses_a_non_admin_and_changes_nothing` |
+| `admin-card-allocation.test.ts` | admin_allocate_spell_card assigns the card, held_by_player, and a spell_draws row | `AdminHttpTests.Allocation_assigns_the_card_and_records_an_admin_allocation_draw` |
+| `admin-card-allocation.test.ts` | appears in the assigned player's spell collection as discovered | `AdminHttpTests.Allocation_assigns_the_card_and_records_an_admin_allocation_draw` (the `spell_draws` row is what `get_player_spell_collection` counts; that read is not slice 8 and is unchanged) |
+| `admin-card-allocation.test.ts` | rejects assigning a card that's already held by someone else (RFB07) | `AdminHttpTests.Allocation_refuses_bad_input_in_sql_order`, `CardAllocationTests` |
+| `admin-card-allocation.test.ts` | rejects assigning to a player who already holds a different card (RFB08) | `AdminHttpTests.Allocation_to_a_player_already_holding_a_card_is_refused_and_names_it` |
+| `admin-card-allocation.test.ts` | admin_unassign_spell_card returns a held card to in_deck without touching spell_draws | `AdminHttpTests.Unassign_returns_the_card_to_the_deck_keeps_the_draw_and_the_card_can_go_again` |
+| `admin-card-allocation.test.ts` | rejects unassigning a card that's already in_deck (RFB09) | `AdminHttpTests.Unassign_refuses_a_card_in_the_deck_and_an_unknown_card` |
+| `admin-card-allocation.test.ts` | after unassign, the card can be reassigned to a different player | `AdminHttpTests.Unassign_returns_the_card_to_the_deck_keeps_the_draw_and_the_card_can_go_again` |
+| `admin-card-allocation.test.ts` | admin_get_card_assignments reports every catalog card with its holder | `AdminHttpTests.Card_assignments_list_every_instance_with_its_holder_by_tier_then_name` |
+| `admin-card-allocation-draw-redirect.test.ts` | refuses with RFB57 naming the beneficiary, and changes nothing | `AdminHttpTests.A_live_mark_is_refused_with_the_beneficiary_and_changes_nothing` (the API names the beneficiary by id; see `admin-command-bridges.md`, *Known differences*) |
+| `admin-card-allocation-draw-redirect.test.ts` | 'target': allocates to the target anyway and the mark stays live | `AdminHttpTests.Target_allocates_anyway_and_the_mark_stays_live` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary': the card goes to the marker and the mark is spent | `AdminHttpTests.Beneficiary_sends_the_card_to_the_marker_and_spends_the_mark` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary' with a card already held: it lands as their keep-or-swap choice | `AdminHttpTests.Beneficiary_holding_a_card_gets_it_as_a_keep_or_swap_choice` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary' with a full hand fizzles: the target gets the card and the mark is spent | `AdminHttpTests.Beneficiary_with_a_full_hand_fizzles_to_the_target_and_spends_the_mark` |
+| `admin-card-allocation-draw-redirect.test.ts` | a fizzle onto a target already holding a card is refused (RFB08) and the mark stays live | `AdminHttpTests.A_fizzle_onto_a_target_holding_a_card_is_refused_and_the_mark_stays_live` |
+| `admin-card-allocation-draw-redirect.test.ts` | without a mark, a plain allocation is unchanged | `AdminHttpTests.Allocation_assigns_the_card_and_records_an_admin_allocation_draw` |
+| `admin-card-allocation-draw-redirect.test.ts` | 'beneficiary' when the target has no live mark is refused (RFB58) | `AdminHttpTests.Beneficiary_without_a_live_mark_is_refused` |
+| `admin-delete-round.test.ts` | rejects a non-admin caller (RFB16) | `AdminHttpTests.Every_admin_endpoint_refuses_a_non_admin_and_changes_nothing` |
+| `admin-delete-round.test.ts` | rejects a blank reason (RFB17) | `AdminHttpTests.Delete_round_refuses_a_blank_reason_and_a_missing_round` |
+| `admin-delete-round.test.ts` | rejects a round that doesn't exist (RFB18) | `AdminHttpTests.Delete_round_refuses_a_blank_reason_and_a_missing_round` |
+| `admin-delete-round.test.ts` | deletes the round, cascades its participants, and logs an audit row with the reason | `AdminHttpTests.Delete_round_cascades_logs_the_audit_row_and_announces_the_room` |
+
+C# test `TestCopyHttpTests.The_SQL_end_test_session_deletes_copies_too` (#644, called `end_test_session` directly) is deleted too. Its C# equivalent is `TestCopyHttpTests.End_test_session_deletes_every_copy_and_its_draws_and_leaves_real_instances`, which goes through `POST /test-room/end-session`. `RfbApiRoleTests` now asserts the five functions are gone.
+
+No later-slice test was deleted here.
 
 ## Retired at #560 (migration 0179)
 
