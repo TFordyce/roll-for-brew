@@ -20,7 +20,8 @@ import {
 // Layer 0 is held incomplete while the pick is outstanding, so neither
 // advance_layer nor finalize_layer does anything (noop reason
 // `revolt_pick_pending`). A stalled pick is abandoned: the cast is treated as
-// negated and the default lowest roller brews.
+// negated and the default lowest roller brews. Stall enforcement is the C#
+// room view's since #562 (StallCheckTests, golden 05-tea-party-revolt-pick-abandoned).
 //
 // Assertions are on observable outcomes only: the RPC errors, the advancement
 // outcomes, rounds.brewer_id and the Resolution Trace.
@@ -92,15 +93,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     await closeRound(caster, roundId);
     for (const [i, p] of players.entries()) await seedRoll(roundId, p.googleSub, rolls[i]!);
     return roundId;
-  }
-
-  /** Backdates close by more than the 5-minute stall clock. */
-  async function stallRound(roundId: string) {
-    const { error } = await admin
-      .from("rounds")
-      .update({ closed_at: new Date(Date.now() - 6 * 60_000).toISOString() })
-      .eq("id", roundId);
-    expect(error).toBeNull();
   }
 
   function pick(picker: Player, roundId: string, target: Player) {
@@ -182,28 +174,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
 
     const res = await pick(p1, roundId, p2);
     expect(res.error?.message).toMatch(/not a participant/i);
-  });
-
-  it("stall recovery is a no-op when no pick is outstanding", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    const roundId = await revoltRound([p0, p1, p2], [12, 4, 17]);
-    expect((await pick(p1, roundId, p0)).error).toBeNull();
-    await stallRound(roundId);
-
-    const { data, error } = await p2.client.rpc("resolve_stalled_revolt_picks", { p_round_id: roundId });
-    expect(error).toBeNull();
-    expect(data).toBe(0);
-  });
-
-  it("nobody can abandon the pick before the stall clock runs out", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    const roundId = await revoltRound([p0, p1, p2], [12, 4, 17]);
-
-    const { data, error } = await p2.client.rpc("resolve_stalled_revolt_picks", { p_round_id: roundId });
-    expect(error).toBeNull();
-    expect(data).toBe(0);
-    // The pick is still the lowest roller's to make.
-    expect((await pick(p1, roundId, p2)).error).toBeNull();
   });
 
   it("get_tea_party_revolt_picker names the lowest roller only once layer 0 is rolled", async () => {

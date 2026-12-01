@@ -6,8 +6,8 @@ using RollForBrew.Tests.Harness;
 namespace RollForBrew.Tests;
 
 /// <summary>Spec #533, slice 7 (#561): the room view enforcing stalls, over HTTP against real
-/// Postgres. The view writes only when the room's <c>stallCheck</c> flag is on and the clock
-/// fires; it then bumps <c>rooms.version</c>, sends <c>room-changed</c> and answers the fresh view.
+/// Postgres. The view writes only when the clock fires (since #562, whatever the retired
+/// <c>stallCheck</c> flag rows say); it then bumps <c>rooms.version</c>, sends <c>room-changed</c> and answers the fresh view.
 /// Loads that fire at once serialise on the round lock. Every test owns a room.</summary>
 public class StallCheckHttpTests(ApiHost api) : IClassFixture<ApiHost>
 {
@@ -18,8 +18,8 @@ public class StallCheckHttpTests(ApiHost api) : IClassFixture<ApiHost>
     private async Task<TestUser> User(string tag) => await api.Db.AddUser($"sc-{tag}-{Interlocked.Increment(ref _seq)}");
 
     /// <summary>A round of three, <paramref name="status"/>, started (and closed, unless open)
-    /// <paramref name="minutesAgo"/> minutes ago. The room's flag is <paramref name="flag"/>.</summary>
-    private async Task<Table> Round(string status, int minutesAgo, bool? flag = true)
+    /// <paramref name="minutesAgo"/> minutes ago.</summary>
+    private async Task<Table> Round(string status, int minutesAgo)
     {
         var (a, b, c) = (await User("a"), await User("b"), await User("c"));
         var room = Guid.NewGuid();
@@ -34,8 +34,6 @@ public class StallCheckHttpTests(ApiHost api) : IClassFixture<ApiHost>
               values ('{round}', '{room}', '{a.PlayerId}', '{status}', now() - interval '{minutesAgo} minutes', {closed});
             insert into public.round_participants (round_id, player_id) select '{round}', unnest({players});
             """);
-        if (flag is { } on)
-            await api.Db.Execute($"insert into public.port_flags (slice, room_id, enabled) values ('stallCheck', '{room}', {on})");
         return new Table(room, a, b, c, round);
     }
 
@@ -56,46 +54,15 @@ public class StallCheckHttpTests(ApiHost api) : IClassFixture<ApiHost>
     private Task<long> Version(Guid room) => api.Db.Scalar<long>($"select version from public.rooms where id = '{room}'");
 
     [Fact]
-    public async Task The_flag_is_seeded_off()
+    public async Task The_retired_flag_no_longer_gates_the_view()
     {
-        Assert.Equal(1, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice = 'stallCheck' and room_id is null and not enabled"));
-        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice = 'stallCheck' and room_id is null and enabled"));
-    }
+        // #562 keeps the stallCheck rows as a race guard for the previous app build; C# ignores them.
+        var t = await Round("open", minutesAgo: 6);
+        await api.Db.Execute($"insert into public.port_flags (slice, room_id, enabled) values ('stallCheck', '{t.Room}', false)");
 
-    [Fact]
-    public async Task With_the_flag_off_the_view_never_writes()
-    {
-        foreach (var flag in new bool?[] { null, false })
-        {
-            var t = await Round("open", minutesAgo: 6, flag);
+        await View(t.A, t.Room);
 
-            var view = await View(t.A, t.Room);
-
-            Assert.Equal("open", view.GetProperty("room").GetProperty("activeRound").GetProperty("status").GetString());
-            Assert.Equal("open", await Status(t));
-            Assert.Equal(0, await Version(t.Room));
-            Assert.Empty(await api.Db.RoomChangedVersions(t.Room));
-        }
-    }
-
-    [Fact]
-    public async Task A_room_row_beats_the_global_row()
-    {
-        var off = await Round("open", minutesAgo: 6, flag: false);
-        var on = await Round("open", minutesAgo: 6, flag: true);
-        await api.Db.Execute("update public.port_flags set enabled = true where slice = 'stallCheck' and room_id is null");
-        try
-        {
-            await View(off.A, off.Room);
-            await View(on.A, on.Room);
-        }
-        finally
-        {
-            await api.Db.Execute("update public.port_flags set enabled = false where slice = 'stallCheck' and room_id is null");
-        }
-
-        Assert.Equal("open", await Status(off));
-        Assert.Equal("cancelled", await Status(on));
+        Assert.Equal("cancelled", await Status(t));
     }
 
     [Fact]

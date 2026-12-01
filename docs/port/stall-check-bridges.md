@@ -1,18 +1,16 @@
-# Stall enforcement: flag and bridges (slice 7, #561)
+# Stall enforcement: bridges (slice 7, #561; retired #562)
 
-Stalls are enforced when a room loads, with no scheduler. `GET /rooms/{id}/view` reads the room as before. When the room's `stallCheck` flag is on and the stall clock fires, it opens a write transaction on that round, applies the action, bumps `rooms.version`, sends `room-changed` and returns the fresh view. A stalled room moves on when anyone's deadline timer (`nextStallDeadline`) refetches the view, or when anyone opens the page.
+Stalls are enforced when a room loads, with no scheduler. `GET /rooms/{id}/view` reads the room as before. When the stall clock fires, it opens a write transaction on that round, applies the action, bumps `rooms.version`, sends `room-changed` and returns the fresh view. A stalled room moves on when anyone's deadline timer (`nextStallDeadline`) refetches the view, or when anyone opens the page.
 
-Merging changes nothing for players. With no row, or with the row off, the view never writes, and the client's interim `enforceStall` server action keeps calling the SQL stall RPCs, as before.
+Since #562 this is the only stall enforcement, in every room. The client's interim `enforceStall` server action, `roomStall.ts`, `stallEnforcement.ts` and the SQL stall sweeps are deleted (migration `0181`), and neither C# nor TS reads the `stallCheck` flag any more.
 
-| Flag (`port_flags.slice`) | Where it is read | What it switches |
-|---|---|---|
-| `stallCheck` | C#: `StallEnforcer.LoadView` (`PortFlags.PortFlagOn`). TS: `enforceRoomStall` (`src/app/rounds/roomStall.ts`) | On: the view enforces, and `enforceStall` returns at once. Off: the view is read-only, and `enforceStall` runs the SQL path. |
-
-Migration `0177` seeds the global row and the Test Room row off. The flag is **room-scoped**: a room row beats the global row, in C# and in TS alike. This is the first flag C# reads itself. The view has a room id, so a per-room flag is cheap, and the TS side reads the same row, so the two sides never both enforce. If they did, it would still be safe: each SQL stall RPC re-checks under its own locks, and C# decides again under the round lock.
+| Flag (`port_flags.slice`) | Status |
+|---|---|
+| `stallCheck` | Retired at #562, read by nothing. Migration `0177` seeded the global row and the Test Room row off. The Test Room row went on on 1 Dec 2026. `0181` leaves both rows as they are (race guard, see `port-flags.md`), and a later migration deletes them. |
 
 ## What C# decides
 
-`StallCheck.Check(RoundSnapshot, dbNow) -> StallAction?` (`api/src/RollForBrew.Domain/Commands/StallCheck.cs`) is pure. It ports `enforceStallTimeout` (`src/app/rounds/stallEnforcement.ts`) and the room's share of `auto_decline_stalled_round_replays`, and it answers at most one action, in the TS order:
+`StallCheck.Check(RoundSnapshot, dbNow) -> StallAction?` (`api/src/RollForBrew.Domain/Commands/StallCheck.cs`) is pure. It ports `enforceStallTimeout` (`src/app/rounds/stallEnforcement.ts`, deleted at #562) and the room's share of `auto_decline_stalled_round_replays`, and it answers at most one action, in the TS order:
 
 | Action | When (5-minute clock, `dbNow - since >= 5 min`) | SQL / TS it replaces | Then advances? |
 |---|---|---|---|
@@ -60,36 +58,22 @@ The view's read bridges (`Bridges` in `RoomViewLoader.cs`) are unchanged.
 | `get_expected_layer_roller_ids` | `LayerState.ExpectedRollerIds` (already a port) |
 | `resolve_stalled_*` writes | `SetCastDiceRoll`, `AbandonHeldCasts` (`WritePersister`) |
 
-## Flip and rollback (human steps, outside play hours)
+## Rollback
 
-Preconditions: the API is deployed with this slice. Flip the Test Room first: its row is seeded off, so a global flip alone would leave the Test Room on the interim path.
+There is no flag to turn off now. Recovering the SQL path means reverting the #562 PR and re-creating the functions `0181` dropped in a new migration, because reverting a migration file does not undo it. Check the Cloud Run logs (service `rfb-api`) for `rfb-stall-check-failed`.
 
-```sql
--- 1. Test Room first. Leave a round open for 5 minutes and reload: it is cancelled. Close one,
---    leave a player unrolled for 5 minutes and let the deadline timer fire: they are excluded.
-update public.port_flags set enabled = true
- where slice = 'stallCheck' and room_id in (select id from public.rooms where is_test);
+## SQL deleted at #562 (migration 0181)
 
--- 2. Then global.
-update public.port_flags set enabled = true where slice = 'stallCheck' and room_id is null;
-```
-
-Rollback is instant and needs no deploy. Both paths write the same rows.
-
-```sql
-update public.port_flags set enabled = false where slice = 'stallCheck';
-```
-
-Check the Cloud Run logs (service `rfb-api`) for `rfb-stall-check-failed` after the flip.
-
-## SQL-deletion list (#562, after the flip)
-
-* Delete `enforceStall` (`src/app/rounds/enforceStall.ts`), `roomStall.ts`, `stallEnforcement.ts`, the `RoomViewProvider` call (resync then only refetches), and the TS stall wrappers in `src/lib/supabase/stall.ts` that have no other caller.
-* Drop `resolve_stalled_pending_spell_dice`, `resolve_stalled_pending_forced_reroll_casts`, `resolve_stalled_revolt_picks`, `forfeit_stalled_compelled_casts`, `auto_decline_stalled_round_replays` and `get_current_layer_roller_ids`, and the flag's two rows.
-* `get_compelled_cast_step`, `get_layer_zero_window_closed_at` and `get_expected_layer_roller_ids` stay while the view's read bridges call them. `get_open_reaction_window`, `count_eligible_reaction_holders` and `get_reaction_window_skip_vote` lose their stall caller here. See `reaction-window-bridges.md` for what else keeps them.
-* `_rr_mark_replay_cast_scrapped` loses `auto_decline_stalled_round_replays` as a caller.
-
-Check `sql-call-graph.md` again before dropping each one.
+* **TS:** `enforceStall` (`src/app/rounds/enforceStall.ts`), `roomStall.ts`, `stallEnforcement.ts` and `src/lib/game/stallTimeout.ts` are deleted, and so are the `RoomViewProvider` call (a resync only refetches now), the stall wrappers in `src/lib/supabase/stall.ts`, `autoDeclineStalledRoundReplays` and the reaction-window reads and commands only stall enforcement used (`getOpenReactionWindow`, `getReactionSkipVote`, `countEligibleReactionHolders`, `timeOutReactionWindow`, `closeReactionWindow`). `stall.ts` keeps `getExpectedLayerRollerIds` and `getCurrentLayerRollerIds` for the Test Room's roll-for-others panel.
+* **C#:** `StallEnforcer` no longer reads the flag. It was the only caller of `PortFlags.PortFlagOn`, so that is deleted too.
+* **Dropped:** `resolve_stalled_pending_spell_dice`, `resolve_stalled_pending_forced_reroll_casts`, `resolve_stalled_revolt_picks`, `forfeit_stalled_compelled_casts`, `auto_decline_stalled_round_replays`, `get_open_reaction_window` and `get_reaction_window_skip_vote`, plus the helpers left with no caller: `_reaction_window_waiting_on`, `_reaction_skip_threshold` and `has_passed_reaction_poll`.
+* **Kept**, because reachability over the live bodies (comments and strings stripped), TS `.rpc` calls and C# string literals still reaches them:
+  * `get_current_layer_roller_ids` and `get_expected_layer_roller_ids`: `LiveRollForOthers.tsx` reads them through `.rpc`. The deletion list here once named `get_current_layer_roller_ids`, but that panel still calls it.
+  * `get_compelled_cast_step`, `get_layer_zero_window_closed_at` and `get_expected_layer_roller_ids`: the view's read bridges.
+  * `count_eligible_reaction_holders`, `_is_reaction_source` and `holds_usable_reaction_card`: `open_reaction_window` calls the first.
+  * `_rr_mark_replay_cast_scrapped`: `_rr_scrap_round` still calls it.
+  * `open_reaction_window`, `close_reaction_window`, `_forfeit_compelled_card` and `_forfeit_untargetable_compelled_reactions`: C# bridges, deferred to #570.
+* **Grants left for the #570 sweep:** `authenticated` EXECUTE on functions that no TS `.rpc` calls now: `count_eligible_reaction_holders`, `holds_usable_reaction_card`, `get_compelled_cast_step`, `get_layer_zero_window_closed_at`, `open_reaction_window` and `close_reaction_window`. No table grant is revoked: the dropped functions bar `has_passed_reaction_poll` were SECURITY DEFINER, and that one was only reached through them.
 
 ## Known differences from the SQL path
 
@@ -97,3 +81,4 @@ Check `sql-call-graph.md` again before dropping each one.
 * One load applies one action at a time and then reads again, at most 3 times. `enforceStall` ran the replay sweep and one round action per resync.
 * Forfeited players are the players `LayerReadiness` says owe a compelled Action cast. SQL listed only those whose `_forfeit_compelled_card` returned true. Nothing reads that list.
 * Stall writes are made by the viewer's request, and the actor GUC is the viewer, as it was for the SQL RPCs. Spectators can trigger them, as they could before.
+* Since #562 every room enforces, with no flag. Before, a room whose `stallCheck` row was off left the job to `enforceStall`.

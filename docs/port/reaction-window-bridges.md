@@ -40,7 +40,7 @@ These SQL helpers now have C# copies:
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `_forfeit_compelled_card(uuid, text, text)` | `0166` | an auto-pass (Skip vote, time-out), once per waited-on player | `_forfeit_untargetable_compelled_reactions`, `forfeit_stalled_compelled_casts` (stall, slice 7) | slice 7 ports stall |
+| `_forfeit_compelled_card(uuid, text, text)` | `0166` | an auto-pass (Skip vote, time-out), once per waited-on player | `_forfeit_untargetable_compelled_reactions` (`forfeit_stalled_compelled_casts`, the stall caller, was dropped at #562) | slice 7 ports stall |
 
 It was already a bridge from stall exclusion (#550). This slice adds the auto-pass as a second caller.
 
@@ -67,9 +67,9 @@ Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07
 * **Kept**, because reachability over the live bodies still reaches them:
   * `open_reaction_window`: the deliberate bridge (see "Kept on purpose"), port deferred to #570.
   * `close_reaction_window`: called by `open_reaction_window` and `_rr_reopen_or_close_reaction_poll`.
-  * `get_open_reaction_window`, `get_reaction_window_skip_vote` and `count_eligible_reaction_holders`: TS stall enforcement (`stallEnforcement.ts`) still reads them. They go with `enforceStall` at #562, and with them `_reaction_window_waiting_on`, `_reaction_skip_threshold`, `has_passed_reaction_poll`, `_is_reaction_source` and `holds_usable_reaction_card`.
+  * `get_open_reaction_window`, `get_reaction_window_skip_vote` and `count_eligible_reaction_holders`: TS stall enforcement (`stallEnforcement.ts`) still read them. #562 (migration `0181`) dropped the first two with `enforceStall`, and with them `_reaction_window_waiting_on`, `_reaction_skip_threshold` and `has_passed_reaction_poll`. `count_eligible_reaction_holders`, `_is_reaction_source` and `holds_usable_reaction_card` stay, because `open_reaction_window` calls the first.
   * `_forfeit_compelled_card` and `_forfeit_untargetable_compelled_reactions`: C# bridges (stall, AdvanceRound).
-* **Grants left for the #570 sweep:** `authenticated` EXECUTE on `close_reaction_window` (no TS `.rpc` calls it now), and `rfb_api` EXECUTE on `get_open_reaction_window`, `get_reaction_window_skip_vote` and `_rr_reopen_or_close_reaction_poll` (C# stopped calling them at #558).
+* **Grants left for the #570 sweep:** `authenticated` EXECUTE on `close_reaction_window` (no TS `.rpc` calls it now), and `rfb_api` EXECUTE on `get_open_reaction_window`, `get_reaction_window_skip_vote` and `_rr_reopen_or_close_reaction_poll` (C# stopped calling them at #558). The first two went with their functions at #562, and the third is revoked at #557.
 
 ## Known differences from the SQL path
 
@@ -77,5 +77,5 @@ Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07
 * A pass on a round that does not exist is `round_not_found` (404). SQL answered `RFB04`, because it found no window.
 * A repeat pass or vote is a no-op that bumps no version. On the SQL path the server action's follow-up `broadcastRoomChanged` sent an unversioned `room-changed`, and it still does.
 * Stall recovery's close checks, under the lock, that the window is still open in this round and that nobody has a Reaction Source. SQL closed unconditionally and left that check to the caller. When two stall enforcers raced, SQL also re-stamped `closed_at`.
-* The time-out does not check that the stall timeout has passed, exactly as SQL did not: `enforceStallTimeout` decides that. Any signed-in caller can reach it, as any could reach the SQL function.
+* The time-out does not check that the stall timeout has passed, exactly as SQL did not: the stall clock decides that (the TS `enforceStallTimeout` until #562, then C# `StallCheck`, which writes the time-out itself rather than calling this endpoint). Any signed-in caller can reach it, as any could reach the SQL function.
 * The Skip-vote action now treats the API's `skip_vote_too_early` and `skip_vote_not_allowed` codes like `RFB51` and `RFB52`.

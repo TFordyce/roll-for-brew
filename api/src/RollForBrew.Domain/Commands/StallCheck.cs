@@ -53,7 +53,7 @@ public sealed record AutoDeclineStalledReplay(Guid RoundId) : StallAction(RoundI
 
 /// <summary>
 /// Slice 7 (spec #533, #561): the stall clock as one pure read. It ports enforceStallTimeout
-/// (src/app/rounds/stallEnforcement.ts) and the room's share of
+/// (the TS server action, deleted at #562) and the room's share of
 /// auto_decline_stalled_round_replays, and answers at most one action, in the order the TS
 /// ran them: the replay first, then the active round. The Layer-0 holds come from
 /// <see cref="LayerReadiness"/>, the one place that knows what holds a Layer (#467), and the

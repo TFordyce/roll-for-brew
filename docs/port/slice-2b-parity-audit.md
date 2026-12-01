@@ -179,6 +179,33 @@ These are the logged rows that slices 5a and 6a left for the Reaction cast, and 
 
 That clears every logged `5–6` and `6` row. The `7` rows are stall (#561/#562).
 
+### Slice 7 coverage (#561/#562 Exit 1)
+
+The rows above logged for slice 7, and where C# now covers each. `StallCheckTests` is the pure clock and the write under the lock; `StallCheckHttpTests` runs the view against real Postgres. "Then advances" means the same transaction runs `AdvanceRound`, so what the round does next is `AdvanceRoundScenarioTests` and the goldens.
+
+| TS file | Test | C# coverage |
+|---|---|---|
+| `brewmageddon.test.ts` | stall: forfeits outstanding compelled Action casts, excludes nobody, then restarts the roll clock | `StallCheckTests.An_owed_compelled_action_cast_is_forfeited_five_minutes_after_close_before_anyone_is_excluded`, `A_stalled_compelled_step_forfeits_each_owed_player_with_the_stall_reason`, `The_layer_zero_clock_runs_from_the_end_of_the_compelled_step` |
+| `brewmageddon.test.ts` | a compelled Reaction holder skipped by vote forfeits their card | `ReactionWindowHttpTests.The_threshold_skips_the_waited_on_a_repeat_is_a_no_op_and_a_compelled_holder_forfeits` (a Skip vote, not a stall: covered at 6a) |
+| `brewmageddon.test.ts` | a compelled Reaction holder timed out by the stall backstop forfeits their card | `StallCheckTests.An_open_window_times_out_five_minutes_into_its_poll_round`, `A_timed_out_window_auto_passes_through_the_locked_window`, `StallCheckHttpTests.A_stalled_reaction_window_times_out_with_a_timeout_pass`; the forfeit per auto-passed player is `ReactionWindowsTests.The_backstop_auto_passes_everyone_still_waited_on_in_ordinal_order_and_closes` |
+| `brewmageddon.test.ts` | a compelled Reaction holder excluded for never rolling forfeits their card | `StallCheckTests.An_exclusion_that_leaves_one_player_cancels_and_does_not_advance` (each Layer-0 exclusion writes `_forfeit_compelled_card` with reason `excluded`) |
+| `loaf-of-lipton.test.ts` | countered: the late roller's stall clock starts when the window closes, then a no-show is excluded | `StallCheckTests.A_closed_layer_zero_window_restarts_the_roll_clock` |
+| `loaf-of-lipton.test.ts` | stall: excluding one no-show leaves the round alive while the exempt caster is still a Participant | `StallCheckTests.Layer_zero_excludes_the_players_who_never_rolled`, `LayerReadinessTests.A_roll_exempt_caster_is_not_expected` (the exempt caster is neither expected nor excluded) |
+| `reaction-window-close-on-last-cast.test.ts` | enforceStallTimeout recovers a window some earlier code already stranded | `StallCheckTests.An_open_window_with_no_reaction_source_left_is_recovered`, `ReactionWindowHttpTests.Stall_recovery_closes_a_window_only_while_nobody_has_a_Reaction_Source` |
+| `round-advancement.test.ts` | a stall-resolved Pending Spell Die at Layer 0 opens the reaction window instead of resolving directly | `StallCheckTests.Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot` (the advance after the release writes the `open_reaction_window` bridge) |
+| `round-advancement.test.ts` | a stall-abandoned Deferred Forced-Reroll Target at Layer 0 opens the reaction window instead of resolving directly | `StallCheckTests.Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot`, `StallCheckHttpTests.A_stalled_deferred_reroll_target_is_abandoned` |
+| `round-advancement.test.ts` | stall exclusion at Layer 0 leads into the reaction window | `StallCheckTests.Layer_zero_excludes_the_players_who_never_rolled` (`Advances`), `AdvanceRoundScenarioTests.Pre_roll_transforms_attach_to_the_window_the_bridge_opens_and_are_shimmed` (a complete Layer 0 opens the window) |
+| `round-advancement.test.ts` | stall exclusion at a Tie-Break Reroll Layer finalizes it with no window | `StallCheckTests.A_tie_layer_excludes_its_non_rollers_from_when_it_was_entered_and_never_cancels`, `AdvanceRoundScenarioTests.The_tie_break_layer_resolves_with_a_late_heist_moving_the_card` |
+| `stall-timeout.test.ts` | excludes a declared player who never rolls and resolves the round off the rest | `StallCheckHttpTests.A_stalled_roller_is_excluded_and_the_round_then_resolves` |
+| `stall-timeout.test.ts` | a stall-excluded Reaction-card holder doesn't hold a reaction window open (issue #463) | `ReactionWindowsTests.A_stall_excluded_holder_or_a_spectator_is_never_a_Reaction_Source` (covered at 6a) |
+| `stall-timeout.test.ts` | cancels an open round whose starter never closes declarations | `StallCheckHttpTests.A_stalled_open_round_is_cancelled_announced_and_gone_from_the_fresh_view` |
+| `stall-timeout.test.ts` | does not cancel an open round before the timeout has elapsed | `StallCheckTests.An_open_round_is_cancelled_five_minutes_after_it_started_and_not_before`, `StallCheckHttpTests.Nothing_stalled_means_a_read_only_load` |
+| `stall-timeout.test.ts` | cancels the round instead of resolving when a stall exclusion drops active participants below 2 | `StallCheckTests.Layer_zero_cancels_when_fewer_than_two_would_be_left`, `An_exclusion_that_leaves_one_player_cancels_and_does_not_advance` |
+| `tea-party-revolt.test.ts` | stall enforcement abandons an outstanding pick and the round resolves | `StallCheckTests.Everyone_rolled_releases_every_layer_zero_hold_in_one_action`, `Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot`; how the round resolves is golden `05-tea-party-revolt-pick-abandoned` |
+| `yorkshire-terror.test.ts` | never-resolvable deferred target is force-negated by the stall timer as a recorded no-op (issue #325) | `StallCheckHttpTests.A_stalled_deferred_reroll_target_is_abandoned` |
+
+That clears every logged `7` row.
+
 ### Slice 8 coverage (#563 Exit 1)
 
 The rows above logged for slice 8, and where C# now covers each. `AdminDeleteRoundDomainTests` removes the round from the snapshot the way the foreign keys do (cascade, and `source_cast_id` set null, 0116), then evaluates the next round.
@@ -286,6 +313,19 @@ Slice 6's SQL (Reaction Window pass, Skip vote and time-out, the Reaction cast a
 C# test `ReactionWindowActingAsTests` (#591, called `pass_reaction_window` directly) is deleted too. Its C# equivalent is `ReactionWindowHttpTests.An_admin_passing_under_acting_as_passes_as_the_test_player`.
 
 No later-slice test was deleted here.
+
+## Retired at #562 (migration 0181)
+
+Slice 7's SQL stall sweeps and the interim `enforceStall` server action are gone, and the C# room view is the only stall enforcement. Most stall tests were already deleted at #549 (logged above, now covered by "Slice 7 coverage"). Only two TS tests still called a dropped function.
+
+### Slice-7 tests deleted here (2)
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `tea-party-revolt.test.ts` | stall recovery is a no-op when no pick is outstanding | `StallCheckTests.A_resolved_die_an_abandoned_target_and_a_made_pick_hold_nothing` |
+| `tea-party-revolt.test.ts` | nobody can abandon the pick before the stall clock runs out | `StallCheckTests.Layer_zero_waits_five_minutes_from_close` (the Layer-0 clock gates every hold release), `Applying_decides_again_and_writes_nothing_when_the_clock_no_longer_fires` |
+
+The unit tests of the deleted TS (`roomStall.test.ts`, `stallTimeout.test.ts`) and the API-only wrapper cases for `cancelRound`, `excludeRoundParticipant`, `timeOutReactionWindow` and `closeReactionWindow` went with the code they tested. No later-slice test was deleted here.
 
 ## Retired at #554 (migration 0171)
 

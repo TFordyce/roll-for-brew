@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ApiClient } from "../api/client";
 import { closeRound, declareIn, declareInLate, startRound, withdrawDeclaration } from "./rounds";
 import { confirmRoundReplay, declineRoundReplay } from "./roundReplay";
-import { cancelRound, excludeRoundParticipant } from "./stall";
 import { isStaleRoundError } from "@/app/rounds/roundActionHelpers";
 
 /** A Supabase client that fails the test if a wrapper touches it: every command goes to the API. */
@@ -17,8 +16,6 @@ const api = () =>
     declareInLate: vi.fn(async () => ok),
     withdrawDeclaration: vi.fn(async () => ok),
     closeRound: vi.fn(async () => ok),
-    cancelRound: vi.fn(async () => ok),
-    excludeRoundParticipant: vi.fn(async () => ok),
     confirmRoundReplay: vi.fn(async () => ok),
     declineRoundReplay: vi.fn(async () => ok),
   }) as unknown as ApiClient & Record<string, ReturnType<typeof vi.fn>>;
@@ -28,8 +25,6 @@ const cases: [string, unknown[], (a: () => ApiClient) => Promise<unknown>][] = [
   ["declareInLate", ["r1"], (a) => declareInLate(supabase, "r1", a)],
   ["withdrawDeclaration", ["r1"], (a) => withdrawDeclaration(supabase, "r1", a)],
   ["closeRound", ["r1"], (a) => closeRound(supabase, "r1", a)],
-  ["cancelRound", ["r1"], (a) => cancelRound(supabase, "r1", a)],
-  ["excludeRoundParticipant", ["r1", "p1", 0], (a) => excludeRoundParticipant(supabase, "r1", "p1", 0, a)],
   ["confirmRoundReplay", ["r1"], (a) => confirmRoundReplay(supabase, "r1", a)],
   ["declineRoundReplay", ["r1"], (a) => declineRoundReplay(supabase, "r1", a)],
 ];
