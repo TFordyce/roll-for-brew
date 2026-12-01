@@ -77,13 +77,9 @@ What the pages do (shells around `RoomViewProvider` + `RoomScreen`):
 
 The `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManual` and `drawSpellCardAs` flags are gone. Their wrappers call the API only and the SQL they used to fall back to is deleted (migration `0171`). All four were flipped on 29 Nov 2026 (Test Room rows, then global; recorded on #554) and Tom waived the soak. See `spell-draws-bridges.md`.
 
-## Spell casting (#555, human step, not run by the agent)
+## Retiring: spell casting, spell dice, Revolt pick and Courage Token (#555, #556, #557)
 
-Slices `castSpellCard`, `setSpellCastTarget` and `endActiveEffect`, seeded off by migration `0172`, globally and for the Test Room. The wrappers in `src/lib/supabase/spellCasts.ts` decide with `useApiForRound` (`src/lib/supabase/rounds.ts`), so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `spell-casting-bridges.md`.
-
-## Spell dice, Revolt pick and Courage Token (#556, human step, not run by the agent)
-
-Slices `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken`, seeded off by migration `0173`, globally and for the Test Room. The wrappers in `src/lib/supabase/spellCasts.ts` and `reactionWindow.ts` decide with `useApiForRound`, so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridge: `spell-dice-bridges.md`.
+The wrappers behind `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken` (`src/lib/supabase/spellCasts.ts`, `reactionWindow.ts`) call the API only and read no flag. All seven were flipped on 29 Nov 2026 (Test Room rows about 17:25 UTC, global about 22:07 UTC; recorded on #557) and Tom waived the soak. The SQL they used to fall back to stays until the #557 drop PR deletes it. The rows stay a release longer as a race guard (see the slice-6 section below), and turning a row off changes nothing. To roll back, revert the #557 code-half PR. See `spell-casting-bridges.md` and `spell-dice-bridges.md`.
 
 ## Retired: Reaction Windows, Reaction casts and the card swap (#558, #559, #560)
 

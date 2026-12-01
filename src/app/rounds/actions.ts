@@ -190,7 +190,6 @@ export async function resolvePendingSpellDieInAppAction(formData: FormData) {
     return;
   }
   await advanceRound(supabase, roundId, "pendingDieResolved");
-  await broadcastRoomChanged(supabase, await getRoundRoomId(supabase, roundId));
 
   revalidateRoundSurfaces();
 }
@@ -221,7 +220,6 @@ export async function resolvePendingSpellDieManualAction(
     return resolveSpellCastError(error);
   }
   await advanceRound(supabase, roundId, "pendingDieResolved");
-  await broadcastRoomChanged(supabase, await getRoundRoomId(supabase, roundId));
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -327,9 +325,6 @@ export async function castSpellCardAction(
     return resolveSpellCastError(error);
   }
 
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
-
   revalidateRoundSurfaces();
   return { status: "idle" };
 }
@@ -360,9 +355,6 @@ export async function setSpellCastTargetAction(
   }
   await advanceRound(supabase, roundId, "deferredTargetSet");
 
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
-
   revalidateRoundSurfaces();
   return { status: "idle" };
 }
@@ -389,9 +381,6 @@ export async function setTeaPartyRevoltTargetAction(
   }
   await advanceRound(supabase, roundId, "revoltPickMade");
 
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
-
   revalidateRoundSurfaces();
   return { status: "idle" };
 }
@@ -416,9 +405,6 @@ export async function endActiveEffectAction(
   } catch (error) {
     return resolveSpellCastError(error);
   }
-
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -476,9 +462,6 @@ export async function spendCourageTokenAction(
   }
 
   await advanceRound(supabase, roundId, "reactionWindowChanged");
-
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
 
   revalidateRoundSurfaces();
   return { status: "idle" };
