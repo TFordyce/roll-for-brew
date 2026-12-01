@@ -1,6 +1,6 @@
 # Reaction Window lifecycle: flags and bridges (slice 6a, #558)
 
-Four Reaction Window commands run through the C# API: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Since #560 the wrappers call the API only and read no flag. The flag rows and SQL functions below stay until the #560 drop PR, but nothing in the app reads or calls them. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
+Four Reaction Window commands run through the C# API: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Since #560 the wrappers call the API only and read no flag. The #560 drop (migration 0179) deleted the SQL functions below. The flag rows stay as a race guard until a later migration deletes them (next release, with the slice 5 drop), but nothing in the app reads them. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
 
 | Flag (`port_flags.slice`) | Wrapper (`reactionWindow.ts`) | Endpoint | SQL it replaces |
 |---|---|---|---|
@@ -61,9 +61,9 @@ The removed bridges keep their `rfb_api` EXECUTE grants (`0160`, `0173`) until t
 
 Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07 UTC (recorded on #560). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback now: the wrappers no longer read the flags, so turning a row off changes nothing. Recovering the SQL path means reverting the #560 code-half PR and deploying.
 
-## SQL deleted at #560 (migration 0180)
+## SQL deleted at #560 (migration 0179)
 
-* **Dropped:** `pass_reaction_window`, `vote_skip_reaction_window`, `time_out_reaction_window`, `_auto_pass_reaction_window` and `get_reaction_window_pending_players`, and the four flags' eight rows.
+* **Dropped:** `pass_reaction_window`, `vote_skip_reaction_window`, `time_out_reaction_window`, `_auto_pass_reaction_window` and `get_reaction_window_pending_players`, but not the four flags' eight rows (see `port-flags.md`: kept as a race guard, deleted in the next release).
 * **Kept**, because reachability over the live bodies still reaches them:
   * `open_reaction_window`: the deliberate bridge (see "Kept on purpose"), port deferred to #570.
   * `close_reaction_window`: called by `open_reaction_window` and `_rr_reopen_or_close_reaction_poll`.

@@ -10,7 +10,8 @@
 -- * The helpers only they called: _auto_pass_reaction_window (Skip vote, time-out), _rr_build_copy_inputs and
 --   _rr_record_backfire (the cast's RNG builders, copied to C# at #559).
 -- * get_reaction_window_pending_players, a slice-1b room-view read that #558 moved to C#. Nothing calls it.
--- * The 12 port_flags rows that switched between the two paths (six global, six Test Room).
+-- * NOT the 12 port_flags rows that switched between the two paths (six global, six Test Room). See the race
+--   guard at the end of this file.
 --
 -- Kept, though they are slice-6 SQL. Reachability over the live function bodies (comments and strings stripped,
 -- no dynamic SQL) still reaches each one:
@@ -50,6 +51,11 @@ begin
 end
 $$;
 
-delete from public.port_flags
- where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow',
-                 'castReactionSpellCard', 'resolveCardSwap');
+-- Race guard (release 2026-12-01): the 12 slice-6 port_flags rows (passReactionWindow, voteSkipReactionWindow,
+-- timeOutReactionWindow, closeReactionWindow, castReactionSpellCard, resolveCardSwap; global + Test Room) are
+-- deliberately NOT deleted here. Supabase applies this migration on merge at the same time as the Vercel and
+-- Cloud Run deploys, so the previous app build can keep serving for a minute or two after the drop. That build
+-- falls back to the dropped .rpc when a slice-6 row is missing, so deleting the rows would break every Reaction
+-- pass, Skip vote, time-out, close, Reaction cast and card swap in that window. With the rows left on, the old
+-- build keeps calling the API. The new build reads none of them, and C# reads no slice-6 flag.
+-- A later migration deletes them, in the next release alongside the slice 5 (#557) drop.

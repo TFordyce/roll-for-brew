@@ -83,10 +83,11 @@ public class ReactionWindowHttpTests(ApiHost api) : IClassFixture<ApiHost>
     }
 
     [Fact]
-    public async Task The_slice_flag_rows_are_gone()
+    public async Task The_slice_flag_rows_outlive_the_sql_drop()
     {
-        // Retired at #560 (migration 0180): the wrappers call the API only.
-        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')"));
+        // Retired at #560 (migration 0179): the wrappers call the API only. The rows stay as a race guard for the
+        // previous app build, which falls back to the dropped SQL when a row is missing; a later migration deletes them.
+        Assert.Equal(4, await api.Db.Scalar<long>("select count(*) from public.port_flags where room_id is null and slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')"));
     }
 
     // ---- pass

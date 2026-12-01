@@ -257,7 +257,7 @@ Both drove the Marked for Brew / Stale Biscuit redirect through a Proxy Roll cri
 | 4 (#553/#554) | `marked-for-brew.test.ts` | admin_proxy_roll: a proxied nat 20 for the target is the caster's draw | `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` |
 | 4 (#553/#554) | `stale-biscuit.test.ts` | admin_proxy_roll: a proxied nat 20 for the target, drawn by the target, goes to the caster | `SpellDrawHttpTests.A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster` |
 
-## Retired at #560 (migration 0180)
+## Retired at #560 (migration 0179)
 
 Slice 6's SQL (Reaction Window pass, Skip vote and time-out, the Reaction cast and the card swap) is gone. Every TS test that called it had slice 6 as its subject, or reached it only to read SQL with no app caller, so each is deleted; none was setup-only. `reaction-window-close-on-last-cast`, `reaction-window-close-on-swap`, `reaction-window-pending-players`, `spell-cards-reaction-modifiers` and `persistent-modifier-cards` (its one remaining test) are gone as files.
 

@@ -87,7 +87,7 @@ Slices `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPar
 
 ## Retired: Reaction Windows, Reaction casts and the card swap (#558, #559, #560)
 
-The `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow`, `closeReactionWindow`, `castReactionSpellCard` and `resolveCardSwap` flags are gone. Their wrappers call the API only and the SQL they used to fall back to is deleted (migration `0180`; `close_reaction_window` stays as a callee of the kept `open_reaction_window` bridge). All six were flipped on 29 Nov 2026 (recorded on #560) and Tom waived the soak. See `reaction-window-bridges.md` and `reaction-cast-bridges.md`.
+The `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow`, `closeReactionWindow`, `castReactionSpellCard` and `resolveCardSwap` wrappers call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0179`; `close_reaction_window` stays as a callee of the kept `open_reaction_window` bridge). All six were flipped on 29 Nov 2026 (recorded on #560) and Tom waived the soak. **Race guard:** `0179` leaves the 12 rows (global + Test Room) in place and enabled, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing. Neither the new app nor C# reads them. A later migration deletes them, in the next release alongside the slice 5 (#557) drop. See `reaction-window-bridges.md` and `reaction-cast-bridges.md`.
 
 ## Admin commands (#563, human step, not run by the agent)
 
