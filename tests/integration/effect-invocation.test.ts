@@ -6,7 +6,6 @@ import {
   forceHold,
   hasAnonTestEnv,
   signUpSignInAndEnterRoom,
-  closeRoundAs,
   declareInAs,
   startRoundAs,
 } from "./setup";
@@ -31,77 +30,6 @@ describe.skipIf(!hasAnonTestEnv)("Effect Invocation -- Group A (issue #316)", ()
 
   function signUp(label: string) {
     return signUpSignInAndEnterRoom(admin, cleanup, label);
-  }
-  type Player = Awaited<ReturnType<typeof signUp>>;
-
-  async function seedRoll(roundId: string, playerId: string, value: number, modifierSnapshot = 0) {
-    const { error } = await admin.from("rolls").insert({
-      round_id: roundId,
-      player_id: playerId,
-      layer: 0,
-      value,
-      input_mode: "manual",
-      modifier_snapshot: modifierSnapshot,
-    });
-    expect(error).toBeNull();
-  }
-
-  async function openAndCloseRound(starter: Player, others: Player[]) {
-    const { data: roundId, error } = await startRoundAs(starter.client);
-    expect(error).toBeNull();
-    cleanup.trackRound(roundId as string);
-    for (const o of others) {
-      const { error: dErr } = await declareInAs(o.client, roundId);
-      expect(dErr).toBeNull();
-    }
-    const { error: cErr } = await closeRoundAs(roundId);
-    expect(cErr).toBeNull();
-    return roundId as string;
-  }
-
-  /** Force-hold a donor card, return it to the deck, and return its instance id. */
-  async function donorInstance(playerId: string, donorCard: string) {
-    const instanceId = await forceHold(admin, playerId, donorCard);
-    await admin
-      .from("spell_deck_instances")
-      .update({ location: "in_deck", held_by_player: null })
-      .eq("id", instanceId);
-    return instanceId;
-  }
-
-  async function seedCast(
-    roundId: string,
-    casterId: string,
-    instanceId: string,
-    row: {
-      effectKind: string | null;
-      effectParams?: Record<string, unknown>;
-      targetPlayerId: string | null;
-      reactionWindowId?: string;
-      castInputs?: Record<string, unknown> | null;
-      parentCastId?: string;
-      targetRole?: string;
-    },
-  ) {
-    const { data, error } = await admin
-      .from("spell_casts")
-      .insert({
-        round_id: roundId,
-        caster_id: casterId,
-        card_instance_id: instanceId,
-        target_player_id: row.targetPlayerId,
-        target_pending: false,
-        effect_kind: row.effectKind,
-        effect_params: row.effectParams ?? {},
-        reaction_window_id: row.reactionWindowId ?? null,
-        cast_inputs: row.castInputs ?? null,
-        parent_cast_id: row.parentCastId ?? null,
-        target_role: row.targetRole ?? null,
-      })
-      .select("id")
-      .single();
-    expect(error).toBeNull();
-    return data!.id as string;
   }
 
   // ---------------------------------------------------------------------------
@@ -239,49 +167,4 @@ describe.skipIf(!hasAnonTestEnv)("Effect Invocation -- Group A (issue #316)", ()
   // No meta-invocation (RPC path)
   // ---------------------------------------------------------------------------
 
-  it("an invocation card cannot invoke another invocation card (RFB49)", async () => {
-    const p1 = await signUp("ei-meta-1");
-    const p2 = await signUp("ei-meta-2");
-    const p3 = await signUp("ei-meta-3");
-    const roundId = await openAndCloseRound(p1, [p2, p3]);
-    await seedRoll(roundId, p1.googleSub, 10);
-    await seedRoll(roundId, p2.googleSub, 10);
-    await seedRoll(roundId, p3.googleSub, 10);
-
-    // A real open reaction window so cast_reaction_spell_card runs.
-    const { data: win, error: winErr } = await admin
-      .from("spell_reaction_windows")
-      .insert({ round_id: roundId, layer: 0, status: "open" })
-      .select("id")
-      .single();
-    expect(winErr).toBeNull();
-
-    // p1 has a plain cast on the stack; p2 Brew-merangs it.
-    const srcInst = await donorInstance(p1.googleSub, "Brewer's Blessing");
-    const srcCast = await seedCast(roundId, p1.googleSub, srcInst, {
-      effectKind: "flat_modifier",
-      effectParams: { delta: 5 },
-      targetPlayerId: p3.googleSub,
-      reactionWindowId: win!.id,
-      targetRole: "TARGET",
-    });
-    const bmInst = await donorInstance(p2.googleSub, "Brew-merang");
-    const bmCast = await seedCast(roundId, p2.googleSub, bmInst, {
-      effectKind: null,
-      targetPlayerId: null,
-      reactionWindowId: win!.id,
-      parentCastId: srcCast,
-      targetRole: "CARD",
-      castInputs: { seized_cast_id: srcCast },
-    });
-
-    // p3 tries to Saucerer's-Apprentice-copy the Brew-merang -> RFB49.
-    await forceHold(admin, p3.googleSub, "Saucerer's Apprentice");
-    const { error } = await p3.client.rpc("cast_reaction_spell_card", {
-      p_round_id: roundId,
-      p_target_cast_id: bmCast,
-    });
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe("RFB49");
-  });
 });

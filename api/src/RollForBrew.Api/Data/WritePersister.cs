@@ -119,7 +119,8 @@ internal static class WritePersister
             """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("trigger", w.Trigger)),
         // Casting (#555).
         ReturnCardToDeck w => Run(s,
-            "update public.spell_deck_instances set location = 'in_deck', held_by_player = null where id = @instance",
+            // A test copy (#644) never goes back to the deck: it is parked at test_spent.
+            "update public.spell_deck_instances set location = case when is_test_copy then 'test_spent' else 'in_deck' end, held_by_player = null where id = @instance",
             ct, ("instance", w.InstanceId)),
         ResetRoomModifiers w => Run(s, "update public.room_players set modifier = 0 where room_id = @room", ct, ("room", w.RoomId)),
         InsertActiveEffect w => RunJson(s, """
@@ -162,6 +163,8 @@ internal static class WritePersister
             ct, ("cast", w.CastId), ("redirect", w.RedirectCastId)),
         HoldPendingCard w => Run(s,
             "update public.spell_deck_instances set location = 'held' where id = @instance", ct, ("instance", w.InstanceId)),
+        // Stall recovery (#561).
+        AbandonHeldCasts w => AbandonCasts(s, w, ct),
         _ => throw new NotSupportedException($"no statement for write {write.GetType().Name}"),
     };
 
@@ -221,6 +224,21 @@ internal static class WritePersister
             """, s.Connection, s.Transaction);
         cmd.Parameters.AddWithValue("target", w.TargetPlayerId);
         cmd.Parameters.AddWithValue("picked_by", w.PickedBy);
+        cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = w.CastIds.ToArray() });
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task AbandonCasts(StoreSession s, AbandonHeldCasts w, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            update public.spell_casts
+               set negated = true,
+                   target_pending = case when @clear then false else target_pending end,
+                   cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || jsonb_build_object(@flag::text, true)
+             where id = any(@ids)
+            """, s.Connection, s.Transaction);
+        cmd.Parameters.AddWithValue("clear", w.ClearTargetPending);
+        cmd.Parameters.AddWithValue("flag", w.Flag);
         cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = w.CastIds.ToArray() });
         await cmd.ExecuteNonQueryAsync(ct);
     }

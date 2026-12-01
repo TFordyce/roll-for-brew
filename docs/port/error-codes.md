@@ -24,6 +24,8 @@ Input to the C# port (map [#476](https://github.com/TFordyce/roll-for-brew/issue
 
 - **Reaction Window lifecycle (#558): no new codes.** Pass keeps `no_open_reaction_window` (`RFB04`) and `compelled_cast_required` (`RFB55`). The Skip vote keeps `RFB04`, `skip_vote_too_early` (`RFB51`) and `skip_vote_not_allowed` (`RFB52`). The time-out and the stall-recovery close refuse nothing: with no open window they write nothing. A missing round is `round_not_found`.
 
+- **Admin command API-only codes (#563, no `RFBnn`; SQL raised a plain exception).** `admin_required` (403): a non-admin allocates, unassigns, lists card assignments or ends the test session. `invalid_mark_choice` (400): a Stale Biscuit choice other than `target` or `beneficiary`. `test_room_not_found` (404): End Test Session found no Test Room. An allocation for a player who does not exist is `target_player_not_found`, and an unknown card is `card_not_found` (`RFB42`'s code). The commands keep `RFB07`–`RFB09`, `RFB57` and `RFB58`, and Round Deletion keeps `RFB16`–`RFB18`.
+
 **HTTP status, by class:**
 
 | Class | Status | Meaning |

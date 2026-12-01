@@ -806,6 +806,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/card-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminGetCardAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cards/{cardId}/allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminAllocateSpellCard"];
+        delete: operations["adminUnassignSpellCard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/admin-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminDeleteRound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/test-room/end-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["endTestSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -836,6 +900,17 @@ export interface components {
         AdminDeleteRequest: {
             reason: null | string;
         };
+        AllocateRequest: {
+            playerId: string;
+            markChoice: null | string;
+        };
+        AllocationResponse: {
+            /** Format: uuid */
+            instanceId: string;
+            recipientPlayerId: string;
+            drawRedirectOutcome: null | string;
+            isTestCopy: boolean;
+        };
         BackfillEntry: {
             playerId: null | string;
             /** Format: int32 */
@@ -848,6 +923,19 @@ export interface components {
         BackfillResponse: {
             /** Format: uuid */
             roundId: string;
+        };
+        CardAssignment: {
+            /** Format: uuid */
+            cardId: string;
+            name: string;
+            tier: string;
+            /** Format: uuid */
+            instanceId: string;
+            location: string;
+            heldByPlayer: null | string;
+            heldByDisplayName: null | string;
+            heldByEmail: null | string;
+            isTestCopy: boolean;
         };
         CardSwapRequest: {
             keepNew: boolean;
@@ -894,6 +982,9 @@ export interface components {
             giverPlayerId: string;
             giverDisplayName: string;
             dice: string;
+        };
+        DeleteRoundRequest: {
+            reason: null | string;
         };
         DieRollResponse: {
             /** Format: int32 */
@@ -2481,6 +2572,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardSwapResponse"];
+                };
+            };
+        };
+    };
+    adminGetCardAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardAssignment"][];
+                };
+            };
+        };
+    };
+    adminAllocateSpellCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllocationResponse"];
+                };
+            };
+        };
+    };
+    adminUnassignSpellCard: {
+        parameters: {
+            query?: {
+                instanceId?: string;
+            };
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminDeleteRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteRoundRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+        };
+    };
+    endTestSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
                 };
             };
         };

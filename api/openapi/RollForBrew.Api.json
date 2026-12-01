@@ -1751,6 +1751,161 @@
           }
         }
       }
+    },
+    "/admin/card-assignments": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminGetCardAssignments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CardAssignment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cards/{cardId}/allocation": {
+      "post": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminAllocateSpellCard",
+        "parameters": [
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocationResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminUnassignSpellCard",
+        "parameters": [
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "instanceId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/rounds/{roundId}/admin-delete": {
+      "post": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminDeleteRound",
+        "parameters": [
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRoundRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test-room/end-session": {
+      "post": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "endTestSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1862,6 +2017,51 @@
           }
         }
       },
+      "AllocateRequest": {
+        "required": [
+          "playerId",
+          "markChoice"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "markChoice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AllocationResponse": {
+        "required": [
+          "instanceId",
+          "recipientPlayerId",
+          "drawRedirectOutcome",
+          "isTestCopy"
+        ],
+        "type": "object",
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipientPlayerId": {
+            "type": "string"
+          },
+          "drawRedirectOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isTestCopy": {
+            "type": "boolean"
+          }
+        }
+      },
       "BackfillEntry": {
         "required": [
           "playerId",
@@ -1925,6 +2125,60 @@
           "roundId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CardAssignment": {
+        "required": [
+          "cardId",
+          "name",
+          "tier",
+          "instanceId",
+          "location",
+          "heldByPlayer",
+          "heldByDisplayName",
+          "heldByEmail",
+          "isTestCopy"
+        ],
+        "type": "object",
+        "properties": {
+          "cardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location": {
+            "type": "string"
+          },
+          "heldByPlayer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldByEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isTestCopy": {
+            "type": "boolean"
           }
         }
       },
@@ -2124,6 +2378,20 @@
           },
           "dice": {
             "type": "string"
+          }
+        }
+      },
+      "DeleteRoundRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

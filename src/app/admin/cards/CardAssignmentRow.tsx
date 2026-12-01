@@ -14,9 +14,21 @@ const TIER_LABEL: Record<CardAssignment["tier"], string> = {
   epic: "Epic",
 };
 
-export function CardAssignmentRow({ card, players }: { card: CardAssignment; players: RealPlayer[] }) {
+export function CardAssignmentRow({
+  card,
+  players,
+  testPlayers,
+}: {
+  card: CardAssignment;
+  players: RealPlayer[];
+  testPlayers: RealPlayer[];
+}) {
   const [state, formAction, isPending] = useActionState(allocateSpellCardAction, initialState);
   const isAssigned = card.location !== "in_deck";
+  // #644: a Test Player always gets a test copy, so a card a real player holds can still go to one.
+  // A copy's own row offers only Unassign, which deletes it.
+  const canAllocate = !card.isTestCopy && (!isAssigned || testPlayers.length > 0);
+  const choosable = isAssigned ? [] : players;
 
   return (
     <tr className="border-b border-gilt-dark/50 align-top">
@@ -25,6 +37,11 @@ export function CardAssignmentRow({ card, players }: { card: CardAssignment; pla
         <span className="ml-2 font-display text-[10px] uppercase tracking-widest text-parchment-dim">
           {TIER_LABEL[card.tier]}
         </span>
+        {card.isTestCopy ? (
+          <span className="ml-2 rounded border border-amber-400/60 px-1 font-display text-[10px] uppercase tracking-widest text-amber-400">
+            Test copy
+          </span>
+        ) : null}
       </td>
 
       <td className="py-2 pr-3 font-body text-sm">
@@ -43,9 +60,11 @@ export function CardAssignmentRow({ card, players }: { card: CardAssignment; pla
       </td>
 
       <td className="py-2">
+        <div className="flex flex-col gap-1">
         {isAssigned ? (
           <form action={unassignSpellCardAction}>
             <input type="hidden" name="cardId" value={card.cardId} />
+            {card.isTestCopy ? <input type="hidden" name="instanceId" value={card.instanceId} /> : null}
             <button
               type="submit"
               className="rounded-md border-2 border-gilt-dark bg-transparent px-3 py-1 font-display text-xs uppercase tracking-widest text-parchment-dim hover:border-gilt hover:text-parchment"
@@ -53,7 +72,8 @@ export function CardAssignmentRow({ card, players }: { card: CardAssignment; pla
               Unassign
             </button>
           </form>
-        ) : state.status === "mark_warning" ? (
+        ) : null}
+        {!canAllocate ? null : state.status === "mark_warning" ? (
           <MarkWarning cardId={card.cardId} warning={state} players={players} formAction={formAction} isPending={isPending} />
         ) : (
           <form action={formAction} className="flex flex-col gap-1 sm:flex-row sm:items-center">
@@ -67,11 +87,20 @@ export function CardAssignmentRow({ card, players }: { card: CardAssignment; pla
               <option value="" disabled>
                 Choose a player…
               </option>
-              {players.map((player) => (
+              {choosable.map((player) => (
                 <option key={player.id} value={player.id}>
                   {player.displayName ?? player.email}
                 </option>
               ))}
+              {testPlayers.length > 0 ? (
+                <optgroup label="Test Players (gets a test copy)">
+                  {testPlayers.map((player) => (
+                    <option key={player.id} value={player.id}>
+                      {player.displayName ?? player.email}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
             </select>
             <button
               type="submit"
@@ -91,6 +120,7 @@ export function CardAssignmentRow({ card, players }: { card: CardAssignment; pla
             {state.message}
           </p>
         ) : null}
+        </div>
       </td>
     </tr>
   );

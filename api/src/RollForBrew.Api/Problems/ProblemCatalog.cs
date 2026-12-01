@@ -126,6 +126,8 @@ public static class ProblemCatalog
         ["target_cast_not_found"] = (ProblemClass.Missing, "The target cast is not in this round."),
         ["no_pending_swap_decision"] = (ProblemClass.State, "You have no keep-or-swap decision waiting."),
         ["room_not_found"] = (ProblemClass.Missing, "Room not found."),
+        ["invalid_mark_choice"] = (ProblemClass.Input, "The Stale Biscuit choice must be target or beneficiary."),
+        ["test_room_not_found"] = (ProblemClass.Missing, "The Test Room was not found."),
     };
 
     public static ProblemException FromRefusal(CommandRefusal e) =>

@@ -11,7 +11,6 @@ import {
   closeRoundAs,
   declareInAs,
   startRoundAs,
-  drawCardAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises the
@@ -61,50 +60,6 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
       .from("spell_deck_instances")
       .select("*", { count: "exact", head: true });
     expect(count).toBe(71);
-  });
-
-  it("resolve_card_swap keeping the new card reshuffles the old one back to in_deck", async () => {
-    const { client, googleSub } = await signUpSignInAndEnter("swap-keep-new");
-    const oldInstanceId = await forceHold(admin, googleSub, "Lucky Sip");
-    const { error: drawErr } = await drawCardAs(client, "nat20");
-    expect(drawErr).toBeNull();
-
-    const { error } = await client.rpc("resolve_card_swap", { p_keep_new: true });
-    expect(error).toBeNull();
-
-    const { data: oldInstance } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("id", oldInstanceId)
-      .single();
-    expect(oldInstance).toEqual({ location: "in_deck", held_by_player: null });
-
-    const { data: myCards } = await client.rpc("get_my_spell_cards");
-    expect(myCards).toHaveLength(1);
-    expect((myCards as { location: string; card_name: string }[])[0]!.location).toBe("held");
-  });
-
-  it("resolve_card_swap keeping the old card reshuffles the new one back to in_deck", async () => {
-    const { client, googleSub } = await signUpSignInAndEnter("swap-keep-old");
-    await forceHold(admin, googleSub, "Lucky Sip");
-    const { data: drawData, error: drawErr } = await drawCardAs(client, "nat20");
-    expect(drawErr).toBeNull();
-    const [drawRow] = drawData;
-    const newInstanceId = drawRow!.instance_id;
-
-    const { error } = await client.rpc("resolve_card_swap", { p_keep_new: false });
-    expect(error).toBeNull();
-
-    const { data: newInstance } = await admin
-      .from("spell_deck_instances")
-      .select("location, held_by_player")
-      .eq("id", newInstanceId)
-      .single();
-    expect(newInstance).toEqual({ location: "in_deck", held_by_player: null });
-
-    const { data: myCards } = await client.rpc("get_my_spell_cards");
-    expect(myCards).toHaveLength(1);
-    expect((myCards as { card_name: string }[])[0]!.card_name).toBe("Lucky Sip");
   });
 
   it("casting a self-targeted flat-modifier card composes into roundModifierEffects and discards the card", async () => {

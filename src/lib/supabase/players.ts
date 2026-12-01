@@ -29,10 +29,19 @@ export async function getIsAdmin(supabase: SupabaseClient, playerId: string): Pr
 export type RealPlayer = { id: string; displayName: string | null; email: string };
 
 export async function getRealPlayers(supabase: SupabaseClient): Promise<RealPlayer[]> {
+  return playersWhere(supabase, false);
+}
+
+/** The Test Players (the Test Room's fixed roster), for the admin card page's test copies (#644). */
+export async function getTestPlayers(supabase: SupabaseClient): Promise<RealPlayer[]> {
+  return playersWhere(supabase, true);
+}
+
+async function playersWhere(supabase: SupabaseClient, isTest: boolean): Promise<RealPlayer[]> {
   const { data, error } = await supabase
     .from("players")
     .select("id, display_name, email")
-    .eq("is_test", false)
+    .eq("is_test", isTest)
     .order("display_name")
     .order("email");
 

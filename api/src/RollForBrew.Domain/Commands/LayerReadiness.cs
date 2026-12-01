@@ -7,8 +7,13 @@ namespace RollForBrew.Domain.Commands;
 public enum LayerHoldKind { PendingDie, DeferredTarget, CompelledCast, RevoltPick }
 
 /// <summary>One thing keeping a rolled Layer from finalizing, and who it waits on. A Revolt
-/// Pick waits on nobody until everyone has rolled, because the picker is the lowest roller.</summary>
-public sealed record LayerHold(LayerHoldKind Kind, IReadOnlyList<string> WaitingOn);
+/// Pick waits on nobody until everyone has rolled, because the picker is the lowest roller.
+/// <paramref name="CastIds"/> are the casts that hold it, which stall recovery releases (#561);
+/// a Compelled Cast hold has none, because it waits on a cast not yet made.</summary>
+public sealed record LayerHold(LayerHoldKind Kind, IReadOnlyList<string> WaitingOn, IReadOnlyList<Guid>? CastIds = null)
+{
+    public IReadOnlyList<Guid> Casts => CastIds ?? [];
+}
 
 /// <summary>Where a Layer is: the one place that knows what holds a Layer (#465). A new hold
 /// kind is one entry in <see cref="LayerReadiness.Of"/>.</summary>
@@ -51,10 +56,10 @@ public static class LayerReadiness
         if (layer == 0)
         {
             var pendingDie = ctx.Casts.Where(c => c.EffectKind == "dice_modifier" && !c.CastInputs.Has("dice_roll")).ToList();
-            if (pendingDie.Count > 0) holds.Add(new LayerHold(LayerHoldKind.PendingDie, Casters(pendingDie)));
+            if (pendingDie.Count > 0) holds.Add(new LayerHold(LayerHoldKind.PendingDie, Casters(pendingDie), Ids(pendingDie)));
 
             var deferred = ctx.Casts.Where(c => c.EffectKind == "forced_reroll" && c.TargetPending && !c.Negated && c.ReactionWindowId is null).ToList();
-            if (deferred.Count > 0) holds.Add(new LayerHold(LayerHoldKind.DeferredTarget, Casters(deferred)));
+            if (deferred.Count > 0) holds.Add(new LayerHold(LayerHoldKind.DeferredTarget, Casters(deferred), Ids(deferred)));
 
             var owed = OwedCompelledActions(ctx, clr);
             if (owed.Count > 0) holds.Add(new LayerHold(LayerHoldKind.CompelledCast, owed));
@@ -66,12 +71,14 @@ public static class LayerReadiness
             {
                 var picker = rolled.Count < expected.Count ? null
                     : rolled.OrderBy(r => r.Value).ThenBy(r => r.PlayerId, StringComparer.Ordinal).FirstOrDefault()?.PlayerId;
-                holds.Add(new LayerHold(LayerHoldKind.RevoltPick, picker is null ? [] : [picker]));
+                holds.Add(new LayerHold(LayerHoldKind.RevoltPick, picker is null ? [] : [picker], Ids(revolt)));
             }
         }
 
         return new LayerState(layer, expected, [.. rolled.Select(r => r.PlayerId)], holds);
     }
+
+    private static List<Guid> Ids(IEnumerable<WorkingCast> casts) => [.. casts.Select(c => c.Id)];
 
     private static List<string> Casters(IEnumerable<WorkingCast> casts) =>
         [.. casts.Select(c => c.CasterId).Distinct().Order(StringComparer.Ordinal)];

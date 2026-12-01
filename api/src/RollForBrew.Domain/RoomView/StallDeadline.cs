@@ -38,7 +38,9 @@ public static class StallDeadline
         return future.Count == 0 ? null : future.Min();
     }
 
-    private static DateTimeOffset? LayerStart(StallClockInput i)
+    /// <summary>When the closed round's current Layer started rolling, as the stall clock counts it.
+    /// <see cref="Commands.StallCheck"/> reads the same rule (#561).</summary>
+    public static DateTimeOffset? LayerStart(StallClockInput i)
     {
         if (i.CurrentLayer > 0) return i.LayerEnteredAt;
         if (i.CompelledStepWaiting) return i.RoundClosedAt;

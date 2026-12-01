@@ -229,17 +229,18 @@ export async function resolvePendingSpellDieManualAction(
 
 export async function resolveCardSwapAction(formData: FormData) {
   const keepNew = formData.get("keepNew") === "true";
-  const rawRoomId = formData.get("roomId");
-  const roomId = typeof rawRoomId === "string" && rawRoomId ? rawRoomId : undefined;
+  const roomId = formData.get("roomId");
+
+  if (typeof roomId !== "string" || !roomId) {
+    throw new Error("resolveCardSwapAction: missing roomId");
+  }
 
   const supabase = await createClient();
   const closedRoundId = await resolveCardSwap(supabase, keepNew, roomId);
 
   if (closedRoundId) {
     await advanceRound(supabase, closedRoundId, "reactionWindowChanged");
-    if (roomId) {
-      await broadcastRoomChanged(supabase, roomId);
-    }
+    await broadcastRoomChanged(supabase, roomId);
   }
 
   revalidateRoundSurfaces();
