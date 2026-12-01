@@ -909,6 +909,7 @@ export interface components {
             instanceId: string;
             recipientPlayerId: string;
             drawRedirectOutcome: null | string;
+            isTestCopy: boolean;
         };
         BackfillEntry: {
             playerId: null | string;
@@ -934,6 +935,7 @@ export interface components {
             heldByPlayer: null | string;
             heldByDisplayName: null | string;
             heldByEmail: null | string;
+            isTestCopy: boolean;
         };
         CardSwapRequest: {
             keepNew: boolean;
@@ -2622,7 +2624,9 @@ export interface operations {
     };
     adminUnassignSpellCard: {
         parameters: {
-            query?: never;
+            query?: {
+                instanceId?: string;
+            };
             header?: never;
             path: {
                 cardId: string;

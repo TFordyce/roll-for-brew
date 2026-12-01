@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin, getRealPlayers } from "@/lib/supabase/players";
+import { getCurrentPlayer, getIsAdmin, getRealPlayers, getTestPlayers } from "@/lib/supabase/players";
 import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
 import { getCardAssignments } from "@/lib/supabase/adminCards";
@@ -24,7 +24,11 @@ export default async function AdminCardsPage() {
     redirect("/");
   }
 
-  const [cards, players] = await Promise.all([getCardAssignments(supabase), getRealPlayers(supabase)]);
+  const [cards, players, testPlayers] = await Promise.all([
+    getCardAssignments(supabase),
+    getRealPlayers(supabase),
+    getTestPlayers(supabase),
+  ]);
 
   return (
     <main className="relative isolate flex min-h-screen flex-col items-center gap-6 bg-tavern-plank p-8">
@@ -34,7 +38,7 @@ export default async function AdminCardsPage() {
 
       <section className="w-full max-w-3xl">
         <CardFrame title={`Catalog (${cards.length} cards)`}>
-          <CardAssignmentTable cards={cards} players={players} />
+          <CardAssignmentTable cards={cards} players={players} testPlayers={testPlayers} />
         </CardFrame>
       </section>
 

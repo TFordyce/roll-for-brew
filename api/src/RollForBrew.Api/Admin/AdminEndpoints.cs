@@ -18,12 +18,15 @@ public static class AdminEndpoints
     public sealed record AllocateRequest(string PlayerId, string? MarkChoice);
 
     /// <summary><paramref name="DrawRedirectOutcome"/> is redirected or fizzled when the
-    /// 'beneficiary' choice ran, otherwise null.</summary>
-    public sealed record AllocationResponse(Guid InstanceId, string RecipientPlayerId, string? DrawRedirectOutcome);
+    /// 'beneficiary' choice ran, otherwise null. <paramref name="IsTestCopy"/> is true when the card
+    /// went to a Test Player as a new test copy (#644); <paramref name="InstanceId"/> is then the copy.</summary>
+    public sealed record AllocationResponse(Guid InstanceId, string RecipientPlayerId, string? DrawRedirectOutcome, bool IsTestCopy);
 
+    /// <summary>One deck instance. A test copy (#644) is its own row, next to the card's real one;
+    /// a copy parked at <c>test_spent</c> is left out.</summary>
     public sealed record CardAssignment(
         Guid CardId, string Name, string Tier, Guid InstanceId, string Location,
-        string? HeldByPlayer, string? HeldByDisplayName, string? HeldByEmail);
+        string? HeldByPlayer, string? HeldByDisplayName, string? HeldByEmail, bool IsTestCopy);
 
     public sealed record DeleteRoundRequest(string? Reason);
 
@@ -41,9 +44,9 @@ public static class AdminEndpoints
             Results.Ok(await store.Filler(http.GetCaller(), s => Allocate(s, cardId, body, ct), ct)))
             .Produces<AllocationResponse>().WithName("adminAllocateSpellCard");
 
-        app.MapDelete("/admin/cards/{cardId:guid}/allocation", async (Guid cardId, HttpContext http, RoomStore store, CancellationToken ct) =>
+        app.MapDelete("/admin/cards/{cardId:guid}/allocation", async (Guid cardId, Guid? instanceId, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
-            await store.Filler(http.GetCaller(), async s => { await Unassign(s, cardId, ct); return 0; }, ct);
+            await store.Filler(http.GetCaller(), async s => { await Unassign(s, cardId, instanceId, ct); return 0; }, ct);
             return Results.NoContent();
         }).Produces(StatusCodes.Status204NoContent).WithName("adminUnassignSpellCard");
 
@@ -71,37 +74,40 @@ public static class AdminEndpoints
     private static async Task<List<CardAssignment>> CardAssignments(StoreSession s, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            select sc.id, sc.name, sc.tier, sdi.id, sdi.location, sdi.held_by_player, p.display_name, p.email
+            select sc.id, sc.name, sc.tier, sdi.id, sdi.location, sdi.held_by_player, p.display_name, p.email, sdi.is_test_copy
               from public.spell_cards sc
               join public.spell_deck_instances sdi on sdi.card_id = sc.id
               left join public.players p on p.id = sdi.held_by_player
-             order by sc.tier, sc.name
+             where not (sdi.is_test_copy and sdi.location = 'test_spent')
+             order by sc.tier, sc.name, sdi.is_test_copy, sdi.id
             """, s.Connection, s.Transaction);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         var rows = new List<CardAssignment>();
         string? Text(int i) => r.IsDBNull(i) ? null : r.GetString(i);
         while (await r.ReadAsync(ct))
-            rows.Add(new CardAssignment(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), Text(5), Text(6), Text(7)));
+            rows.Add(new CardAssignment(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), Text(5), Text(6), Text(7), r.GetBoolean(8)));
         return rows;
     }
 
     /// <summary>SQL <c>admin_allocate_spell_card</c>: reads in SQL's order (the card's instance
     /// row locked first, then the mark through its bridge, which locks the mark's cast row), lets
     /// <see cref="CardAllocation"/> decide, then lands the card with an <c>admin_allocation</c>
-    /// spell_draws row and stamps a spent mark.</summary>
+    /// spell_draws row and stamps a spent mark. A Test Player gets a new test copy instead of the
+    /// real instance (#644), so the real holder is never touched.</summary>
     private static async Task<AllocationResponse> Allocate(StoreSession s, Guid cardId, AllocateRequest body, CancellationToken ct)
     {
         await RequireAdmin(s, "admin_required", ct);
         CardAllocation.RequireMarkChoice(body.MarkChoice);
         var target = body.PlayerId;
-        var targetExists = await Scalar(s, ct, "select exists (select 1 from public.players where id = @id)", ("id", target)) is true;
+        var targetIsTest = await Scalar(s, ct, "select is_test from public.players where id = @id", ("id", target)) as bool?;
+        var targetExists = targetIsTest is not null;
 
         Guid? instance = null;
         string? location = null, holder = null;
         if (targetExists)
         {
             await using var cmd = new NpgsqlCommand(
-                "select id, location, held_by_player from public.spell_deck_instances where card_id = @card limit 1 for update",
+                "select id, location, held_by_player from public.spell_deck_instances where card_id = @card and not is_test_copy limit 1 for update",
                 s.Connection, s.Transaction);
             cmd.Parameters.AddWithValue("card", cardId);
             await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -116,12 +122,18 @@ public static class AdminEndpoints
         string? holderName = null;
         LiveDrawMark? mark = null;
         string? freeSlot = null, heldCard = null;
+        var beneficiaryIsTest = false;
         if (instance is not null && location != "in_deck")
             holderName = await NameOf(s, holder, ct) ?? holder;
-        else if (instance is not null)
+        // A real target stops at RFB07; a Test Player goes on to the mark and hand checks.
+        if (instance is not null && (location == "in_deck" || targetIsTest is true))
         {
             mark = await LockNextDrawMark(s, target, ct);
-            if (mark is not null) freeSlot = await FreeHandSlot(s, mark.BeneficiaryId, ct);
+            if (mark is not null)
+            {
+                freeSlot = await FreeHandSlot(s, mark.BeneficiaryId, ct);
+                beneficiaryIsTest = await Scalar(s, ct, "select is_test from public.players where id = @id", ("id", mark.BeneficiaryId)) is true;
+            }
             heldCard = await Scalar(s, ct, """
                 select sc.name from public.spell_deck_instances sdi
                   join public.spell_cards sc on sc.id = sdi.card_id
@@ -131,16 +143,24 @@ public static class AdminEndpoints
         }
 
         var plan = CardAllocation.Decide(
-            new AllocationFacts(targetExists, instance, location, holderName, mark, freeSlot, heldCard),
+            new AllocationFacts(targetExists, instance, location, holderName, mark, freeSlot, heldCard, targetIsTest is true, beneficiaryIsTest),
             target, body.MarkChoice);
 
-        await Exec(s, ct, "update public.spell_deck_instances set location = @slot, held_by_player = @player where id = @id",
-            ("slot", plan.Slot), ("player", plan.Recipient), ("id", plan.InstanceId));
+        var landed = plan.InstanceId;
+        if (plan.TestCopy)
+            landed = (Guid)(await Scalar(s, ct, """
+                insert into public.spell_deck_instances (card_id, location, held_by_player, is_test_copy)
+                values (@card, @slot, @player, true)
+                returning id
+                """, ("card", cardId), ("slot", plan.Slot), ("player", plan.Recipient)))!;
+        else
+            await Exec(s, ct, "update public.spell_deck_instances set location = @slot, held_by_player = @player where id = @id",
+                ("slot", plan.Slot), ("player", plan.Recipient), ("id", plan.InstanceId));
         var drawId = (Guid)(await Scalar(s, ct, """
             insert into public.spell_draws (player_id, card_instance_id, trigger)
             values (@player, @instance, 'admin_allocation')
             returning id
-            """, ("player", plan.Recipient), ("instance", plan.InstanceId)))!;
+            """, ("player", plan.Recipient), ("instance", landed)))!;
         if (plan.SpendMark is { } cast)
             await Exec(s, ct, """
                 update public.spell_casts
@@ -148,28 +168,56 @@ public static class AdminEndpoints
                                      || jsonb_build_object('consumed_by_draw', @draw, 'draw_redirect_outcome', @outcome::text)
                  where id = @cast
                 """, ("draw", drawId), ("outcome", plan.Outcome!), ("cast", cast));
-        return new AllocationResponse(plan.InstanceId, plan.Recipient, plan.Outcome);
+        return new AllocationResponse(landed, plan.Recipient, plan.Outcome, plan.TestCopy);
     }
 
     /// <summary>SQL <c>admin_unassign_spell_card</c>: a held or pending-swap card back to the deck.
-    /// spell_draws is an append-only history, so it is left alone.</summary>
-    private static async Task Unassign(StoreSession s, Guid cardId, CancellationToken ct)
+    /// spell_draws is an append-only history, so it is left alone. With no
+    /// <paramref name="instanceId"/> it acts on the card's real instance. A test copy (#644) never
+    /// goes back to the deck: it is deleted, with its admin-allocation draw rows.</summary>
+    private static async Task Unassign(StoreSession s, Guid cardId, Guid? instanceId, CancellationToken ct)
     {
         await RequireAdmin(s, "admin_required", ct);
-        await using var cmd = new NpgsqlCommand(
-            "select id, location from public.spell_deck_instances where card_id = @card limit 1 for update", s.Connection, s.Transaction);
+        await using var cmd = new NpgsqlCommand(instanceId is null
+            ? "select id, location, is_test_copy from public.spell_deck_instances where card_id = @card and not is_test_copy limit 1 for update"
+            : "select id, location, is_test_copy from public.spell_deck_instances where card_id = @card and id = @instance for update",
+            s.Connection, s.Transaction);
         cmd.Parameters.AddWithValue("card", cardId);
+        if (instanceId is { } id) cmd.Parameters.AddWithValue("instance", id);
         Guid instance;
         string location;
+        bool copy;
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await r.ReadAsync(ct)) throw new CommandRefusal("card_not_found", "unknown card");
             instance = r.GetGuid(0);
             location = r.GetString(1);
+            copy = r.GetBoolean(2);
         }
-        if (location == "in_deck")
+        if (location is "in_deck" or "test_spent")
             throw new CommandRefusal("card_not_assigned", "that card is not currently assigned to anyone");
-        await Exec(s, ct, "update public.spell_deck_instances set location = 'in_deck', held_by_player = null where id = @id", ("id", instance));
+        if (copy) await RetireTestCopies(s, ct, instance);
+        else await Exec(s, ct, "update public.spell_deck_instances set location = 'in_deck', held_by_player = null where id = @id", ("id", instance));
+    }
+
+    /// <summary>Deletes test copies (#644), one or all, with their draw rows. A copy some Cast Log
+    /// row still references (the foreign key has no ON DELETE action) is parked at
+    /// <c>test_spent</c> instead; End Test Session deletes it once its rounds are gone.</summary>
+    private static async Task RetireTestCopies(StoreSession s, CancellationToken ct, Guid? only = null)
+    {
+        const string Which = "is_test_copy and (@only::uuid is null or id = @only::uuid)";
+        object one = (object?)only ?? DBNull.Value;
+        await Exec(s, ct, $"""
+            delete from public.spell_draws
+             where card_instance_id in (select id from public.spell_deck_instances where {Which})
+            """, ("only", one));
+        await Exec(s, ct, $"""
+            delete from public.spell_deck_instances sdi
+             where {Which}
+               and not exists (select 1 from public.spell_casts sc where sc.card_instance_id = sdi.id)
+            """, ("only", one));
+        await Exec(s, ct, $"update public.spell_deck_instances set location = 'test_spent', held_by_player = null where {Which}",
+            ("only", one));
     }
 
     /// <summary>SQL <c>admin_delete_round</c>: audit row, cascade delete, then the modifier cache
@@ -236,7 +284,8 @@ public static class AdminEndpoints
     }
 
     /// <summary>SQL <c>end_test_session</c>: clears the Test Room's effects and rounds, zeroes its
-    /// modifiers, and clears the caller's own Acting As pointer. Announces the Test Room once.</summary>
+    /// modifiers, and clears the caller's own Acting As pointer. Then every test copy goes (#644),
+    /// after the rounds, so their Cast Log rows no longer hold the copies. Announces the Test Room once.</summary>
     private static async Task<long?> EndTestSession(StoreSession s, CancellationToken ct)
     {
         var caller = await RequireAdmin(s, "admin_required", ct);
@@ -247,6 +296,7 @@ public static class AdminEndpoints
         await Exec(s, ct, "delete from public.rounds where room_id = @room", ("room", room));
         await Exec(s, ct, "update public.room_players set modifier = 0 where room_id = @room", ("room", room));
         await Exec(s, ct, "delete from public.admin_acting_as where admin_player_id = @me", ("me", caller));
+        await RetireTestCopies(s, ct);
         return await s.BumpAndAnnounce(room, Announce.BestEffort, ct);
     }
 

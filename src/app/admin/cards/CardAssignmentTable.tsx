@@ -5,7 +5,15 @@ import { CardAssignmentRow } from "./CardAssignmentRow";
 import type { CardAssignment } from "@/lib/supabase/adminCards";
 import type { RealPlayer } from "@/lib/supabase/players";
 
-export function CardAssignmentTable({ cards, players }: { cards: CardAssignment[]; players: RealPlayer[] }) {
+export function CardAssignmentTable({
+  cards,
+  players,
+  testPlayers,
+}: {
+  cards: CardAssignment[];
+  players: RealPlayer[];
+  testPlayers: RealPlayer[];
+}) {
   const [search, setSearch] = useState("");
 
   const filtered = useMemo(() => {
@@ -35,7 +43,7 @@ export function CardAssignmentTable({ cards, players }: { cards: CardAssignment[
           </thead>
           <tbody>
             {filtered.map((card) => (
-              <CardAssignmentRow key={card.cardId} card={card} players={players} />
+              <CardAssignmentRow key={card.instanceId} card={card} players={players} testPlayers={testPlayers} />
             ))}
           </tbody>
         </table>

@@ -143,7 +143,7 @@ export interface ApiClient {
   resolveCardSwap(roomId: string, keepNew: boolean): Promise<CardSwapResponse>;
   adminGetCardAssignments(): Promise<AdminCardAssignmentRow[]>;
   adminAllocateSpellCard(cardId: string, playerId: string, markChoice: string | null): Promise<AdminAllocationResponse>;
-  adminUnassignSpellCard(cardId: string): Promise<void>;
+  adminUnassignSpellCard(cardId: string, instanceId?: string): Promise<void>;
   adminDeleteRound(roundId: string, reason: string): Promise<CommandResponse>;
   endTestSession(): Promise<CommandResponse>;
   adminBackfillRound(
@@ -283,8 +283,9 @@ export function createApiClient(
     adminGetCardAssignments: () => get<AdminCardAssignmentRow[]>("/admin/card-assignments"),
     adminAllocateSpellCard: async (cardId, playerId, markChoice) =>
       (await (await call("POST", `/admin/cards/${cardId}/allocation`, { playerId, markChoice })).json()) as AdminAllocationResponse,
-    adminUnassignSpellCard: async (cardId) => {
-      await call("DELETE", `/admin/cards/${cardId}/allocation`);
+    adminUnassignSpellCard: async (cardId, instanceId) => {
+      const query = instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : "";
+      await call("DELETE", `/admin/cards/${cardId}/allocation${query}`);
     },
     adminDeleteRound: async (roundId, reason) =>
       (await (await call("POST", `/rounds/${roundId}/admin-delete`, { reason })).json()) as CommandResponse,

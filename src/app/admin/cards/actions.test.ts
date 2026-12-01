@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const allocateSpellCard = vi.fn();
+const unassignSpellCard = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
-vi.mock("@/lib/supabase/adminCards", () => ({ allocateSpellCard, unassignSpellCard: vi.fn() }));
+vi.mock("@/lib/supabase/adminCards", () => ({ allocateSpellCard, unassignSpellCard }));
 
-const { allocateSpellCardAction } = await import("./actions");
+const { allocateSpellCardAction, unassignSpellCardAction } = await import("./actions");
 
 function submit(fields: Record<string, string>) {
   const formData = new FormData();
@@ -63,5 +64,31 @@ describe("allocateSpellCardAction with a live Stale Biscuit mark (issue #471)", 
       status: "error",
       message: "That player no longer has a live Stale Biscuit mark.",
     });
+  });
+});
+
+describe("test copies (issue #644)", () => {
+  beforeEach(() => {
+    allocateSpellCard.mockReset();
+    unassignSpellCard.mockReset();
+  });
+
+  it("says a test copy was made and the real card was not touched", async () => {
+    allocateSpellCard.mockResolvedValue({ recipientPlayerId: "test-player-1", drawRedirectOutcome: null, isTestCopy: true });
+
+    const state = await submit({ cardId: "c1", playerId: "test-player-1" });
+    expect(state).toMatchObject({ status: "notice", message: expect.stringContaining("Test copy created") });
+  });
+
+  it("unassign passes a copy's instance through, and none for a real card", async () => {
+    const form = (fields: Record<string, string>) => {
+      const formData = new FormData();
+      for (const [k, v] of Object.entries(fields)) formData.set(k, v);
+      return formData;
+    };
+    await unassignSpellCardAction(form({ cardId: "c1", instanceId: "copy-1" }));
+    expect(unassignSpellCard).toHaveBeenLastCalledWith({}, "c1", "copy-1");
+    await unassignSpellCardAction(form({ cardId: "c1" }));
+    expect(unassignSpellCard).toHaveBeenLastCalledWith({}, "c1", undefined);
   });
 });

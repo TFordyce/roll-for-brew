@@ -58,6 +58,15 @@ export async function allocateSpellCardAction(
   }
 
   revalidatePath("/admin/cards");
+  if (result.isTestCopy) {
+    return {
+      status: "notice",
+      message:
+        result.drawRedirectOutcome === "fizzled"
+          ? "Test copy created: the marker's hand was full, so the Stale Biscuit fizzled and the target got the copy."
+          : "Test copy created for the Test Player. The real card was not touched.",
+    };
+  }
   if (result.drawRedirectOutcome === "fizzled") {
     return {
       status: "notice",
@@ -73,7 +82,8 @@ export async function unassignSpellCardAction(formData: FormData): Promise<void>
     throw new Error("unassignSpellCardAction: missing cardId");
   }
 
+  const instanceId = formData.get("instanceId");
   const supabase = await createClient();
-  await unassignSpellCard(supabase, cardId);
+  await unassignSpellCard(supabase, cardId, typeof instanceId === "string" && instanceId ? instanceId : undefined);
   revalidatePath("/admin/cards");
 }

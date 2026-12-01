@@ -59,6 +59,7 @@ public static class RatingsModel
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.CardId).HasColumnName("card_id");
+            e.Property(x => x.IsTestCopy).HasColumnName("is_test_copy");
         });
         b.Entity<RatingCard>(e =>
         {
@@ -122,6 +123,7 @@ public sealed class RatingDeckInstance
 {
     public Guid Id { get; set; }
     public Guid CardId { get; set; }
+    public bool IsTestCopy { get; set; }
 }
 
 public sealed class RatingCard

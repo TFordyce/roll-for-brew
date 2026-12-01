@@ -243,7 +243,7 @@ public class AdminHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(holder.PlayerId, mine.GetProperty("heldByPlayer").GetString());
         Assert.Equal($"{holder.PlayerId}@example.test", mine.GetProperty("heldByEmail").GetString());
         var expected = (await api.Db.Scalar<Guid[]>(
-            "select array_agg(sdi.id order by sc.tier, sc.name) from public.spell_cards sc join public.spell_deck_instances sdi on sdi.card_id = sc.id"))!;
+            "select array_agg(sdi.id order by sc.tier, sc.name, sdi.is_test_copy, sdi.id) from public.spell_cards sc join public.spell_deck_instances sdi on sdi.card_id = sc.id"))!;
         var order = rows.Select(r => r.GetProperty("instanceId").GetGuid()).ToList();
         Assert.Equal(expected.Select(g => order.IndexOf(g)).Order(), expected.Select(g => order.IndexOf(g)));
     }

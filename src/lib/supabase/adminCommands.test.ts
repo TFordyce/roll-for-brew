@@ -25,10 +25,10 @@ const api = () =>
     adminGetCardAssignments: vi.fn(async () => [
       {
         cardId: "c1", name: "Kettle", tier: "rare", instanceId: "i1", location: "held",
-        heldByPlayer: "p1", heldByDisplayName: "Pat", heldByEmail: "p@x",
+        heldByPlayer: "p1", heldByDisplayName: "Pat", heldByEmail: "p@x", isTestCopy: false,
       },
     ]),
-    adminAllocateSpellCard: vi.fn(async () => ({ instanceId: "i1", recipientPlayerId: "p2", drawRedirectOutcome: "redirected" })),
+    adminAllocateSpellCard: vi.fn(async () => ({ instanceId: "i1", recipientPlayerId: "p2", drawRedirectOutcome: "redirected", isTestCopy: false })),
     adminUnassignSpellCard: vi.fn(async () => {}),
     adminDeleteRound: vi.fn(async () => ({ version: 3 })),
     endTestSession: vi.fn(async () => ({ version: 4 })),
@@ -50,10 +50,10 @@ describe("admin card wrappers (slice 8, #563)", () => {
   it("allocateSpellCard: rpc when off, API when on", async () => {
     const a = api();
     const off = fake([], [{ recipient_player_id: "p1", draw_redirect_outcome: null }]);
-    expect(await allocateSpellCard(off.supabase, "c1", "p1", undefined, () => a)).toEqual({ recipientPlayerId: "p1", drawRedirectOutcome: null });
+    expect(await allocateSpellCard(off.supabase, "c1", "p1", undefined, () => a)).toEqual({ recipientPlayerId: "p1", drawRedirectOutcome: null, isTestCopy: false });
     expect(off.rpc).toHaveBeenCalledWith("admin_allocate_spell_card", { p_card_id: "c1", p_player_id: "p1", p_mark_choice: null });
     const on = fake(ON);
-    expect(await allocateSpellCard(on.supabase, "c1", "p1", "beneficiary", () => a)).toEqual({ recipientPlayerId: "p2", drawRedirectOutcome: "redirected" });
+    expect(await allocateSpellCard(on.supabase, "c1", "p1", "beneficiary", () => a)).toEqual({ recipientPlayerId: "p2", drawRedirectOutcome: "redirected", isTestCopy: false });
     expect(a.adminAllocateSpellCard).toHaveBeenCalledWith("c1", "p1", "beneficiary");
     expect(on.rpc).not.toHaveBeenCalled();
   });
@@ -72,14 +72,16 @@ describe("admin card wrappers (slice 8, #563)", () => {
   it("unassignSpellCard: rpc when off, API when on, RFB09 shape on refusal", async () => {
     const a = api();
     const off = fake([]);
-    await unassignSpellCard(off.supabase, "c1", () => a);
+    await unassignSpellCard(off.supabase, "c1", undefined, () => a);
     expect(off.rpc).toHaveBeenCalledWith("admin_unassign_spell_card", { p_card_id: "c1" });
     const on = fake(ON);
-    await unassignSpellCard(on.supabase, "c1", () => a);
-    expect(a.adminUnassignSpellCard).toHaveBeenCalledWith("c1");
+    await unassignSpellCard(on.supabase, "c1", undefined, () => a);
+    expect(a.adminUnassignSpellCard).toHaveBeenCalledWith("c1", undefined);
+    await unassignSpellCard(on.supabase, "c1", "copy-1", () => a);
+    expect(a.adminUnassignSpellCard).toHaveBeenLastCalledWith("c1", "copy-1");
     expect(on.rpc).not.toHaveBeenCalled();
     const refuse = () => ({ adminUnassignSpellCard: vi.fn(async () => { throw new ApiError("/x", 409, "card_not_assigned", "d"); }) }) as unknown as ApiClient;
-    await expect(unassignSpellCard(on.supabase, "c1", refuse)).rejects.toMatchObject({ code: "RFB09" });
+    await expect(unassignSpellCard(on.supabase, "c1", undefined, refuse)).rejects.toMatchObject({ code: "RFB09" });
   });
 
   it("card flags read the global row only: a Test Room row alone does not switch them", async () => {

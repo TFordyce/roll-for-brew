@@ -1829,6 +1829,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "instanceId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -2031,7 +2039,8 @@
         "required": [
           "instanceId",
           "recipientPlayerId",
-          "drawRedirectOutcome"
+          "drawRedirectOutcome",
+          "isTestCopy"
         ],
         "type": "object",
         "properties": {
@@ -2047,6 +2056,9 @@
               "null",
               "string"
             ]
+          },
+          "isTestCopy": {
+            "type": "boolean"
           }
         }
       },
@@ -2125,7 +2137,8 @@
           "location",
           "heldByPlayer",
           "heldByDisplayName",
-          "heldByEmail"
+          "heldByEmail",
+          "isTestCopy"
         ],
         "type": "object",
         "properties": {
@@ -2163,6 +2176,9 @@
               "null",
               "string"
             ]
+          },
+          "isTestCopy": {
+            "type": "boolean"
           }
         }
       },
