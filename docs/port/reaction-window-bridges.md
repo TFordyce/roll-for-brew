@@ -61,19 +61,15 @@ The removed bridges keep their `rfb_api` EXECUTE grants (`0160`, `0173`) until t
 
 Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07 UTC (recorded on #560). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback now: the wrappers no longer read the flags, so turning a row off changes nothing. Recovering the SQL path means reverting the #560 code-half PR and deploying.
 
-## SQL-deletion list (#560, after the flip)
+## SQL deleted at #560 (migration 0180)
 
-* Drop `pass_reaction_window`, `vote_skip_reaction_window` and `time_out_reaction_window`, and the four flags' eight rows (global and Test Room).
-* `close_reaction_window` stays while SQL calls it: `open_reaction_window`, `_rr_reopen_or_close_reaction_poll` and `resolve_card_swap` (6b). Revoke its `authenticated` grant once no TS `.rpc` calls it.
-* `get_reaction_window_pending_players` and `get_reaction_window_skip_vote` have no caller left now that the view has moved. Drop them, and revoke `rfb_api`'s grants.
-* `get_open_reaction_window` stays while `stallEnforcement.ts` reads it (slice 7). Revoke `rfb_api`'s grant.
-* `_auto_pass_reaction_window` and `_reaction_skip_threshold` are dead once the vote and the time-out go.
-* `_reaction_window_waiting_on` and `has_passed_reaction_poll` are dead once the functions above go.
-* `_is_reaction_source` and `count_eligible_reaction_holders` stay while these call them: `open_reaction_window` (the kept bridge), `cast_reaction_spell_card` and `resolve_card_swap` (6b), and TS `countEligibleReactionHolders` (stall).
-* Revoke `rfb_api` on `_rr_reopen_or_close_reaction_poll` (`0173`). The function stays for `cast_reaction_spell_card`.
-* `open_reaction_window` stays. See "Kept on purpose" above.
-
-Check `sql-call-graph.md` again before dropping each one.
+* **Dropped:** `pass_reaction_window`, `vote_skip_reaction_window`, `time_out_reaction_window`, `_auto_pass_reaction_window` and `get_reaction_window_pending_players`, and the four flags' eight rows.
+* **Kept**, because reachability over the live bodies still reaches them:
+  * `open_reaction_window`: the deliberate bridge (see "Kept on purpose"), port deferred to #570.
+  * `close_reaction_window`: called by `open_reaction_window` and `_rr_reopen_or_close_reaction_poll`.
+  * `get_open_reaction_window`, `get_reaction_window_skip_vote` and `count_eligible_reaction_holders`: TS stall enforcement (`stallEnforcement.ts`) still reads them. They go with `enforceStall` at #562, and with them `_reaction_window_waiting_on`, `_reaction_skip_threshold`, `has_passed_reaction_poll`, `_is_reaction_source` and `holds_usable_reaction_card`.
+  * `_forfeit_compelled_card` and `_forfeit_untargetable_compelled_reactions`: C# bridges (stall, AdvanceRound).
+* **Grants left for the #570 sweep:** `authenticated` EXECUTE on `close_reaction_window` (no TS `.rpc` calls it now), and `rfb_api` EXECUTE on `get_open_reaction_window`, `get_reaction_window_skip_vote` and `_rr_reopen_or_close_reaction_poll` (C# stopped calling them at #558).
 
 ## Known differences from the SQL path
 

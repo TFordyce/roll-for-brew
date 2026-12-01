@@ -83,11 +83,10 @@ public class ReactionWindowHttpTests(ApiHost api) : IClassFixture<ApiHost>
     }
 
     [Fact]
-    public async Task The_slice_flags_are_seeded_off()
+    public async Task The_slice_flag_rows_are_gone()
     {
-        const string slices = "('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')";
-        Assert.Equal(4, await api.Db.Scalar<long>($"select count(*) from public.port_flags where room_id is null and not enabled and slice in {slices}"));
-        Assert.Equal(0, await api.Db.Scalar<long>($"select count(*) from public.port_flags where enabled and slice in {slices}"));
+        // Retired at #560 (migration 0180): the wrappers call the API only.
+        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')"));
     }
 
     // ---- pass

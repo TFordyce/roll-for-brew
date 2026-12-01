@@ -257,6 +257,36 @@ Both drove the Marked for Brew / Stale Biscuit redirect through a Proxy Roll cri
 | 4 (#553/#554) | `marked-for-brew.test.ts` | admin_proxy_roll: a proxied nat 20 for the target is the caster's draw | `SpellDrawHttpTests.A_proxied_nat_20_for_a_marked_player_is_the_casters_draw` |
 | 4 (#553/#554) | `stale-biscuit.test.ts` | admin_proxy_roll: a proxied nat 20 for the target, drawn by the target, goes to the caster | `SpellDrawHttpTests.A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster` |
 
+## Retired at #560 (migration 0180)
+
+Slice 6's SQL (Reaction Window pass, Skip vote and time-out, the Reaction cast and the card swap) is gone. Every TS test that called it had slice 6 as its subject, or reached it only to read SQL with no app caller, so each is deleted; none was setup-only. `reaction-window-close-on-last-cast`, `reaction-window-close-on-swap`, `reaction-window-pending-players`, `spell-cards-reaction-modifiers` and `persistent-modifier-cards` (its one remaining test) are gone as files.
+
+### Slice-6 tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `reaction-window-close-on-last-cast.test.ts` | closes the window when the sole eligible holder casts their Reaction card (generic effect-loop path) | `ReactionWindowsTests.The_chaining_bump_closes_the_window_when_nobody_is_left` (every cast judges the poll with its card spent through `ReactionWindows.ReopenOrClosePoll`) |
+| `reaction-window-close-on-last-cast.test.ts` | closes the window when the sole eligible holder casts a by-name early-return Reaction card | `ReactionCastHttpTests.Brew_tal_Swap_emits_a_swap_over_caster_and_target_and_the_round_resolves_on_the_swapped_rolls` (Brew-tal Swap is the by-name branch; the round resolving means the window closed), `ReactionWindowsTests.The_chaining_bump_closes_the_window_when_nobody_is_left` |
+| `reaction-window-close-on-last-cast.test.ts` | leaves the window open while another eligible Reaction-card holder remains | `ReactionCastHttpTests.A_chained_cast_with_another_Reaction_Source_left_opens_a_new_poll_round`, `ReactionCastingTests.Another_Reaction_Source_keeps_the_window_open_with_a_new_poll_round` |
+| `reaction-window-close-on-swap.test.ts` | closes the window and hands back the round id when the sole eligible holder swaps their Reaction card away | `ReactionCastHttpTests.Swapping_away_the_last_Reaction_card_closes_the_window_and_names_the_round`, `ReactionCastingTests.Swapping_away_the_last_Reaction_card_closes_the_window` |
+| `reaction-window-close-on-swap.test.ts` | leaves the window open when the resolving player keeps a Reaction card through the swap | `ReactionCastHttpTests.Keeping_the_Reaction_card_leaves_the_window_open` |
+| `reaction-window-close-on-swap.test.ts` | does not close the window while another eligible holder remains | `ReactionCastingTests.Swapping_away_the_last_Reaction_card_closes_the_window` (the close turns on `ReactionWindows.EligibleCount`), `ReactionWindowsTests.A_Reaction_card_holder_is_a_Reaction_Source_and_an_Action_card_holder_is_not` |
+| `reaction-window-pending-players.test.ts` | returns nothing when no reaction window is open | `ReactionWindowsTests.The_view_has_no_window_once_it_closes_or_while_the_round_is_open` (`get_reaction_window_pending_players` had no caller since #558) |
+| `reaction-window-pending-players.test.ts` | lists every eligible holder who hasn't passed yet, and drops each as they pass | `ReactionWindowsTests.The_view_shows_the_viewers_eligibility_their_pass_who_is_waited_on_and_the_Skip_vote`, `ReactionWindowHttpTests.The_room_view_reads_the_window_from_the_snapshot` |
+| `reaction-window-pending-players.test.ts` | resets to the new poll round's eligible holders once a cast reopens the window | `ReactionWindowsTests.A_pass_from_an_earlier_poll_round_does_not_count`, `ReactionCastingTests.Another_Reaction_Source_keeps_the_window_open_with_a_new_poll_round` |
+| `spell-cards-reaction-modifiers.test.ts` | Six Sugars (dice_modifier, Reaction/Self) resolves 1d6 through the reaction window | the cast's rows: `ReactionCastingTests.A_table_wide_Reaction_die_fans_out_over_every_participant_and_rolls_now` (the effect-row loop and its dice); the resolution: `AdvanceRoundScenarioTests` (Six Sugars) |
+| `spell-cards-reaction-modifiers.test.ts` | Mug Shot (set_modifier, Reaction/Opponent) negates a target's modifier through the reaction window | the cast's rows: `ReactionCastingTests.A_redirect_records_nothing_of_its_own_and_points_the_target_cast_at_itself` and the effect-row loop; `set_modifier` resolution: `SpellCastingTests` / `AdvanceRoundScenarioTests.Gaps` |
+| `chosen-pair-roll-transform.test.ts` | Brew-tal Swap cannot target yourself | `ReactionCastingTests.Brew_tal_Swap_needs_an_opponent_who_is_in_the_round` |
+| `effect-invocation.test.ts` | an invocation card cannot invoke another invocation card (RFB49) | `ReactionCastingTests.Invocation_refuses_your_own_cast_for_Brew_merang_and_another_invocation_for_both` |
+| `persistent-modifier-cards.test.ts` | Tea-tally Spent refuses a caster with nothing to spend (RFB44) and a missing amount (RFB45) | `ReactionCastingTests.Tea_tally_Spent_needs_an_amount_and_a_modifier_to_spend` |
+| `spell-cards.test.ts` | resolve_card_swap keeping the new card reshuffles the old one back to in_deck | `ReactionCastingTests.Keeping_the_new_card_returns_the_held_one_and_holds_the_pending_one`, `ReactionCastHttpTests.A_swap_with_no_live_round_only_changes_the_hand` |
+| `spell-cards.test.ts` | resolve_card_swap keeping the old card reshuffles the new one back to in_deck | `ReactionCastHttpTests.Keeping_the_Reaction_card_leaves_the_window_open` (asserts held / in_deck), `ReactionCastingTests.A_swap_with_no_live_round_or_no_open_window_only_changes_the_hand` |
+| `spell-cards-table-wild.test.ts` | Drip Tray (tea_maker_override/highest_modifier) surfaces its mode via get_tea_maker_override | the subject, `get_tea_maker_override`, has no app caller (dead SQL, left for #570); Drip Tray's resolution: `AdvanceRoundScenarioTests.Gaps` (Drip Tray seeded cast) |
+
+C# test `ReactionWindowActingAsTests` (#591, called `pass_reaction_window` directly) is deleted too. Its C# equivalent is `ReactionWindowHttpTests.An_admin_passing_under_acting_as_passes_as_the_test_player`.
+
+No later-slice test was deleted here.
+
 ## Retired at #554 (migration 0171)
 
 Slice 4's SQL (the spell draws) is gone, so tests that called it changed one of two ways:
