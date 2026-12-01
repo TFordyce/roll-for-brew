@@ -4,6 +4,18 @@
 `isPortEnabled(supabase, slice, roomId?)` in `src/lib/api/portFlags.ts` reads it: a room row beats the global row
 (`room_id` null); no row or a read error means off (`.rpc`). A wrapper with no room id sees only the global row.
 
+## Race-guard rows still live (release 2026-12-01b)
+
+After `0182` the table holds 23 rows, all on, that no current build reads. They exist only so the app build that serves during a deploy window keeps calling the API. A later migration, in the release after 2026-12-01b, deletes all of them:
+
+| Rows | Slices | Kept by |
+|---|---|---|
+| 14 (global + Test Room) | `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget`, `spendCourageToken` | `0180` |
+| 2 (global + Test Room) | `stallCheck` | `0181` |
+| 7 (5 global, 2 Test Room) | `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound`, `endTestSession` | `0182` |
+
+The 12 slice-6 rows `0179` kept are deleted by `0180`. The orders, ratings, modifier-adjustment and `getActingAs` wrappers still read `isPortEnabled`, but their slices have no row, so they run their `.rpc`.
+
 ## Adding a flagged wrapper (#538, #565-568)
 
 1. Add the endpoint in `api/` with `.Produces<T>()` and `.WithName("<wrapperName>")`.
@@ -91,4 +103,4 @@ The `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard
 
 ## Retired: stall enforcement (#561, #562)
 
-`GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, in every room. Since #562 neither C# nor TS reads the `stallCheck` flag: the interim `enforceStall` server action and the SQL stall sweeps are deleted (migration `0181`). The Test Room row went on on 1 Dec 2026 and Tom waived the soak. **Race guard:** `0181` leaves the two rows (global + Test Room) as they are, because the previous app build, which can still serve for a minute or two after the migration applies, stands down only where its row is on. A later migration deletes them, in the next release after this drop. See `stall-check-bridges.md`.
+`GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, in every room. Since #562 neither C# nor TS reads the `stallCheck` flag: the interim `enforceStall` server action and the SQL stall sweeps are deleted (migration `0181`). Both rows were on by 21:16 UTC on 1 Dec 2026 (Test Room first) and Tom waived the soak. **Race guard:** `0181` leaves the two rows (global + Test Room) as they are, because the previous app build, which can still serve for a minute or two after the migration applies, stands down only where its row is on. A later migration deletes them, in the next release after this drop. See `stall-check-bridges.md`.

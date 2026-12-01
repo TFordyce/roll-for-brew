@@ -66,6 +66,10 @@ public class RfbApiRoleTests : IAsyncLifetime
             "_rr_active_ward_gate", "_rr_ward_blocks_row", "_rr_reopen_or_close_reaction_poll",
             "admin_get_card_assignments", "admin_allocate_spell_card", "admin_unassign_spell_card",
             "admin_delete_round", "end_test_session",
+            "resolve_stalled_pending_spell_dice", "resolve_stalled_pending_forced_reroll_casts",
+            "resolve_stalled_revolt_picks", "forfeit_stalled_compelled_casts", "auto_decline_stalled_round_replays",
+            "get_open_reaction_window", "get_reaction_window_skip_vote",
+            "_reaction_window_waiting_on", "_reaction_skip_threshold", "has_passed_reaction_poll",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }

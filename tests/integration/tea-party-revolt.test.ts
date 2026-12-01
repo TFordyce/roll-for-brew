@@ -86,16 +86,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     expect(error).toBeNull();
   }
 
-  /** A round where players[0] casts Tea Party Revolt and everyone has rolled layer 0. */
-  async function revoltRound(players: [Player, Player, Player], rolls: [number, number, number]) {
-    const [caster, ...others] = players;
-    const roundId = await startRound(caster, others);
-    await castRevolt(roundId, caster);
-    await closeRound(caster, roundId);
-    for (const [i, p] of players.entries()) await seedRoll(roundId, p.googleSub, rolls[i]!);
-    return roundId;
-  }
-
   /** The Revolt pick as the API writes it (#557 dropped set_tea_party_revolt_target): every outstanding cast gets the target. */
   async function seedPick(picker: Player, roundId: string, target: Player) {
     const { data: ids, error } = await admin.rpc("_revolt_outstanding_casts", { p_round_id: roundId });

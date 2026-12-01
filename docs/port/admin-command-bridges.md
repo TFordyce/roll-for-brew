@@ -7,7 +7,7 @@ Five admin commands run through the C# API. They went behind their own flags at 
 | `adminGetCardAssignments` | `adminCards.ts` `getCardAssignments` | `GET /admin/card-assignments` | `admin_get_card_assignments()` | global only |
 | `adminAllocateSpellCard` | `adminCards.ts` `allocateSpellCard` | `POST /admin/cards/{cardId}/allocation` | `admin_allocate_spell_card(uuid, text, text)` | global only |
 | `adminUnassignSpellCard` | `adminCards.ts` `unassignSpellCard` | `DELETE /admin/cards/{cardId}/allocation` | `admin_unassign_spell_card(uuid)` | global only |
-| `adminDeleteRound` | `adminRounds.ts` `adminDeleteRound` | `POST /rounds/{roundId}/admin-delete` | `admin_delete_round(uuid, text)` | the round's room (`useApiForRound`) |
+| `adminDeleteRound` | `adminRounds.ts` `adminDeleteRound` | `POST /rounds/{roundId}/admin-delete` | `admin_delete_round(uuid, text)` | the round's room (read by `useApiForRound`, deleted with no caller left in release 2026-12-01b) |
 | `endTestSession` | `actingAs.ts` `endTestSession` | `POST /test-room/end-session` | `end_test_session()` | the Test Room, then global |
 
 Migration `0176` seeds all five global rows off, plus Test Room rows for `adminDeleteRound` and `endTestSession`. The three card flags have no room to scope by, because the deck is global. So no Test Room row is seeded for them, since nothing would read it. Allocation returns `{ instanceId, recipientPlayerId, drawRedirectOutcome }`. Round Deletion and End Test Session return `{ version }`.

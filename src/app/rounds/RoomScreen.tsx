@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRoomView, useRoomViewStore } from "@/lib/room/roomViewContext";
-import type { RoomView } from "@/lib/room/roomViewStore";
 import { lastDripNotice } from "@/lib/game/lastDrip";
 import { SKIP_VOTE_GRACE_MS } from "@/lib/game/skipVote";
 import type { MenuEntry } from "@/lib/supabase/menu";
