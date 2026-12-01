@@ -92,3 +92,7 @@ Slices `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow` a
 ## Reaction casts and the card swap (#559, human step, not run by the agent)
 
 Slices `castReactionSpellCard` and `resolveCardSwap`, seeded off by migration `0175`, globally and for the Test Room. `castReactionSpellCard` (`reactionWindow.ts`) decides with `useApiForRound`. `resolveCardSwap` (`spellCards.ts`) has no round, so it decides by room with `isPortEnabled(…, roomId)`, and with no room id it stays on the `.rpc`. Either way the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `reaction-cast-bridges.md`.
+
+## Admin commands (#563, human step, not run by the agent)
+
+Slices `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound` and `endTestSession`, seeded off by migration `0176`. The three card flags have no round and no room, because the deck is global. So their wrappers in `adminCards.ts` read the global row only, and no Test Room row is seeded for them. `adminDeleteRound` (`adminRounds.ts`) decides with `useApiForRound`. `endTestSession` (`actingAs.ts`) acts only on the Test Room, so the Test Room's row decides, then the global row. Flip SQL, rollback and the bridges: `admin-command-bridges.md`.
