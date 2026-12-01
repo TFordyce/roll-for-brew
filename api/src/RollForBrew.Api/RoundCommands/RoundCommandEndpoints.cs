@@ -24,19 +24,19 @@ public static class RoundCommandEndpoints
             .Produces<StartRoundResponse>().WithName("startRound");
 
         app.MapPost("/rounds/{roundId:guid}/declaration", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, roundId, (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: false), ct))
+            AsActor(http, store, roundId, (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: false), ct))
             .Produces<CommandResponse>().WithName("declareIn");
 
         app.MapPost("/rounds/{roundId:guid}/declaration/late", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, null, (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: true), ct))
+            AsActor(http, store, roundId, (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: true), ct))
             .Produces<CommandResponse>().WithName("declareInLate");
 
         app.MapDelete("/rounds/{roundId:guid}/declaration", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, roundId, (s, me) => RoundLifecycle.Withdraw(s, roundId, me), ct))
+            AsActor(http, store, roundId, (s, me) => RoundLifecycle.Withdraw(s, roundId, me), ct))
             .Produces<CommandResponse>().WithName("withdrawDeclaration");
 
         app.MapPost("/rounds/{roundId:guid}/close", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, roundId, (s, me) => RoundLifecycle.Close(s, roundId, me), ct))
+            AsActor(http, store, roundId, (s, me) => RoundLifecycle.Close(s, roundId, me), ct))
             .Produces<CommandResponse>().WithName("closeRound");
 
         // The caller has already decided the round stalled; like the SQL it replaces, this only applies it.
@@ -60,16 +60,15 @@ public static class RoundCommandEndpoints
 
     private static IResult Respond(CommandOutcome<bool> outcome) => Results.Ok(new CommandResponse(outcome.Version));
 
-    /// <summary>The actor is the validated JWT's player, resolved by SQL inside the round lock
-    /// (Acting As included). <paramref name="actorRound"/> is the round SQL passed to
-    /// <c>current_player_id</c>: every command but Late Declare resolves with it (Acting As needs the round);
-    /// <c>declare_in_late</c> (0068) calls the bare form.</summary>
+    /// <summary>The actor is the validated JWT's player, resolved by SQL inside the round lock with the
+    /// round, so an admin Acting As in the Test Room acts as their puppet. Late Declare too, though
+    /// <c>declare_in_late</c> (0068) used the bare form, which locked an admin out of late-declaring a puppet.</summary>
     private static async Task<IResult> AsActor(
-        HttpContext http, RoomStore store, Guid roundId, Guid? actorRound,
+        HttpContext http, RoomStore store, Guid roundId,
         Func<RoundSnapshot?, string, Decision<bool>> decide, CancellationToken ct) =>
         Respond(await store.Advance(http.GetCaller(), roundId, async (round, s) =>
         {
-            var me = await s.CurrentPlayerId(actorRound, ct: ct);
+            var me = await s.CurrentPlayerId(roundId, ct: ct);
             return await RoomStore.CommandUnderLock(s, round, snap => decide(snap, me), ct);
         }, ct));
 

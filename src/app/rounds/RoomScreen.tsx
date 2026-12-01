@@ -20,6 +20,7 @@ import {
   startRoundAction,
   withdrawDeclarationAction,
 } from "@/app/rounds/actions";
+import { DeclarationForm } from "@/app/rounds/DeclarationForm";
 import { RoundReplayPrompt } from "@/app/rounds/RoundReplayPrompt";
 import { RoundReveal, type RoundRevealParticipant } from "@/app/rounds/RoundReveal";
 import { shouldClearRevealHold, type HeldReveal } from "@/app/rounds/revealHold";
@@ -392,10 +393,14 @@ export function RoomScreen({
               ) : null}
 
               {viewer.panels.lateDeclare && active ? (
-                <form action={declareInLateAction} className="mt-4">
-                  <input type="hidden" name="roundId" value={active.roundId} />
-                  <SubmitButton className={PRIMARY_BUTTON}>Add me in!</SubmitButton>
-                </form>
+                <DeclarationForm
+                  action={declareInLateAction}
+                  roundId={active.roundId}
+                  className="mt-4"
+                  buttonClassName={PRIMARY_BUTTON}
+                >
+                  Add me in!
+                </DeclarationForm>
               ) : null}
             </div>
           ) : active ? (
@@ -432,17 +437,25 @@ export function RoomScreen({
                 ) : null}
 
                 {viewer.canDeclare ? (
-                  <form action={declareInAction} className="mt-4">
-                    <input type="hidden" name="roundId" value={active.roundId} />
-                    <SubmitButton className={PRIMARY_BUTTON}>I&rsquo;m in</SubmitButton>
-                  </form>
+                  <DeclarationForm
+                    action={declareInAction}
+                    roundId={active.roundId}
+                    className="mt-4"
+                    buttonClassName={PRIMARY_BUTTON}
+                  >
+                    I&rsquo;m in
+                  </DeclarationForm>
                 ) : null}
 
                 {viewer.canWithdraw ? (
-                  <form action={withdrawDeclarationAction} className="mt-4">
-                    <input type="hidden" name="roundId" value={active.roundId} />
-                    <SubmitButton className={SECONDARY_BUTTON}>Not in after all</SubmitButton>
-                  </form>
+                  <DeclarationForm
+                    action={withdrawDeclarationAction}
+                    roundId={active.roundId}
+                    className="mt-4"
+                    buttonClassName={SECONDARY_BUTTON}
+                  >
+                    Not in after all
+                  </DeclarationForm>
                 ) : null}
 
                 {viewer.isStarter ? (

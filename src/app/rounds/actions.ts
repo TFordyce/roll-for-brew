@@ -36,8 +36,10 @@ import {
 import {
   isStaleRoundError,
   maybeRecordPendingSpellDraw,
+  resolveDeclarationError,
   resolveSpellCastError,
   revalidateRoundSurfaces,
+  type DeclarationActionState,
   type SpellCastActionState,
 } from "@/app/rounds/roundActionHelpers";
 
@@ -60,7 +62,9 @@ export async function startRoundAction(formData: FormData) {
   revalidateRoundSurfaces();
 }
 
-export async function declareInAction(formData: FormData) {
+// A refused declaration answers an inline error the form shows (as a refused cast does), not the
+// error boundary; a stale-round race just refreshes the room.
+export async function declareInAction(_prev: DeclarationActionState, formData: FormData): Promise<DeclarationActionState> {
   const roundId = formData.get("roundId");
   if (typeof roundId !== "string" || !roundId) {
     throw new Error("declareInAction: missing roundId");
@@ -70,13 +74,14 @@ export async function declareInAction(formData: FormData) {
   try {
     await declareIn(supabase, roundId);
   } catch (error) {
-    if (!isStaleRoundError(error)) throw error;
+    return resolveDeclarationError(error);
   }
 
   revalidateRoundSurfaces();
+  return { status: "idle" };
 }
 
-export async function declareInLateAction(formData: FormData) {
+export async function declareInLateAction(_prev: DeclarationActionState, formData: FormData): Promise<DeclarationActionState> {
   const roundId = formData.get("roundId");
   if (typeof roundId !== "string" || !roundId) {
     throw new Error("declareInLateAction: missing roundId");
@@ -86,16 +91,15 @@ export async function declareInLateAction(formData: FormData) {
   try {
     await declareInLate(supabase, roundId);
   } catch (error) {
-    if (!isStaleRoundError(error)) throw error;
-    revalidateRoundSurfaces();
-    return;
+    return resolveDeclarationError(error);
   }
   await advanceRound(supabase, roundId, "lateDeclared");
 
   revalidateRoundSurfaces();
+  return { status: "idle" };
 }
 
-export async function withdrawDeclarationAction(formData: FormData) {
+export async function withdrawDeclarationAction(_prev: DeclarationActionState, formData: FormData): Promise<DeclarationActionState> {
   const roundId = formData.get("roundId");
   if (typeof roundId !== "string" || !roundId) {
     throw new Error("withdrawDeclarationAction: missing roundId");
@@ -105,10 +109,11 @@ export async function withdrawDeclarationAction(formData: FormData) {
   try {
     await withdrawDeclaration(supabase, roundId);
   } catch (error) {
-    if (!isStaleRoundError(error)) throw error;
+    return resolveDeclarationError(error);
   }
 
   revalidateRoundSurfaces();
+  return { status: "idle" };
 }
 
 export async function closeRoundAction(formData: FormData) {
