@@ -81,6 +81,44 @@ public class RoundLifecycleHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(1, await Declared(round, target));
         Assert.Equal(0, await Declared(round, admin));
     }
+    [Fact]
+    public async Task An_admin_late_declaring_under_acting_as_declares_the_player_they_act_for()
+    {
+        var admin = await api.Db.AddUser($"actas-admin-{Interlocked.Increment(ref _seq)}", admin: true);
+        var target = await User("actas-target");
+        var room = Guid.NewGuid();
+        var round = Guid.NewGuid();
+        await api.Db.Execute($"""
+            insert into public.rooms (id, date, is_test) values ('{room}', date '2031-01-01' + {Interlocked.Increment(ref _seq)}, true);
+            insert into public.room_players (room_id, player_id, modifier) values ('{room}', '{target.PlayerId}', 0);
+            insert into public.rounds (id, room_id, started_by, status, closed_at) values ('{round}', '{room}', '{admin.PlayerId}', 'closed', now());
+            insert into public.admin_acting_as (admin_player_id, acting_as_player_id) values ('{admin.PlayerId}', '{target.PlayerId}');
+            """);
+
+        var res = await Send(admin, HttpMethod.Post, $"/rounds/{round}/declaration/late");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal(1, await Declared(round, target));
+        Assert.Equal(0, await Declared(round, admin));
+    }
+
+    [Fact]
+    public async Task Acting_as_does_not_reach_a_late_declare_outside_the_test_room()
+    {
+        var t = await Open("closed");
+        var admin = await api.Db.AddUser($"actas-admin-{Interlocked.Increment(ref _seq)}", admin: true);
+        await api.Db.Execute($"""
+            insert into public.room_players (room_id, player_id, modifier) values ('{t.Room}', '{admin.PlayerId}', 0);
+            insert into public.admin_acting_as (admin_player_id, acting_as_player_id) values ('{admin.PlayerId}', '{t.Guest.PlayerId}');
+            """);
+
+        var res = await Send(admin, HttpMethod.Post, $"/rounds/{t.Round}/declaration/late");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal(1, await Declared(t.Round, admin));
+        Assert.Equal(0, await Declared(t.Round, t.Guest));
+    }
+
     // ---- start
 
     [Fact]
