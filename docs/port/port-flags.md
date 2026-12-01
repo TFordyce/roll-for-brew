@@ -85,13 +85,9 @@ Slices `castSpellCard`, `setSpellCastTarget` and `endActiveEffect`, seeded off b
 
 Slices `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken`, seeded off by migration `0173`, globally and for the Test Room. The wrappers in `src/lib/supabase/spellCasts.ts` and `reactionWindow.ts` decide with `useApiForRound`, so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridge: `spell-dice-bridges.md`.
 
-## Reaction Window lifecycle (#558, human step, not run by the agent)
+## Retiring: Reaction Windows, Reaction casts and the card swap (#558, #559, #560)
 
-Slices `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow` and `closeReactionWindow`, seeded off by migration `0174`, globally and for the Test Room. The wrappers in `src/lib/supabase/reactionWindow.ts` decide with `useApiForRound`, so the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `reaction-window-bridges.md`.
-
-## Reaction casts and the card swap (#559, human step, not run by the agent)
-
-Slices `castReactionSpellCard` and `resolveCardSwap`, seeded off by migration `0175`, globally and for the Test Room. `castReactionSpellCard` (`reactionWindow.ts`) decides with `useApiForRound`. `resolveCardSwap` (`spellCards.ts`) has no round, so it decides by room with `isPortEnabled(…, roomId)`, and with no room id it stays on the `.rpc`. Either way the Test Room row switches only that room, and it must be flipped on before the global row matters there. Flip SQL, rollback and the bridges: `reaction-cast-bridges.md`.
+The six wrappers behind `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow`, `closeReactionWindow`, `castReactionSpellCard` and `resolveCardSwap` call the API only and read no flag. All six were flipped on 29 Nov 2026 (Test Room rows from about 21:30 UTC, global at about 22:07 UTC; recorded on #560) and Tom waived the soak. The rows and the SQL they used to fall back to stay until the #560 drop PR deletes them, and turning a row off changes nothing. To roll back, revert the #560 code-half PR. See `reaction-window-bridges.md` and `reaction-cast-bridges.md`.
 
 ## Admin commands (#563, human step, not run by the agent)
 

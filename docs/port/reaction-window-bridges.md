@@ -1,6 +1,6 @@
 # Reaction Window lifecycle: flags and bridges (slice 6a, #558)
 
-Four Reaction Window commands run through the C# API, each behind its own flag: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Merging changes nothing for players. With no row, or with the row off, every wrapper keeps its SQL `.rpc`. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
+Four Reaction Window commands run through the C# API: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Since #560 the wrappers call the API only and read no flag. The flag rows and SQL functions below stay until the #560 drop PR, but nothing in the app reads or calls them. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
 
 | Flag (`port_flags.slice`) | Wrapper (`reactionWindow.ts`) | Endpoint | SQL it replaces |
 |---|---|---|---|
@@ -9,9 +9,9 @@ Four Reaction Window commands run through the C# API, each behind its own flag: 
 | `timeOutReactionWindow` | `timeOutReactionWindow` | `POST /rounds/{id}/reaction-window/time-out` | `time_out_reaction_window(uuid)` |
 | `closeReactionWindow` | `closeReactionWindow` | `POST /rounds/{id}/reaction-windows/{windowId}/close` | `close_reaction_window(uuid)` (stall recovery) |
 
-Migration `0174` seeds all four rows off, globally and for the Test Room. Pass, Skip vote and close return `{ closed, version }`. The time-out returns `{ playerIds, version }`, where `playerIds` lists who was auto-passed. Every endpoint takes the round-row lock, then the window's own row lock (`for update`), as SQL did. That way each one serialises with the SQL Reaction casts, which take only the window lock. The C# Reaction cast and card swap (slice 6b, `reaction-cast-bridges.md`) take both locks in the same order. A call that writes bumps `rooms.version` and sends `room-changed` in the same transaction (ADR 0011, ADR 0012). A call that writes nothing, such as a repeat pass or vote, or a time-out with no open window, bumps nothing.
+Migration `0174` seeded all four rows off, globally and for the Test Room. Pass, Skip vote and close return `{ closed, version }`. The time-out returns `{ playerIds, version }`, where `playerIds` lists who was auto-passed. Every endpoint takes the round-row lock, then the window's own row lock (`for update`), as SQL did. That way each one serialises with the SQL Reaction casts, which take only the window lock. The C# Reaction cast and card swap (slice 6b, `reaction-cast-bridges.md`) take both locks in the same order. A call that writes bumps `rooms.version` and sends `room-changed` in the same transaction (ADR 0011, ADR 0012). A call that writes nothing, such as a repeat pass or vote, or a time-out with no open window, bumps nothing.
 
-`closeReactionWindow` now takes the round id, because the flag is round-scoped. The SQL path still ignores it.
+`closeReactionWindow` takes the round id, because the endpoint is addressed by round.
 
 ## What C# decides
 
@@ -57,29 +57,9 @@ It was already a bridge from stall exclusion (#550). This slice adds the auto-pa
 
 The removed bridges keep their `rfb_api` EXECUTE grants (`0160`, `0173`) until the drop PR. Revoking them in `0174` would break the API revision that is still serving until this one deploys. The SQL functions themselves stay: TS still calls `get_open_reaction_window` (stall enforcement), and `cast_reaction_spell_card` still calls `_rr_reopen_or_close_reaction_poll`.
 
-## Flip and rollback (human steps, outside play hours)
+## Flip history
 
-Preconditions: the API is deployed with this slice, `NEXT_PUBLIC_API_URL` is set, and the API's `CORS_ORIGINS` includes the app origin. Every flag here is round-scoped, so a room row beats the global row. The Test Room row is seeded off, so flip it on first. The global flip alone would leave the Test Room on SQL.
-
-```sql
--- 1. Test Room first. Play a round there with a Reaction card held and pass with it. In another
---    round, wait 30 s and Skip-vote past a silent holder. Let one window time out (5 minutes).
-update public.port_flags set enabled = true
- where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')
-   and room_id in (select id from public.rooms where is_test);
-
--- 2. Then global.
-update public.port_flags set enabled = true
- where room_id is null
-   and slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow');
-```
-
-Rollback is instant and needs no deploy. It is safe mid-window because both paths write the same rows: passes, votes, window status and poll round.
-
-```sql
-update public.port_flags set enabled = false
- where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow');
-```
+Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07 UTC (recorded on #560). Tom waived the 5-play-day soak for this slice and the rest of spec #533. There is no rollback now: the wrappers no longer read the flags, so turning a row off changes nothing. Recovering the SQL path means reverting the #560 code-half PR and deploying.
 
 ## SQL-deletion list (#560, after the flip)
 

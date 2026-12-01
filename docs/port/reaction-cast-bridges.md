@@ -1,18 +1,17 @@
 # Reaction casts and the card swap: flags and bridges (slice 6b, #559)
 
-Two commands run through the C# API, each behind its own flag: casting a Reaction card into the round's open Reaction Window, and settling a keep-or-swap decision. Merging changes nothing for players. With no row, or with the row off, each wrapper keeps its SQL `.rpc`.
+Two commands run through the C# API: casting a Reaction card into the round's open Reaction Window, and settling a keep-or-swap decision. Since #560 both wrappers call the API only and read no flag. The flag rows and SQL functions below stay until the #560 drop PR, but nothing in the app reads or calls them.
 
 | Flag (`port_flags.slice`) | Wrapper | Endpoint | SQL it replaces |
 |---|---|---|---|
 | `castReactionSpellCard` | `castReactionSpellCard` (`reactionWindow.ts`) | `POST /rounds/{id}/reaction-casts` | `cast_reaction_spell_card(uuid, text, uuid, integer)` |
 | `resolveCardSwap` | `resolveCardSwap` (`spellCards.ts`) | `POST /rooms/{roomId}/card-swap` | `resolve_card_swap(boolean, uuid)` |
 
-Migration `0175` seeds both rows off, globally and for the Test Room.
+Migration `0175` seeded both rows off, globally and for the Test Room.
 
-* **The cast** returns `{ castId, version }`. `castId` is the cast's first row, as SQL returned it, or null for a card that wrote none. The flag is round-scoped (`useApiForRound`).
+* **The cast** returns `{ castId, version }`. `castId` is the cast's first row, as SQL returned it, or null for a card that wrote none.
 * **The swap** returns `{ closedRoundId, version }`. `closedRoundId` is the round whose window the swap closed, or null.
-  * It has no round, so its wrapper reads the flag by room (`isPortEnabled(…, roomId)`).
-  * With no room id the wrapper stays on the `.rpc`. That is the SQL path that skips the window check. The only caller, `SpellCardPanel`, always sends one.
+  * It has no round, so it is addressed by room. `resolveCardSwapAction` refuses a form with no room id; the only form, in `SpellCardPanel`, always sends one.
 
 Both endpoints take the round-row lock, then the window's row lock, as slice 6a does. The swap locks the room's live round (open or closed), if there is one. Each call bumps `rooms.version` and sends `room-changed` in the same transaction (ADR 0011, ADR 0012).
 
@@ -51,28 +50,9 @@ These SQL helpers now have C# copies:
 
 **Removed: none.** The kept bridge from slice 6a, `open_reaction_window`, is untouched.
 
-## Flip and rollback (human steps, outside play hours)
+## Flip history
 
-Preconditions: the API is deployed with this slice, `NEXT_PUBLIC_API_URL` is set, and the API's `CORS_ORIGINS` includes the app origin. A room row beats the global row. The Test Room rows are seeded off, so flip them on first. The global flip alone would leave the Test Room on SQL.
-
-```sql
--- 1. Test Room first. In a round there: cast Brew-tal Swap at a target, counter an Action cast with
---    a CARD Reaction (Saving Steep), and swap away a held Reaction card while a window is open.
-update public.port_flags set enabled = true
- where slice in ('castReactionSpellCard', 'resolveCardSwap')
-   and room_id in (select id from public.rooms where is_test);
-
--- 2. Then global.
-update public.port_flags set enabled = true
- where room_id is null and slice in ('castReactionSpellCard', 'resolveCardSwap');
-```
-
-Rollback is instant and needs no deploy. It is safe mid-window, because both paths write the same rows: casts, deck locations, window status and poll round.
-
-```sql
-update public.port_flags set enabled = false
- where slice in ('castReactionSpellCard', 'resolveCardSwap');
-```
+Flipped on 29 Nov 2026: Test Room rows at about 21:30 UTC, global at about 22:07 UTC (recorded on #560). Tom waived the soak. There is no rollback now: the wrappers no longer read the flags. Recovering the SQL path means reverting the #560 code-half PR and deploying.
 
 ## SQL-deletion list (#560, after the flip)
 
@@ -100,4 +80,4 @@ Check `sql-call-graph.md` again before dropping each one.
 * **Version bumps.**
   * On the SQL path, neither command sent a `room-changed` of its own. The server action's `broadcastRoomChanged` sent an unversioned one.
   * On the API path, every call that writes sends one, versioned. A swap with no live round still bumps, because the hand changed. The action's follow-up send still goes.
-  * Remove the follow-up with the `.rpc` branch at #560.
+  * #560 kept the follow-up: it is redundant now but harmless (one extra refetch). Removing it from every slice-5/6 action is left to the #570 sweep.
