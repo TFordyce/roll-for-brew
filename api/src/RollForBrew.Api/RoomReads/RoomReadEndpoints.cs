@@ -45,7 +45,7 @@ public static class RoomReadEndpoints
 
         app.MapGet("/rooms/{roomId:guid}/active-round", async (Guid roomId, HttpContext http, RoomStore store, CancellationToken ct) =>
             Results.Ok(new ActiveRoundResponse(await store.Read(http.GetCaller(), s =>
-                Summaries(s.Db).Where(r => r.RoomId == roomId && (r.Status == "open" || r.Status == "closed")).SingleOrDefaultAsync(ct), ct))))
+                Summaries(s.Db.Rounds.Where(r => r.RoomId == roomId && (r.Status == "open" || r.Status == "closed"))).SingleOrDefaultAsync(ct), ct))))
             .Produces<ActiveRoundResponse>().WithName("getActiveRound");
 
         // Today's room's modifier for each player, 0 when they are not in it (get_todays_modifiers).
@@ -65,7 +65,7 @@ public static class RoomReadEndpoints
 
         app.MapGet("/rounds/{roundId:guid}", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
-            var round = await store.Read(http.GetCaller(), s => Summaries(s.Db).Where(r => r.Id == roundId).SingleOrDefaultAsync(ct), ct)
+            var round = await store.Read(http.GetCaller(), s => Summaries(s.Db.Rounds.Where(r => r.Id == roundId)).SingleOrDefaultAsync(ct), ct)
                 ?? throw RoundNotFound();
             return Results.Ok(round);
         }).Produces<RoundSummaryResponse>().WithName("getRound");
@@ -109,8 +109,9 @@ public static class RoomReadEndpoints
         return app;
     }
 
-    private static IQueryable<RoundSummaryResponse> Summaries(RfbDbContext db) =>
-        db.Rounds.AsNoTracking().Select(r => new RoundSummaryResponse(r.Id, r.RoomId, r.StartedBy, r.Status, r.StartedAt, r.ClosedAt, r.CurrentLayer));
+    /// <summary>Filter <paramref name="rounds"/> first: EF cannot translate a filter on the projected record.</summary>
+    private static IQueryable<RoundSummaryResponse> Summaries(IQueryable<RollForBrew.Api.Data.Schema.Round> rounds) =>
+        rounds.AsNoTracking().Select(r => new RoundSummaryResponse(r.Id, r.RoomId, r.StartedBy, r.Status, r.StartedAt, r.ClosedAt, r.CurrentLayer));
 
     private static ProblemException RoundNotFound() => new("round_not_found", ProblemClass.Missing, "Round not found.");
 }

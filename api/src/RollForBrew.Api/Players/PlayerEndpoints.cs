@@ -28,7 +28,7 @@ public static class PlayerEndpoints
     {
         app.MapGet("/players/{playerId}", async (string playerId, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
-            var player = await store.Read(http.GetCaller(), s => Players(s.Db).Where(p => p.Id == playerId).SingleOrDefaultAsync(ct), ct)
+            var player = await store.Read(http.GetCaller(), s => Players(s.Db.Players.AsNoTracking().Where(p => p.Id == playerId)).SingleOrDefaultAsync(ct), ct)
                 ?? throw new ProblemException("player_not_found", ProblemClass.Missing, "Player not found.");
             return Results.Ok(player);
         }).Produces<PlayerResponse>().WithName("getPlayer");
@@ -100,8 +100,6 @@ public static class PlayerEndpoints
 
     private static IQueryable<PlayerResponse> Players(IQueryable<Player> q) =>
         q.Select(p => new PlayerResponse(p.Id, p.DisplayName, p.Email, p.AvatarUrl, p.IsAdmin, p.IsTest));
-
-    private static IQueryable<PlayerResponse> Players(RfbDbContext db) => Players(db.Players.AsNoTracking());
 
     private static ProblemException Invalid(string code, string title) => new(code, ProblemClass.Input, title);
 }
