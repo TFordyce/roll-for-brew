@@ -34,7 +34,7 @@ C# owns every check and write the SQL did: state and race checks, the starter an
 
 ## SQL deleted at #552 (migration 0169)
 
-The soak passed (16–20 Nov, confirmed on #552). #631 removed the `.rpc` branches and the TS actions' extra `broadcastRoomChanged` after each command. Migration `0169` drops the nine functions in the table above and their `port_flags` rows. `auto_decline_stalled_round_replays` stays until the stall slice. `round_has_any_rolls` is a read and stays.
+The soak passed (16–20 Nov, confirmed on #552). #631 removed the `.rpc` branches and the TS actions' extra `broadcastRoomChanged` after each command. Migration `0169` drops the nine functions in the table above and their `port_flags` rows. `auto_decline_stalled_round_replays` stays until the stall slice. `round_has_any_rolls` is a read and stayed; #663 moved it to `GET /rounds/{id}/has-rolls` ([postgrest-callers.md](postgrest-callers.md)).
 
 The integration suite sets up rounds with `startRoundAs`, `declareInAs` and `closeRoundAs` (`tests/integration/setup.ts`), which write the same rows as the service role. `closeRoundAs` calls the two close-time bridges, so `0169` grants them to `service_role` too. Tests whose subject was this slice are deleted; the parity audit lists them with their C# equivalents.
 

@@ -78,6 +78,30 @@ export type AdminAllocationResponse =
 type BackfillResponse =
   paths["/rounds/backfill"]["post"]["responses"][200]["content"]["application/json"];
 
+type Json<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { "application/json": infer T } } } } }
+  ? T
+  : never;
+
+export type PlayerResponse = Json<"/players/{playerId}">;
+export type UsualDrinkResponse = Json<"/players/{playerId}/usual-drinks">[number];
+export type SettingsResponse = Json<"/me/settings">;
+export type RosterEntryResponse = Json<"/rooms/{roomId}/roster">[number];
+export type RoundSummaryResponse = Json<"/rounds/{roundId}">;
+export type LayerRollersResponse = Json<"/rounds/{roundId}/layers/{layer}/rollers">;
+export type RecentRoundResponse = Json<"/rounds/recent">[number];
+export type PlayerModifierResponse = Json<"/rooms/today/modifiers">[number];
+export type CatalogCardResponse = Json<"/spell-cards">[number];
+export type InDeckCardResponse = Json<"/rooms/{roomId}/in-deck-spell-cards">[number];
+export type CollectionCardResponse = Json<"/players/{playerId}/spell-collection">[number];
+export type CupsMadeEntryResponse = Json<"/stats/cups-made">[number];
+export type RoundsLostEntryResponse = Json<"/stats/rounds-lost">[number];
+export type LossPercentageEntryResponse = Json<"/stats/loss-percentage">[number];
+export type ModifierPeakEntryResponse = Json<"/stats/modifier-peak">[number];
+export type RoomHistoryEntryResponse = Json<"/stats/rooms">[number];
+export type RoomRoundEntryResponse = Json<"/stats/rooms/{roomId}/rounds">[number];
+export type RoomAdjustmentEntryResponse = Json<"/stats/rooms/{roomId}/adjustments">[number];
+export type StatsWindowParam = "all_time" | "last_30_days";
+
 /** A refusal from the API: its problem+json `code` and `detail`, for wrappers that switch on them. */
 export class ApiError extends Error {
   constructor(
@@ -150,6 +174,42 @@ export interface ApiClient {
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
   ): Promise<BackfillResponse>;
+  // #663: the reads (and two own-row writes) that were PostgREST calls.
+  getPlayer(playerId: string): Promise<PlayerResponse>;
+  listPlayers(filter: { isTest?: boolean; ids?: string[] }): Promise<PlayerResponse[]>;
+  getUsualDrinks(playerId: string): Promise<UsualDrinkResponse[]>;
+  setMyUsualDrink(drinkType: string, drink: { milk: string; sugar: string; decaf: boolean }): Promise<void>;
+  getMySettings(): Promise<SettingsResponse>;
+  setMySettings(rollInputMode: string): Promise<void>;
+  getRoomRoster(roomId: string): Promise<RosterEntryResponse[]>;
+  getTestRoom(): Promise<{ roomId: string | null }>;
+  getActiveRound(roomId: string): Promise<{ round: RoundSummaryResponse | null }>;
+  getTodaysModifiers(playerIds: string[]): Promise<PlayerModifierResponse[]>;
+  getRound(roundId: string): Promise<RoundSummaryResponse>;
+  getRoundHasAnyRolls(roundId: string): Promise<{ hasAnyRolls: boolean }>;
+  getLayerRollers(roundId: string, layer: number): Promise<LayerRollersResponse>;
+  listRecentRounds(limit: number): Promise<RecentRoundResponse[]>;
+  getSpellCardCatalog(): Promise<CatalogCardResponse[]>;
+  getInDeckSpellCards(roomId: string): Promise<InDeckCardResponse[]>;
+  getPlayerSpellCollection(playerId: string): Promise<CollectionCardResponse[]>;
+  getCupsMadeLeaderboard(window: StatsWindowParam): Promise<CupsMadeEntryResponse[]>;
+  getRoundsLostLeaderboard(window: StatsWindowParam): Promise<RoundsLostEntryResponse[]>;
+  getLossPercentageLeaderboard(window: StatsWindowParam): Promise<LossPercentageEntryResponse[]>;
+  getModifierPeakLeaderboard(window: StatsWindowParam): Promise<ModifierPeakEntryResponse[]>;
+  getRoomHistory(): Promise<RoomHistoryEntryResponse[]>;
+  getRoomRounds(roomId: string): Promise<RoomRoundEntryResponse[]>;
+  getRoomAdjustments(roomId: string): Promise<RoomAdjustmentEntryResponse[]>;
+  getBrewRatingAverage(playerId: string, window: StatsWindowParam): Promise<{ averageScore: number | string | null }>;
+}
+
+function query(params: Record<string, string | number | boolean | string[] | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    for (const v of Array.isArray(value) ? value : [value]) search.append(key, String(v));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
 }
 
 export function createApiClient(
@@ -292,6 +352,36 @@ export function createApiClient(
     endTestSession: async () => (await (await call("POST", "/test-room/end-session")).json()) as CommandResponse,
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
+    getPlayer: (playerId) => get(`/players/${encodeURIComponent(playerId)}`),
+    listPlayers: ({ isTest, ids }) => get(`/players${query({ isTest, ids })}`),
+    getUsualDrinks: (playerId) => get(`/players/${encodeURIComponent(playerId)}/usual-drinks`),
+    setMyUsualDrink: async (drinkType, drink) => {
+      await call("PUT", `/me/usual-drinks/${encodeURIComponent(drinkType)}`, drink);
+    },
+    getMySettings: () => get("/me/settings"),
+    setMySettings: async (rollInputMode) => {
+      await call("PUT", "/me/settings", { rollInputMode });
+    },
+    getRoomRoster: (roomId) => get(`/rooms/${roomId}/roster`),
+    getTestRoom: () => get("/rooms/test"),
+    getActiveRound: (roomId) => get(`/rooms/${roomId}/active-round`),
+    getTodaysModifiers: (playerIds) => get(`/rooms/today/modifiers${query({ ids: playerIds })}`),
+    getRound: (roundId) => get(`/rounds/${roundId}`),
+    getRoundHasAnyRolls: (roundId) => get(`/rounds/${roundId}/has-rolls`),
+    getLayerRollers: (roundId, layer) => get(`/rounds/${roundId}/layers/${layer}/rollers`),
+    listRecentRounds: (limit) => get(`/rounds/recent${query({ limit })}`),
+    getSpellCardCatalog: () => get("/spell-cards"),
+    getInDeckSpellCards: (roomId) => get(`/rooms/${roomId}/in-deck-spell-cards`),
+    getPlayerSpellCollection: (playerId) => get(`/players/${encodeURIComponent(playerId)}/spell-collection`),
+    getCupsMadeLeaderboard: (window) => get(`/stats/cups-made${query({ window })}`),
+    getRoundsLostLeaderboard: (window) => get(`/stats/rounds-lost${query({ window })}`),
+    getLossPercentageLeaderboard: (window) => get(`/stats/loss-percentage${query({ window })}`),
+    getModifierPeakLeaderboard: (window) => get(`/stats/modifier-peak${query({ window })}`),
+    getRoomHistory: () => get("/stats/rooms"),
+    getRoomRounds: (roomId) => get(`/stats/rooms/${roomId}/rounds`),
+    getRoomAdjustments: (roomId) => get(`/stats/rooms/${roomId}/adjustments`),
+    getBrewRatingAverage: (playerId, window) =>
+      get(`/stats/brew-rating/${encodeURIComponent(playerId)}${query({ window })}`),
   };
 }
 

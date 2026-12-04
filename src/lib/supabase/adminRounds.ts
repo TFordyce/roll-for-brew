@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError, apiClientFor, type ApiClient } from "@/lib/api/client";
-import { unwrapJoinedPlayer } from "./playerRow";
 
 export type AdminRoundListing = {
   id: string;
@@ -15,37 +14,24 @@ export type AdminRoundListing = {
   cupsMade: number | null;
 };
 
-export async function listRecentRounds(supabase: SupabaseClient, limit = 50): Promise<AdminRoundListing[]> {
-  const { data, error } = await supabase
-    .from("rounds")
-    .select(
-      `id, room_id, status, started_at, cups_made,
-       room:rooms(date),
-       started_by_player:players!rounds_started_by_fkey(display_name, email),
-       brewer:players!rounds_brewer_id_fkey(display_name, email)`,
-    )
-    .order("started_at", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => {
-    const room = unwrapJoinedPlayer(row.room as { date: string } | { date: string }[] | null);
-    const startedBy = unwrapJoinedPlayer(row.started_by_player);
-    const brewer = unwrapJoinedPlayer(row.brewer);
-    return {
-      id: row.id as string,
-      roomId: row.room_id as string,
-      roomDate: room?.date ?? "",
-      status: row.status as AdminRoundListing["status"],
-      startedAt: row.started_at as string,
-      startedByDisplayName: startedBy?.display_name ?? null,
-      startedByEmail: startedBy?.email ?? "",
-      brewerDisplayName: brewer?.display_name ?? null,
-      brewerEmail: brewer?.email ?? null,
-      cupsMade: (row.cups_made as number | null) ?? null,
-    };
-  });
+export async function listRecentRounds(
+  supabase: SupabaseClient,
+  limit = 50,
+  api: () => ApiClient = () => apiClientFor(supabase),
+): Promise<AdminRoundListing[]> {
+  const rows = await api().listRecentRounds(limit);
+  return rows.map((row) => ({
+    id: row.id,
+    roomId: row.roomId,
+    roomDate: row.roomDate ?? "",
+    status: row.status as AdminRoundListing["status"],
+    startedAt: row.startedAt,
+    startedByDisplayName: row.startedByDisplayName,
+    startedByEmail: row.startedByEmail,
+    brewerDisplayName: row.brewerDisplayName,
+    brewerEmail: row.brewerEmail,
+    cupsMade: row.cupsMade === null ? null : Number(row.cupsMade),
+  }));
 }
 
 const SQL_STATE: Record<string, string> = {

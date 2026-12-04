@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { RoomView } from "@/lib/room/roomViewStore";
-import { getCurrentLayerRollerIds, getExpectedLayerRollerIds } from "@/lib/supabase/stall";
+import { getLayerRollers } from "@/lib/supabase/stall";
 import { getInDeckSpellCards, type InDeckSpellCard } from "@/lib/supabase/spellCards";
 import { RollForOthers, type PendingRoller } from "@/app/admin/test-room/RollForOthers";
 
@@ -24,10 +24,7 @@ export function LiveRollForOthers({ view }: { view: RoomView }) {
     let cancelled = false;
     const supabase = createClient();
     (async () => {
-      const [expectedIds, rolledIds] = await Promise.all([
-        getExpectedLayerRollerIds(supabase, roundId, layer),
-        getCurrentLayerRollerIds(supabase, roundId),
-      ]);
+      const { expectedIds, rolledIds } = await getLayerRollers(supabase, roundId, layer);
       const names = new Map(room.roster.map((r) => [r.playerId, r]));
       const pending = [...expectedIds]
         .filter((id) => id !== viewer.playerId && !rolledIds.has(id))

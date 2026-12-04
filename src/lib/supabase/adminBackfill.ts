@@ -7,14 +7,12 @@ export type BackfillLayer = BackfillRollEntry[];
 export async function getTodaysModifiers(
   supabase: SupabaseClient,
   playerIds: string[],
+  api: () => ApiClient = () => apiClientFor(supabase),
 ): Promise<Record<string, number>> {
   if (playerIds.length === 0) return {};
 
-  const { data, error } = await supabase.rpc("get_todays_modifiers", { p_player_ids: playerIds });
-  if (error) throw error;
-
-  const rows = (data ?? []) as { player_id: string; modifier: number }[];
-  return Object.fromEntries(rows.map((row) => [row.player_id, row.modifier]));
+  const rows = await api().getTodaysModifiers(playerIds);
+  return Object.fromEntries(rows.map((row) => [row.playerId, Number(row.modifier)]));
 }
 
 export async function adminBackfillRound(

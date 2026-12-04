@@ -34,7 +34,7 @@ export async function updateRollInputModeAction(
     throw new Error("updateRollInputModeAction: not authenticated");
   }
 
-  await setRollInputMode(supabase, current.playerId, mode as RollInputMode);
+  await setRollInputMode(supabase, mode as RollInputMode);
   revalidatePath("/settings");
   return { status: "saved" };
 }
@@ -66,7 +66,7 @@ export async function updateUsualDrinkAction(
     throw new Error("updateUsualDrinkAction: not authenticated");
   }
 
-  await setUsualDrink(supabase, current.playerId, drinkType as DrinkType, milk as Milk, sugar as Sugar, decaf);
+  await setUsualDrink(supabase, drinkType as DrinkType, milk as Milk, sugar as Sugar, decaf);
   revalidatePath("/settings");
   return { status: "saved", drinkType: drinkType as DrinkType };
 }

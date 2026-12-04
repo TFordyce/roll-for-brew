@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiClientFor, type ApiClient } from "@/lib/api/client";
 
 export type RollInputMode = "in_app_only" | "manual_only" | "both";
 
@@ -6,28 +7,21 @@ export const ROLL_INPUT_MODES: RollInputMode[] = ["in_app_only", "manual_only", 
 
 const DEFAULT_ROLL_INPUT_MODE: RollInputMode = "in_app_only";
 
+type ApiFactory = () => Pick<ApiClient, "getMySettings" | "setMySettings">;
+const defaultApi = (supabase: SupabaseClient): ApiFactory => () => apiClientFor(supabase);
+
+/** The signed-in player's own roll input mode. Settings are only ever the caller's own (#663). */
 export async function getRollInputMode(
   supabase: SupabaseClient,
-  playerId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<RollInputMode> {
-  const { data, error } = await supabase
-    .from("player_settings")
-    .select("roll_input_mode")
-    .eq("player_id", playerId)
-    .maybeSingle();
-
-  if (error) throw error;
-  return (data?.roll_input_mode as RollInputMode | undefined) ?? DEFAULT_ROLL_INPUT_MODE;
+  return ((await api().getMySettings()).rollInputMode as RollInputMode | null) ?? DEFAULT_ROLL_INPUT_MODE;
 }
 
 export async function setRollInputMode(
   supabase: SupabaseClient,
-  playerId: string,
   mode: RollInputMode,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
-  const { error } = await supabase
-    .from("player_settings")
-    .upsert({ player_id: playerId, roll_input_mode: mode, updated_at: new Date().toISOString() });
-
-  if (error) throw error;
+  await api().setMySettings(mode);
 }

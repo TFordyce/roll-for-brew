@@ -870,12 +870,399 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/players/{playerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlayer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPlayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/players/{playerId}/usual-drinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getUsualDrinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/usual-drinks/{drinkType}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setMyUsualDrink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMySettings"];
+        put: operations["setMySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{roomId}/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoomRoster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTestRoom"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{roomId}/active-round": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getActiveRound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/today/modifiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTodaysModifiers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/has-rolls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoundHasAnyRolls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/{roundId}/layers/{layer}/rollers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLayerRollers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rounds/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRecentRounds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spell-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSpellCardCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{roomId}/in-deck-spell-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getInDeckSpellCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/players/{playerId}/spell-collection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlayerSpellCollection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/cups-made": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCupsMadeLeaderboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/rounds-lost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoundsLostLeaderboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/loss-percentage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLossPercentageLeaderboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/modifier-peak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getModifierPeakLeaderboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoomHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/rooms/{roomId}/rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoomRounds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/rooms/{roomId}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoomAdjustments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/brew-rating/{playerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBrewRatingAverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         ActingAsResponse: {
             actingAsPlayerId: null | string;
+        };
+        ActiveRoundResponse: {
+            round: null | components["schemas"]["RoundSummaryResponse"];
         };
         ActiveRoundView: {
             /** Format: uuid */
@@ -924,6 +1311,10 @@ export interface components {
             /** Format: uuid */
             roundId: string;
         };
+        BrewRatingAverageResponse: {
+            /** Format: double */
+            averageScore: null | number | string;
+        };
         CardAssignment: {
             /** Format: uuid */
             cardId: string;
@@ -959,6 +1350,27 @@ export interface components {
             /** Format: int64 */
             version: null | number | string;
         };
+        CatalogCardResponse: {
+            /** Format: uuid */
+            cardId: string;
+            name: string;
+            tier: string;
+            edition: string;
+        };
+        CollectionCardResponse: {
+            /** Format: uuid */
+            cardId: string;
+            name: string;
+            castingTime: null | string;
+            target: null | string;
+            tier: string;
+            effectText: null | string;
+            /** Format: int32 */
+            drawCount: number | string;
+            /** Format: int32 */
+            myRating: null | number | string;
+            isCastEligible: boolean;
+        };
         CommandResponse: {
             /** Format: int64 */
             version: null | number | string;
@@ -982,6 +1394,13 @@ export interface components {
             giverPlayerId: string;
             giverDisplayName: string;
             dice: string;
+        };
+        CupsMadeEntry: {
+            playerId: string;
+            displayName: null | string;
+            email: string;
+            /** Format: int64 */
+            cupsMade: number | string;
         };
         DeleteRoundRequest: {
             reason: null | string;
@@ -1035,6 +1454,9 @@ export interface components {
             /** Format: int32 */
             layer: number | string;
         };
+        HasRollsResponse: {
+            hasAnyRolls: boolean;
+        };
         HeldCard: {
             /** Format: uuid */
             instanceId: string;
@@ -1057,17 +1479,43 @@ export interface components {
             brewerId: null | string;
             brewerName: null | string;
         };
+        InDeckCardResponse: {
+            /** Format: uuid */
+            cardId: string;
+            name: string;
+            tier: string;
+            target: string;
+            castingTime: string;
+            edition: string;
+        };
         JsonObject: Record<string, never>;
         LastDripPreviewRow: {
             targetPlayerId: null | string;
             reason: null | string;
             passedOver: null | components["schemas"]["PassedOverRow"][];
         };
+        LayerRollersResponse: {
+            /** Format: int32 */
+            layer: number | string;
+            expectedRollerIds: string[];
+            rolledIds: string[];
+        };
         LogRequest: {
             targetPlayerId: string;
             /** Format: int32 */
             delta: number | string;
             reason: null | string;
+        };
+        LossPercentageEntry: {
+            playerId: string;
+            displayName: null | string;
+            email: string;
+            /** Format: int64 */
+            roundsPlayed: number | string;
+            /** Format: int64 */
+            roundsLost: number | string;
+            /** Format: double */
+            lossPercentage: number | string;
         };
         ManualDrawRequest: {
             /** Format: uuid */
@@ -1089,6 +1537,13 @@ export interface components {
             sugar: null | string;
             decaf: boolean;
             noPreferenceSet: boolean;
+        };
+        ModifierPeakEntry: {
+            playerId: string;
+            displayName: null | string;
+            email: string;
+            /** Format: int64 */
+            peakModifier: number | string;
         };
         MyRatingResponse: {
             /** Format: int32 */
@@ -1164,6 +1619,19 @@ export interface components {
             otherCount: number | string;
             catalogNames: string[];
         };
+        PlayerModifierResponse: {
+            playerId: string;
+            /** Format: int32 */
+            modifier: number | string;
+        };
+        PlayerResponse: {
+            id: string;
+            displayName: null | string;
+            email: string;
+            avatarUrl: null | string;
+            isAdmin: boolean;
+            isTest: boolean;
+        };
         ProxyRollRequest: {
             playerId: string;
             /** Format: int32 */
@@ -1225,6 +1693,23 @@ export interface components {
             compelled: boolean;
             stackInResolutionOrder: components["schemas"]["ReactionStackRow"][];
         };
+        RecentRoundResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            roomId: string;
+            /** Format: date */
+            roomDate: null | string;
+            status: string;
+            /** Format: date-time */
+            startedAt: string;
+            startedByDisplayName: null | string;
+            startedByEmail: string;
+            brewerDisplayName: null | string;
+            brewerEmail: null | string;
+            /** Format: int32 */
+            cupsMade: null | number | string;
+        };
         RecordDrawRequest: {
             trigger: string;
         };
@@ -1240,6 +1725,29 @@ export interface components {
             /** Format: int64 */
             version: null | number | string;
         };
+        RoomAdjustmentEntry: {
+            /** Format: uuid */
+            adjustmentId: string;
+            /** Format: date-time */
+            createdAt: null | string;
+            /** Format: int32 */
+            delta: number | string;
+            reason: string;
+            actorId: string;
+            actorDisplayName: null | string;
+            actorEmail: string;
+            targetId: string;
+            targetDisplayName: null | string;
+            targetEmail: string;
+        };
+        RoomHistoryEntry: {
+            /** Format: uuid */
+            roomId: string;
+            /** Format: date */
+            date: null | string;
+            /** Format: int64 */
+            resolvedRoundCount: number | string;
+        };
         RoomPart: {
             /** Format: uuid */
             roomId: string;
@@ -1254,6 +1762,22 @@ export interface components {
             namesByPlayerId: {
                 [key: string]: string;
             };
+        };
+        RoomRoundEntry: {
+            /** Format: uuid */
+            roundId: string;
+            /** Format: date-time */
+            resolvedAt: null | string;
+            /** Format: int32 */
+            cupsMade: number | string;
+            starterId: string;
+            starterDisplayName: null | string;
+            starterEmail: string;
+            brewerId: string;
+            brewerDisplayName: null | string;
+            brewerEmail: string;
+            hasProxyRoll: boolean;
+            backfilled: boolean;
         };
         RoomViewResponse: {
             /** Format: int64 */
@@ -1272,6 +1796,36 @@ export interface components {
             effectBadges: components["schemas"]["EffectBadge"][];
             joined: boolean;
         };
+        RosterEntryResponse: {
+            playerId: string;
+            displayName: null | string;
+            email: string;
+            avatarUrl: null | string;
+            /** Format: int32 */
+            modifier: number | string;
+            isTest: boolean;
+        };
+        RoundsLostEntry: {
+            playerId: string;
+            displayName: null | string;
+            email: string;
+            /** Format: int64 */
+            roundsLost: number | string;
+        };
+        RoundSummaryResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            roomId: string;
+            startedBy: string;
+            status: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            closedAt: null | string;
+            /** Format: int32 */
+            currentLayer: number | string;
+        };
         ScoreRequest: {
             /** Format: int32 */
             score: null | number | string;
@@ -1279,8 +1833,19 @@ export interface components {
         SetActingAsRequest: {
             targetPlayerId: null | string;
         };
+        SetSettingsRequest: {
+            rollInputMode: null | string;
+        };
         SetTargetRequest: {
             targetPlayerId: string;
+        };
+        SettingsResponse: {
+            rollInputMode: null | string;
+        };
+        SetUsualDrinkRequest: {
+            milk: null | string;
+            sugar: null | string;
+            decaf: null | boolean;
         };
         SkipVoteRow: {
             /** Format: date-time */
@@ -1312,6 +1877,10 @@ export interface components {
         SubmitOrderRequest: {
             drinkType: null | string;
         };
+        TestRoomResponse: {
+            /** Format: uuid */
+            roomId: null | string;
+        };
         TiedParticipantView: {
             playerId: string;
             displayName: null | string;
@@ -1327,6 +1896,12 @@ export interface components {
             playerIds: string[];
             /** Format: int64 */
             version: null | number | string;
+        };
+        UsualDrinkResponse: {
+            drinkType: string;
+            milk: string;
+            sugar: string;
+            decaf: boolean;
         };
         ViewerPart: {
             playerId: string;
@@ -2686,6 +3261,554 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+        };
+    };
+    getPlayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerResponse"];
+                };
+            };
+        };
+    };
+    listPlayers: {
+        parameters: {
+            query?: {
+                isTest?: boolean;
+                ids?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerResponse"][];
+                };
+            };
+        };
+    };
+    getUsualDrinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsualDrinkResponse"][];
+                };
+            };
+        };
+    };
+    setMyUsualDrink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drinkType: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUsualDrinkRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+        };
+    };
+    setMySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getRoomRoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterEntryResponse"][];
+                };
+            };
+        };
+    };
+    getTestRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestRoomResponse"];
+                };
+            };
+        };
+    };
+    getActiveRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveRoundResponse"];
+                };
+            };
+        };
+    };
+    getTodaysModifiers: {
+        parameters: {
+            query?: {
+                ids?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerModifierResponse"][];
+                };
+            };
+        };
+    };
+    getRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundSummaryResponse"];
+                };
+            };
+        };
+    };
+    getRoundHasAnyRolls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HasRollsResponse"];
+                };
+            };
+        };
+    };
+    getLayerRollers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: string;
+                layer: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayerRollersResponse"];
+                };
+            };
+        };
+    };
+    listRecentRounds: {
+        parameters: {
+            query?: {
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentRoundResponse"][];
+                };
+            };
+        };
+    };
+    getSpellCardCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogCardResponse"][];
+                };
+            };
+        };
+    };
+    getInDeckSpellCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InDeckCardResponse"][];
+                };
+            };
+        };
+    };
+    getPlayerSpellCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionCardResponse"][];
+                };
+            };
+        };
+    };
+    getCupsMadeLeaderboard: {
+        parameters: {
+            query?: {
+                window?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CupsMadeEntry"][];
+                };
+            };
+        };
+    };
+    getRoundsLostLeaderboard: {
+        parameters: {
+            query?: {
+                window?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundsLostEntry"][];
+                };
+            };
+        };
+    };
+    getLossPercentageLeaderboard: {
+        parameters: {
+            query?: {
+                window?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LossPercentageEntry"][];
+                };
+            };
+        };
+    };
+    getModifierPeakLeaderboard: {
+        parameters: {
+            query?: {
+                window?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModifierPeakEntry"][];
+                };
+            };
+        };
+    };
+    getRoomHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomHistoryEntry"][];
+                };
+            };
+        };
+    };
+    getRoomRounds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomRoundEntry"][];
+                };
+            };
+        };
+    };
+    getRoomAdjustments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomAdjustmentEntry"][];
+                };
+            };
+        };
+    };
+    getBrewRatingAverage: {
+        parameters: {
+            query?: {
+                window?: string;
+            };
+            header?: never;
+            path: {
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrewRatingAverageResponse"];
                 };
             };
         };

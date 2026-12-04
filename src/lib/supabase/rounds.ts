@@ -41,10 +41,12 @@ export async function declareInLate(supabase: SupabaseClient, roundId: string, a
   await api().declareInLate(roundId);
 }
 
-export async function roundHasAnyRolls(supabase: SupabaseClient, roundId: string): Promise<boolean> {
-  const { data, error } = await supabase.rpc("round_has_any_rolls", { p_round_id: roundId });
-  if (error) throw error;
-  return data as boolean;
+export async function roundHasAnyRolls(
+  supabase: SupabaseClient,
+  roundId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<boolean> {
+  return (await api().getRoundHasAnyRolls(roundId)).hasAnyRolls;
 }
 
 export async function withdrawDeclaration(supabase: SupabaseClient, roundId: string, api: ApiFactory = defaultApi(supabase)): Promise<void> {
@@ -58,36 +60,26 @@ export async function closeRound(supabase: SupabaseClient, roundId: string, api:
 export async function getActiveRound(
   supabase: SupabaseClient,
   roomId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<ActiveRound | null> {
-  const { data, error } = await supabase
-    .from("rounds")
-    .select("id, room_id, started_by, status, started_at, closed_at, current_layer")
-    .eq("room_id", roomId)
-    .in("status", ["open", "closed"])
-    .maybeSingle();
-
-  if (error) throw error;
-  if (!data) return null;
+  const { round } = await api().getActiveRound(roomId);
+  if (!round) return null;
 
   return {
-    id: data.id as string,
-    roomId: data.room_id as string,
-    startedBy: data.started_by as string,
-    status: data.status as RoundStatus,
-    startedAt: data.started_at as string,
-    closedAt: data.closed_at as string | null,
-    currentLayer: data.current_layer as number,
+    id: round.id,
+    roomId: round.roomId,
+    startedBy: round.startedBy,
+    status: round.status as RoundStatus,
+    startedAt: round.startedAt,
+    closedAt: round.closedAt,
+    currentLayer: Number(round.currentLayer),
   };
 }
 
-export async function getRoundRoomId(supabase: SupabaseClient, roundId: string): Promise<string> {
-  const { data, error } = await supabase
-    .from("rounds")
-    .select("room_id")
-    .eq("id", roundId)
-    .single();
-
-  if (error) throw error;
-  return data.room_id as string;
+export async function getRoundRoomId(
+  supabase: SupabaseClient,
+  roundId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<string> {
+  return (await api().getRound(roundId)).roomId;
 }
-
