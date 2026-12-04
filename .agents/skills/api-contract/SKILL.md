@@ -14,7 +14,9 @@ The `.NET` API (`api/RollForBrew.sln`) and TypeScript client types
 
 ## Steps
 
-1. Build and run all .NET tests (including `Category=EfModel` per ADR 0012):
+1. Build and run all .NET tests (including `Category=EfModel` per ADR 0012). A schema change
+   is an EF migration scripted with `npm run ef:script`. See
+   [docs/port/ef-migrations.md](../../../docs/port/ef-migrations.md).
    ```sh
    dotnet build api/RollForBrew.sln -c Release
    dotnet test api/RollForBrew.sln -c Release --no-build

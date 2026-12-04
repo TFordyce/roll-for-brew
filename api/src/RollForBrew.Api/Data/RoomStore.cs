@@ -248,7 +248,7 @@ public sealed class StoreSession(NpgsqlConnection connection, NpgsqlTransaction 
 
     private RfbDbContext CreateDb()
     {
-        var db = new RfbDbContext(new DbContextOptionsBuilder<RfbDbContext>().UseNpgsql(Connection).Options);
+        var db = new RfbDbContext(new DbContextOptionsBuilder<RfbDbContext>().UseNpgsql(Connection, RfbDbContext.Configure).Options);
         db.Database.UseTransaction(Transaction);
         return db;
     }

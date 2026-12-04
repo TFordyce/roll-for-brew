@@ -37,6 +37,10 @@ accepted — 2026-10-08. Decided on the C# port map ([#476](https://github.com/T
 
 - **Dapper was never added.** Every slice wrote `RoomStore`'s core-table SQL with plain Npgsql commands and batches, which is also the provider EF runs on. So the "package gone" check was met before the slice began. Tom decided (2026-12-04) to keep raw Npgsql inside `RoomStore` and its loaders, persister and rules. Moving those statements onto `DbContext.Database.SqlQuery` would change no behaviour and would put the one-trip snapshot batch at risk.
 - **The round-trip count is asserted per command.** `RoundTripCountTests` counts what Npgsql's ActivitySource sees for each request: every command or batch, including the claims GUC, but not connection opens or commit. It pins the Filler endpoints (orders, both ratings, modifier adjustments, Acting As), one rules command (auto roll) and the room view. The numbers were recorded before the Filler code moved onto the scaffolded model.
+- **The scaffold is built from the migrations, not from the live database.** `npm run ef:scaffold` builds a throwaway `postgres:17` from the Supabase stubs plus every migration, then scaffolds `public` into `Data/Schema/`. One `RfbDbContext` maps every table. The Filler code uses the scaffolded entities, and its hand-mapped partial entities are gone.
+- **The baseline is applied by deploying it.** `0183_ef_baseline.sql` (`-- ef-scripted`) creates EF's history table in a private `rfb_ef` schema, revokes it from the API roles and inserts the baseline row. Nothing is run by hand on hosted.
+- **The `db/sql` function pipeline survives until #570.** `build:migrations` output (`-- GENERATED FROM db/sql/functions/`) is the one other header CI accepts on a new migration. Tom decided this on 2026-12-04, because 32 bridged functions still live there.
+- How to author a change is in [docs/port/ef-migrations.md](../port/ef-migrations.md).
 
 ## Considered
 

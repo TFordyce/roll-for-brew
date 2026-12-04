@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Data;
+using RollForBrew.Api.Data.Schema;
 using RollForBrew.Api.Problems;
 
 namespace RollForBrew.Api.Ratings;
@@ -14,8 +15,8 @@ public static class RatingRules
         if (score is null or < 1 or > 5) throw Problem(sqlState);
     }
 
-    private static Task<bool> WindowClosed(RfbDbContext db, RatingRound round, CancellationToken ct) =>
-        db.Set<RatingRound>().AnyAsync(r => r.RoomId == round.RoomId && r.Status == "resolved" && r.ResolvedAt > round.ResolvedAt, ct);
+    private static Task<bool> WindowClosed(RfbDbContext db, RoundHeader round, CancellationToken ct) =>
+        db.Rounds.AnyAsync(r => r.RoomId == round.RoomId && r.Status == "resolved" && r.ResolvedAt > round.ResolvedAt, ct);
 
     private static async Task<Guid> Upsert(StoreSession s, string sql, Guid key, string? brewer, string rater, int score, CancellationToken ct)
     {
@@ -33,14 +34,14 @@ public static class RatingRules
         CheckScore(score, "RFB22");
         var db = s.Db;
 
-        var round = await db.Set<RatingRound>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == roundId, ct);
+        var round = await RoundHeader.Find(db, roundId, ct);
         if (round is null || round.Status != "resolved") throw Problem("RFB23");
-        if (!await db.Set<RatingParticipant>().AnyAsync(p => p.RoundId == roundId && p.PlayerId == rater, ct))
+        if (!await db.RoundParticipants.AnyAsync(p => p.RoundId == roundId && p.PlayerId == rater, ct))
             throw Problem("RFB24");
         if (round.BrewerId == rater) throw Problem("RFB25");
 
-        var newerOwn = await (from r in db.Set<RatingRound>()
-                              join p in db.Set<RatingParticipant>() on r.Id equals p.RoundId
+        var newerOwn = await (from r in db.Rounds
+                              join p in db.RoundParticipants on r.Id equals p.RoundId
                               where p.PlayerId == rater && r.Status == "resolved"
                                     && (r.BrewerId == null || r.BrewerId != rater)
                                     && r.ResolvedAt > round.ResolvedAt
@@ -55,16 +56,16 @@ public static class RatingRules
     {
         var rater = await s.CurrentPlayerId(ct: ct);
         var db = s.Db;
-        var round = await db.Set<RatingRound>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == roundId, ct)
+        var round = await RoundHeader.Find(db, roundId, ct)
                     ?? throw Problem("RFB23");
         if (await WindowClosed(db, round, ct)) throw Problem("RFB27");
-        await db.Set<BrewRating>().Where(r => r.RoundId == roundId && r.RaterPlayerId == rater).ExecuteDeleteAsync(ct);
+        await db.BrewRatings.Where(r => r.RoundId == roundId && r.RaterPlayerId == rater).ExecuteDeleteAsync(ct);
     }
 
     public static async Task<int?> MyBrewRating(StoreSession s, Guid roundId, CancellationToken ct)
     {
         var me = await s.CurrentPlayerId(ct: ct);
-        return await s.Db.Set<BrewRating>().AsNoTracking()
+        return await s.Db.BrewRatings.AsNoTracking()
             .Where(r => r.RoundId == roundId && r.RaterPlayerId == me)
             .Select(r => (int?)r.Score).SingleOrDefaultAsync(ct);
     }
@@ -74,12 +75,12 @@ public static class RatingRules
         var rater = await s.CurrentPlayerId(ct: ct);
         CheckScore(score, "RFB41");
         var db = s.Db;
-        if (!await db.Set<RatingCard>().AnyAsync(c => c.Id == cardId, ct)) throw Problem("RFB42");
+        if (!await db.SpellCards.AnyAsync(c => c.Id == cardId, ct)) throw Problem("RFB42");
 
-        var eligible = await (from c in db.Set<RatingCast>()
-                              join i in db.Set<RatingDeckInstance>() on c.CardInstanceId equals i.Id
-                              join r in db.Set<RatingRound>() on c.RoundId equals r.Id
-                              join room in db.Set<RatingRoom>() on r.RoomId equals room.Id
+        var eligible = await (from c in db.SpellCasts
+                              join i in db.SpellDeckInstances on c.CardInstanceId equals i.Id
+                              join r in db.Rounds on c.RoundId equals r.Id
+                              join room in db.Rooms on r.RoomId equals room.Id
                               where c.CasterId == rater && !c.Negated && i.CardId == cardId
                                     && r.Status == "resolved" && !room.IsTest
                               select c.Id).AnyAsync(ct);
@@ -91,13 +92,13 @@ public static class RatingRules
     public static async Task WithdrawSpellCardRating(StoreSession s, Guid cardId, CancellationToken ct)
     {
         var rater = await s.CurrentPlayerId(ct: ct);
-        await s.Db.Set<SpellCardRating>().Where(r => r.CardId == cardId && r.RaterPlayerId == rater).ExecuteDeleteAsync(ct);
+        await s.Db.SpellCardRatings.Where(r => r.CardId == cardId && r.RaterPlayerId == rater).ExecuteDeleteAsync(ct);
     }
 
     public static async Task<int?> MySpellCardRating(StoreSession s, Guid cardId, CancellationToken ct)
     {
         var me = await s.CurrentPlayerId(ct: ct);
-        return await s.Db.Set<SpellCardRating>().AsNoTracking()
+        return await s.Db.SpellCardRatings.AsNoTracking()
             .Where(r => r.CardId == cardId && r.RaterPlayerId == me)
             .Select(r => (int?)r.Score).SingleOrDefaultAsync(ct);
     }

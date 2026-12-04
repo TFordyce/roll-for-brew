@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Api.Data.Schema;
 using RollForBrew.Api.Problems;
 using RollForBrew.Domain;
 
@@ -53,8 +54,8 @@ public static class OrderRules
     public static async Task Submit(StoreSession s, Guid roundId, string? drinkType, CancellationToken ct)
     {
         var me = await s.CurrentPlayerId(ct: ct);
-        var round = await s.Db.Set<RollForBrew.Api.Ratings.RatingRound>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == roundId, ct);
-        var laterResolved = round is not null && await s.Db.Set<RollForBrew.Api.Ratings.RatingRound>().AsNoTracking()
+        var round = await RoundHeader.Find(s.Db, roundId, ct);
+        var laterResolved = round is not null && await s.Db.Rounds.AsNoTracking()
             .AnyAsync(r => r.RoomId == round.RoomId && r.StartedAt > round.StartedAt && r.Status == "resolved", ct);
 
         switch (OrderWindow.Check(drinkType, round?.Status, laterResolved))
