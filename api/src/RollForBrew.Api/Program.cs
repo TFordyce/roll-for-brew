@@ -19,6 +19,10 @@ using RollForBrew.Api.RoundBackfill;
 using RollForBrew.Api.RoundCommands;
 using RollForBrew.Api.RoundRecap;
 using RollForBrew.Api.RoomView;
+using RollForBrew.Api.Players;
+using RollForBrew.Api.RoomReads;
+using RollForBrew.Api.SpellCards;
+using RollForBrew.Api.Stats;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,6 +69,10 @@ app.MapSpellDice();
 app.MapReactionWindows();
 app.MapReactionCasts();
 app.MapAdmin();
+app.MapPlayers();
+app.MapRoomReads();
+app.MapSpellCards();
+app.MapStats();
 app.Run();
 
 public partial class Program;
