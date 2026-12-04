@@ -1,7 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiClientFor, type ApiClient } from "@/lib/api/client";
-import { isPortEnabled } from "@/lib/api/portFlags";
-import { unwrapJoinedPlayer } from "./playerRow";
+import { withSqlStates } from "@/lib/api/sqlState";
+
+// The Filler slice (#567, retired at #662): every modifier adjustment command and read calls the C# API only.
+// A refusal the callers switch on comes back as its old SQLSTATE (RFB10-21). The contract types an int as
+// number | string, so the reads coerce them.
 
 export type ModifierAdjustment = {
   id: string;
@@ -16,36 +19,40 @@ export type ModifierAdjustment = {
   createdAt: string;
 };
 
+const LOG_SQL_STATE: Record<string, string> = {
+  adjustment_delta_zero: "RFB10",
+  adjustment_reason_required: "RFB11",
+  adjustment_target_not_in_room: "RFB12",
+};
+
+const ADMIN_DELETE_SQL_STATE: Record<string, string> = {
+  admin_required_delete_adjustment: "RFB19",
+  delete_adjustment_reason_required: "RFB20",
+  adjustment_not_found: "RFB21",
+};
+
+const ADMIN_DELETE_MESSAGE: Record<string, string> = {
+  RFB19: "only an admin can delete an adjustment",
+  RFB20: "a reason is required",
+  RFB21: "adjustment not found",
+};
+
 export async function logModifierAdjustment(
   supabase: SupabaseClient,
   targetPlayerId: string,
   delta: number,
   reason: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
+  api: () => Pick<ApiClient, "logModifierAdjustment"> = () => apiClientFor(supabase),
 ): Promise<string> {
-  if (await isPortEnabled(supabase, "logModifierAdjustment")) {
-    return (await api().logModifierAdjustment(targetPlayerId, delta, reason)).id;
-  }
-  const { data, error } = await supabase.rpc("log_modifier_adjustment", {
-    p_target_player_id: targetPlayerId,
-    p_delta: delta,
-    p_reason: reason,
-  });
-  if (error) throw error;
-  return data as string;
+  return (await withSqlStates(() => api().logModifierAdjustment(targetPlayerId, delta, reason), LOG_SQL_STATE)).id;
 }
 
 export async function deleteModifierAdjustment(
   supabase: SupabaseClient,
   adjustmentId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
+  api: () => Pick<ApiClient, "deleteModifierAdjustment"> = () => apiClientFor(supabase),
 ): Promise<void> {
-  if (await isPortEnabled(supabase, "deleteModifierAdjustment")) {
-    await api().deleteModifierAdjustment(adjustmentId);
-    return;
-  }
-  const { error } = await supabase.rpc("delete_modifier_adjustment", { p_adjustment_id: adjustmentId });
-  if (error) throw error;
+  await api().deleteModifierAdjustment(adjustmentId);
 }
 
 export type AdminModifierAdjustmentListing = {
@@ -64,54 +71,22 @@ export type AdminModifierAdjustmentListing = {
 export async function listRecentModifierAdjustments(
   supabase: SupabaseClient,
   limit = 50,
+  api: () => Pick<ApiClient, "listRecentModifierAdjustments"> = () => apiClientFor(supabase),
 ): Promise<AdminModifierAdjustmentListing[]> {
-  const { data, error } = await supabase
-    .from("modifier_adjustments")
-    .select(
-      `id, room_id, delta, reason, created_at,
-       room:rooms(date),
-       target:players!modifier_adjustments_target_player_id_fkey(display_name, email),
-       actor:players!modifier_adjustments_actor_player_id_fkey(display_name, email)`,
-    )
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => {
-    const room = unwrapJoinedPlayer(row.room as { date: string } | { date: string }[] | null);
-    const target = unwrapJoinedPlayer(row.target);
-    const actor = unwrapJoinedPlayer(row.actor);
-    return {
-      id: row.id as string,
-      roomId: row.room_id as string,
-      roomDate: room?.date ?? "",
-      targetDisplayName: target?.display_name ?? null,
-      targetEmail: target?.email ?? "",
-      actorDisplayName: actor?.display_name ?? null,
-      actorEmail: actor?.email ?? "",
-      delta: row.delta as number,
-      reason: row.reason as string,
-      createdAt: row.created_at as string,
-    };
-  });
+  return (await api().listRecentModifierAdjustments(limit)).map((row) => ({ ...row, delta: Number(row.delta) }));
 }
 
 export async function adminDeleteModifierAdjustment(
   supabase: SupabaseClient,
   adjustmentId: string,
   reason: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
+  api: () => Pick<ApiClient, "adminDeleteModifierAdjustment"> = () => apiClientFor(supabase),
 ): Promise<void> {
-  if (await isPortEnabled(supabase, "adminDeleteModifierAdjustment")) {
-    await api().adminDeleteModifierAdjustment(adjustmentId, reason);
-    return;
-  }
-  const { error } = await supabase.rpc("admin_delete_modifier_adjustment", {
-    p_adjustment_id: adjustmentId,
-    p_reason: reason,
-  });
-  if (error) throw error;
+  await withSqlStates(
+    () => api().adminDeleteModifierAdjustment(adjustmentId, reason),
+    ADMIN_DELETE_SQL_STATE,
+    ADMIN_DELETE_MESSAGE,
+  );
 }
 
 export type ModifierBreakdown = {
@@ -124,49 +99,16 @@ export async function getModifierBreakdown(
   supabase: SupabaseClient,
   playerId: string,
   roomId: string,
+  api: () => Pick<ApiClient, "getModifierBreakdown"> = () => apiClientFor(supabase),
 ): Promise<ModifierBreakdown> {
-  const { data, error } = await supabase
-    .rpc("get_modifier_breakdown", { p_player_id: playerId, p_room_id: roomId })
-    .single();
-  if (error) throw error;
-  const row = data as { cups_made: number; adjustments: number; spell_effects: number | null };
-  return {
-    cupsMade: row.cups_made,
-    adjustments: row.adjustments,
-    spellEffects: row.spell_effects ?? 0,
-  };
+  const row = await api().getModifierBreakdown(roomId, playerId);
+  return { cupsMade: Number(row.cupsMade), adjustments: Number(row.adjustments), spellEffects: Number(row.spellEffects) };
 }
 
 export async function getTodaysModifierAdjustments(
   supabase: SupabaseClient,
   roomId: string,
+  api: () => Pick<ApiClient, "getRoomModifierAdjustments"> = () => apiClientFor(supabase),
 ): Promise<ModifierAdjustment[]> {
-  const { data, error } = await supabase
-    .from("modifier_adjustments")
-    .select(
-      `id, delta, reason, created_at, target_player_id, actor_player_id,
-       target:players!modifier_adjustments_target_player_id_fkey(display_name, email),
-       actor:players!modifier_adjustments_actor_player_id_fkey(display_name, email)`,
-    )
-    .eq("room_id", roomId)
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => {
-    const target = unwrapJoinedPlayer(row.target);
-    const actor = unwrapJoinedPlayer(row.actor);
-    return {
-      id: row.id as string,
-      targetPlayerId: row.target_player_id as string,
-      targetDisplayName: target?.display_name ?? null,
-      targetEmail: target?.email ?? "",
-      actorPlayerId: row.actor_player_id as string,
-      actorDisplayName: actor?.display_name ?? null,
-      actorEmail: actor?.email ?? "",
-      delta: row.delta as number,
-      reason: row.reason as string,
-      createdAt: row.created_at as string,
-    };
-  });
+  return (await api().getRoomModifierAdjustments(roomId)).map((row) => ({ ...row, delta: Number(row.delta) }));
 }

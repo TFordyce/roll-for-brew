@@ -12,7 +12,6 @@ vi.mock("react", async (importOriginal) => {
 });
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
 vi.mock("@/lib/supabase/orders", () => ({ submitOrder: vi.fn() }));
-vi.mock("@/app/rounds/actions", () => ({ notifyOrderChangedAction: vi.fn() }));
 
 const { AvatarOrderPicker } = await import("./AvatarOrderPicker");
 const { submitOrder } = await import("@/lib/supabase/orders");

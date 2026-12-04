@@ -5,14 +5,15 @@ import {
   createTestCleanup,
   hasAnonTestEnv,
   signUpSignInAndEnterRoom,
-  signUpSignInIntoNonTestRoom,
   declareInAs,
   startRoundAs,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises
-// usual_drinks, orders, submit_order, and round_menu, all added in
+// usual_drinks, orders and round_menu, all added in
 // supabase/migrations/0062_usual_order_menu.sql (issue #224, part of #223).
+// Placing an Order is the C# API's since #662 (OrderHttpTests); submit_order
+// is gone, so Orders are seeded directly.
 describe.skipIf(!hasAnonTestEnv)("usual_drinks", () => {
   let admin: SupabaseClient;
   let cleanup: ReturnType<typeof createTestCleanup>;
@@ -145,187 +146,6 @@ describe.skipIf(!hasAnonTestEnv)("usual_drinks", () => {
   });
 });
 
-describe.skipIf(!hasAnonTestEnv)("submit_order", () => {
-  let admin: SupabaseClient;
-  let cleanup: ReturnType<typeof createTestCleanup>;
-
-  beforeAll(() => {
-    admin = createTestAdminClient();
-    cleanup = createTestCleanup(admin);
-  });
-
-  afterEach(() => cleanup.run());
-
-  // Own room for the seeded Order Window tests: the window closes on *any*
-  // newer resolved round in the room, so a round another file resolved in
-  // today's shared room within the last hour would close it (#422). The
-  // start_round() tests below still open in today's room; they don't read
-  // roomId.
-  function signUp(label: string) {
-    return signUpSignInIntoNonTestRoom(admin, cleanup, label);
-  }
-
-  async function seedRound(options: {
-    roomId: string;
-    startedBy: string;
-    status: "open" | "closed" | "resolved" | "cancelled";
-    startedAt: Date;
-    resolvedAt?: Date;
-    brewerId?: string;
-  }) {
-    const { data, error } = await admin
-      .from("rounds")
-      .insert({
-        room_id: options.roomId,
-        started_by: options.startedBy,
-        status: options.status,
-        started_at: options.startedAt.toISOString(),
-        resolved_at: options.resolvedAt?.toISOString() ?? null,
-        brewer_id: options.brewerId ?? null,
-        cups_made: options.status === "resolved" ? 1 : null,
-      })
-      .select("id")
-      .single();
-    if (error) throw error;
-
-    const roundId = data.id as string;
-    cleanup.trackRound(roundId);
-    return roundId;
-  }
-
-  it("submits an Order for the caller in an open round they started", async () => {
-    const player = await signUp("order-submit-open");
-
-    const { data: roundId, error: startError } = await startRoundAs(player.client);
-    expect(startError).toBeNull();
-    cleanup.trackRound(roundId as string);
-
-    const { error } = await player.client.rpc("submit_order", {
-      p_round_id: roundId,
-      p_drink_type: "coffee",
-    });
-    expect(error).toBeNull();
-
-    const { data: row } = await admin
-      .from("orders")
-      .select("round_id, player_id, drink_type")
-      .eq("round_id", roundId)
-      .eq("player_id", player.googleSub)
-      .single();
-    expect(row).toEqual({ round_id: roundId, player_id: player.googleSub, drink_type: "coffee" });
-  });
-
-  it("upserts on re-pick instead of creating a second row", async () => {
-    const player = await signUp("order-repick");
-
-    const { data: roundId } = await startRoundAs(player.client);
-    cleanup.trackRound(roundId as string);
-
-    await player.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
-    const { error } = await player.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "coffee" });
-    expect(error).toBeNull();
-
-    const { data: rows } = await admin
-      .from("orders")
-      .select("drink_type")
-      .eq("round_id", roundId)
-      .eq("player_id", player.googleSub);
-    expect(rows).toHaveLength(1);
-    expect(rows?.[0]?.drink_type).toBe("coffee");
-  });
-
-  it("succeeds even when the caller has no matching Usual set", async () => {
-    const player = await signUp("order-no-usual");
-
-    const { data: roundId } = await startRoundAs(player.client);
-    cleanup.trackRound(roundId as string);
-
-    const { error } = await player.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
-    expect(error).toBeNull();
-  });
-
-  it("rejects a drink_type other than tea/coffee (RFB28)", async () => {
-    const player = await signUp("order-bad-drink");
-
-    const { data: roundId } = await startRoundAs(player.client);
-    cleanup.trackRound(roundId as string);
-
-    const { error } = await player.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "juice" });
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe("RFB28");
-  });
-
-  it("rejects a round that does not exist (RFB29)", async () => {
-    const player = await signUp("order-missing-round");
-
-    const { error } = await player.client.rpc("submit_order", {
-      p_round_id: "00000000-0000-0000-0000-000000000000",
-      p_drink_type: "tea",
-    });
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe("RFB29");
-  });
-
-  it("rejects a cancelled round (RFB29)", async () => {
-    const player = await signUp("order-cancelled-round");
-
-    const roundId = await seedRound({
-      roomId: player.roomId,
-      startedBy: player.googleSub,
-      status: "cancelled",
-      startedAt: new Date(),
-    });
-
-    const { error } = await player.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe("RFB29");
-  });
-
-  it("stays open through a round's own resolution", async () => {
-    const player = await signUp("order-resolved-round");
-
-    const roundId = await seedRound({
-      roomId: player.roomId,
-      startedBy: player.googleSub,
-      status: "resolved",
-      startedAt: new Date(Date.now() - 60 * 60 * 1000),
-      resolvedAt: new Date(),
-      brewerId: player.googleSub,
-    });
-
-    const { error } = await player.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "coffee" });
-    expect(error).toBeNull();
-  });
-
-  it("closes once the room's next round resolves (RFB30, Order Window)", async () => {
-    const brewer = await signUp("order-window-brewer");
-
-    const earlierRoundId = await seedRound({
-      roomId: brewer.roomId,
-      startedBy: brewer.googleSub,
-      status: "resolved",
-      startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
-      resolvedAt: new Date(Date.now() - 60 * 60 * 1000),
-      brewerId: brewer.googleSub,
-    });
-    await seedRound({
-      roomId: brewer.roomId,
-      startedBy: brewer.googleSub,
-      status: "resolved",
-      startedAt: new Date(Date.now() - 30 * 60 * 1000),
-      resolvedAt: new Date(),
-      brewerId: brewer.googleSub,
-    });
-
-    const { error } = await brewer.client.rpc("submit_order", {
-      p_round_id: earlierRoundId,
-      p_drink_type: "tea",
-    });
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe("RFB30");
-  });
-});
-
 describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
   let admin: SupabaseClient;
   let cleanup: ReturnType<typeof createTestCleanup>;
@@ -354,6 +174,14 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     if (error) throw error;
   }
 
+  // Seeded as the API writes it: submit_order went at #662 (migration 0184).
+  async function placeOrder(player: { googleSub: string }, roundId: unknown, drinkType: "tea" | "coffee") {
+    const { error } = await admin
+      .from("orders")
+      .insert({ round_id: roundId as string, player_id: player.googleSub, drink_type: drinkType });
+    if (error) throw error;
+  }
+
   it("returns each participant's Order with their current Usual's milk/sugar/decaf", async () => {
     const [starter, other] = await Promise.all([
       signUp("menu-happy-starter"),
@@ -367,8 +195,8 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     await setUsual(starter, "tea", "Dairy", "1 Tsp", true);
     await setUsual(other, "coffee", "Oat", "None", false);
 
-    await starter.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
-    await other.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "coffee" });
+    await placeOrder(starter, roundId, "tea");
+    await placeOrder(other, roundId, "coffee");
 
     const { data: rows, error } = await admin
       .from("round_menu")
@@ -407,8 +235,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
 
     // Order is decoupled from declare-in (ADR 0004) -- this succeeds even
     // though outsider never declared into this round.
-    const { error } = await outsider.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
-    expect(error).toBeNull();
+    await placeOrder(outsider, roundId, "tea");
 
     const { data: rows } = await admin
       .from("round_menu")
@@ -427,7 +254,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     cleanup.trackRound(roundId as string);
     await declareInAs(silent.client, roundId);
 
-    await starter.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
+    await placeOrder(starter, roundId, "tea");
 
     const { data: rows } = await admin
       .from("round_menu")
@@ -443,7 +270,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
 
     const { data: roundId } = await startRoundAs(starter.client);
     cleanup.trackRound(roundId as string);
-    await starter.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "coffee" });
+    await placeOrder(starter, roundId, "coffee");
 
     const { data: row } = await admin
       .from("round_menu")
@@ -464,7 +291,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     cleanup.trackRound(roundId as string);
     // Sets a tea Usual but orders coffee -- the coffee Usual doesn't exist.
     await setUsual(starter, "tea", "Dairy", "1 Tsp");
-    await starter.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "coffee" });
+    await placeOrder(starter, roundId, "coffee");
 
     const { data: row } = await admin
       .from("round_menu")
@@ -481,7 +308,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     const { data: roundId } = await startRoundAs(starter.client);
     cleanup.trackRound(roundId as string);
     await setUsual(starter, "tea", "Dairy", "1 Tsp");
-    await starter.client.rpc("submit_order", { p_round_id: roundId, p_drink_type: "tea" });
+    await placeOrder(starter, roundId, "tea");
 
     await admin
       .from("rounds")

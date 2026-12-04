@@ -42,7 +42,6 @@ public class RfbApiRoleTests : IAsyncLifetime
     {
         Assert.True(await Flag("select has_table_privilege('rfb_api', 'public.admin_acting_as', 'select,insert,update,delete')"));
         Assert.True(await Flag("select has_function_privilege('rfb_api', 'public.current_player_id(uuid, uuid)', 'execute')"));
-        Assert.False(await Flag("select has_function_privilege('rfb_api', 'public.get_acting_as()', 'execute')"));
     }
 
     [Fact]
@@ -70,8 +69,18 @@ public class RfbApiRoleTests : IAsyncLifetime
             "resolve_stalled_revolt_picks", "forfeit_stalled_compelled_casts", "auto_decline_stalled_round_replays",
             "get_open_reaction_window", "get_reaction_window_skip_vote",
             "_reaction_window_waiting_on", "_reaction_skip_threshold", "has_passed_reaction_poll",
+            "submit_order", "get_acting_as", "submit_brew_rating", "withdraw_brew_rating", "rate_spell_card",
+            "withdraw_spell_card_rating", "log_modifier_adjustment", "delete_modifier_adjustment",
+            "admin_delete_modifier_adjustment", "get_modifier_breakdown",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
+    }
+
+    [Fact]
+    public async Task The_port_flags_table_is_gone()
+    {
+        // Retired at #662 (migration 0184): the last flagged wrapper calls the API only.
+        Assert.Null(await _db.Scalar<string>("select to_regclass('public.port_flags')::text"));
     }
 
     [Fact]

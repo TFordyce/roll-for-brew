@@ -30,24 +30,6 @@
       }
     },
     "/acting-as": {
-      "get": {
-        "tags": [
-          "RollForBrew.Api"
-        ],
-        "operationId": "getActingAs",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActingAsResponse"
-                }
-              }
-            }
-          }
-        }
-      },
       "put": {
         "tags": [
           "RollForBrew.Api"
@@ -290,55 +272,6 @@
             "description": "No Content"
           }
         }
-      },
-      "get": {
-        "tags": [
-          "RollForBrew.Api"
-        ],
-        "operationId": "getMyOrderForRound",
-        "parameters": [
-          {
-            "name": "roundId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrderResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/orders/latest": {
-      "get": {
-        "tags": [
-          "RollForBrew.Api"
-        ],
-        "operationId": "getMyMostRecentOrder",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrderResponse"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/modifier-adjustments": {
@@ -425,6 +358,116 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/rooms/{roomId}/modifier-adjustments": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoomModifierAdjustments",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoomAdjustment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/modifier-adjustments/recent": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "listRecentModifierAdjustments",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecentAdjustment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/{roomId}/players/{playerId}/modifier-breakdown": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getModifierBreakdown",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "playerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModifierBreakdown"
+                }
+              }
+            }
           }
         }
       }
@@ -2695,20 +2738,6 @@
   },
   "components": {
     "schemas": {
-      "ActingAsResponse": {
-        "required": [
-          "actingAsPlayerId"
-        ],
-        "type": "object",
-        "properties": {
-          "actingAsPlayerId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
       "ActiveRoundResponse": {
         "required": [
           "round"
@@ -3881,6 +3910,40 @@
           }
         }
       },
+      "ModifierBreakdown": {
+        "required": [
+          "cupsMade",
+          "adjustments",
+          "spellEffects"
+        ],
+        "type": "object",
+        "properties": {
+          "cupsMade": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "adjustments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "spellEffects": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ModifierPeakEntry": {
         "required": [
           "playerId",
@@ -3926,20 +3989,6 @@
               "string"
             ],
             "format": "int32"
-          }
-        }
-      },
-      "OrderResponse": {
-        "required": [
-          "drinkType"
-        ],
-        "type": "object",
-        "properties": {
-          "drinkType": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -4519,6 +4568,67 @@
           }
         }
       },
+      "RecentAdjustment": {
+        "required": [
+          "id",
+          "roomId",
+          "roomDate",
+          "targetDisplayName",
+          "targetEmail",
+          "actorDisplayName",
+          "actorEmail",
+          "delta",
+          "reason",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomDate": {
+            "type": "string"
+          },
+          "targetDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetEmail": {
+            "type": "string"
+          },
+          "actorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorEmail": {
+            "type": "string"
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RecentRoundResponse": {
         "required": [
           "id",
@@ -4644,6 +4754,66 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "RoomAdjustment": {
+        "required": [
+          "id",
+          "targetPlayerId",
+          "targetDisplayName",
+          "targetEmail",
+          "actorPlayerId",
+          "actorDisplayName",
+          "actorEmail",
+          "delta",
+          "reason",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetPlayerId": {
+            "type": "string"
+          },
+          "targetDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetEmail": {
+            "type": "string"
+          },
+          "actorPlayerId": {
+            "type": "string"
+          },
+          "actorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorEmail": {
+            "type": "string"
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

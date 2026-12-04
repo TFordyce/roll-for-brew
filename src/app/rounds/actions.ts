@@ -522,19 +522,6 @@ export async function voteSkipReactionWindowAction(formData: FormData) {
   revalidateRoundSurfaces();
 }
 
-export async function notifyOrderChangedAction(formData: FormData) {
-  const roundId = formData.get("roundId");
-  if (typeof roundId !== "string" || !roundId) {
-    throw new Error("notifyOrderChangedAction: missing roundId");
-  }
-
-  const supabase = await createClient();
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
-
-  revalidateRoundSurfaces();
-}
-
 export async function confirmRoundReplayAction(formData: FormData) {
   const roundId = formData.get("roundId");
   if (typeof roundId !== "string" || !roundId) {

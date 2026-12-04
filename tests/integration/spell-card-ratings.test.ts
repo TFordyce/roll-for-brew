@@ -8,15 +8,17 @@ import {
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project. Exercises the
-// spell_card_ratings table and the rate_spell_card / withdraw_spell_card_rating
-// RPCs added in supabase/migrations/0073_spell_card_ratings.sql (issue #300),
-// plus get_player_spell_collection's new my_rating / is_cast_eligible columns.
+// spell_card_ratings table's RLS (supabase/migrations/0073_spell_card_ratings.sql,
+// issue #300) and get_player_spell_collection's my_rating / is_cast_eligible
+// columns. Rating and withdrawing are the C# API's since #662
+// (RatingsHttpTests); the SQL that used to do them is gone, so ratings are
+// seeded directly.
 //
 // Seeds rounds and casts directly via the admin client (bypassing RLS and
 // the full roll/resolve/cast RPC flow), the same approach brew-ratings.test.ts
 // uses — eligibility here hinges only on a cast row's negated flag, its
 // round's status, and its room's is_test flag.
-describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibility", () => {
+describe.skipIf(!hasAnonTestEnv)("spell card ratings: RLS and the collection", () => {
   let admin: SupabaseClient;
   let cleanup: ReturnType<typeof createTestCleanup>;
   let cardA: { instanceId: string; cardId: string };
@@ -46,24 +48,11 @@ describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibilit
 
   afterEach(() => cleanup.run());
 
-  // rate_spell_card's eligibility check requires the qualifying cast's round
-  // to be in a non-test room; seed into an own room so another file flipping
-  // today's shared room to is_test can't turn every "should succeed" case
-  // into an RFB43.
+  // Cast eligibility requires the qualifying cast's round to be in a non-test
+  // room; seed into an own room so another file flipping today's shared room
+  // to is_test can't turn it off.
   function signUp(label: string) {
     return signUpSignInIntoNonTestRoom(admin, cleanup, label);
-  }
-
-  async function seedTestRoom(): Promise<string> {
-    const { data, error } = await admin
-      .from("rooms")
-      .insert({ date: "2020-01-01", is_test: true })
-      .select("id")
-      .single();
-    if (error) throw error;
-    const roomId = data.id as string;
-    cleanup.trackRoom(roomId);
-    return roomId;
   }
 
   async function seedRound(options: {
@@ -116,180 +105,16 @@ describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibilit
     return data.id as string;
   }
 
-  it("rates a card the caller has a non-negated cast of, in a resolved non-test round", async () => {
-    const rater = await signUp("spellrate-ok");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-
-    const { data: ratingId, error } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 4,
-    });
-    expect(error).toBeNull();
-    expect(ratingId).toBeTruthy();
-
-    const { data: row } = await admin
+  // Seeded as the API writes it: rate_spell_card went at #662 (migration 0184).
+  async function seedRating(raterId: string, cardId: string, score: number): Promise<string> {
+    const { data, error } = await admin
       .from("spell_card_ratings")
-      .select("card_id, rater_player_id, score")
-      .eq("id", ratingId)
-      .single();
-    expect(row).toEqual({ card_id: cardA.cardId, rater_player_id: rater.googleSub, score: 4 });
-  });
-
-  it("edits the same row on a second rate for the same card (upsert, no duplicate)", async () => {
-    const rater = await signUp("spellrate-upsert");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-
-    const { data: firstId } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 2,
-    });
-    const { data: secondId, error } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 5,
-    });
-    expect(error).toBeNull();
-    expect(secondId).toBe(firstId);
-
-    const { data: rows } = await admin
-      .from("spell_card_ratings")
-      .select("id, score")
-      .eq("card_id", cardA.cardId)
-      .eq("rater_player_id", rater.googleSub);
-    expect(rows).toHaveLength(1);
-    expect(rows?.[0]?.score).toBe(5);
-  });
-
-  it("withdraws the caller's own rating, hard-deleting the row", async () => {
-    const rater = await signUp("spellrate-withdraw");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-
-    const { data: ratingId } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 3,
-    });
-
-    const { error } = await rater.client.rpc("withdraw_spell_card_rating", { p_card_id: cardA.cardId });
-    expect(error).toBeNull();
-
-    const { data: gone } = await admin
-      .from("spell_card_ratings")
+      .insert({ card_id: cardId, rater_player_id: raterId, score })
       .select("id")
-      .eq("id", ratingId)
-      .maybeSingle();
-    expect(gone).toBeNull();
-
-    const { data: freshId, error: reRateError } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 1,
-    });
-    expect(reRateError).toBeNull();
-    expect(freshId).not.toBe(ratingId);
-  });
-
-  it("is a no-op to withdraw a rating that was never submitted", async () => {
-    const rater = await signUp("spellrate-withdraw-noop");
-    const { error } = await rater.client.rpc("withdraw_spell_card_rating", { p_card_id: cardA.cardId });
-    expect(error).toBeNull();
-  });
-
-  it("rejects a score outside 1-5 (RFB41)", async () => {
-    const rater = await signUp("spellrate-range");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-
-    const { error } = await rater.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 6 });
-    expect(error?.code).toBe("RFB41");
-  });
-
-  it("rejects a card that does not exist (RFB42)", async () => {
-    const rater = await signUp("spellrate-nocard");
-    const { error } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: "00000000-0000-0000-0000-000000000000",
-      p_score: 3,
-    });
-    expect(error?.code).toBe("RFB42");
-  });
-
-  it("rejects rating a card the caller has never cast (RFB43)", async () => {
-    const rater = await signUp("spellrate-nocast");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    // A cast of a *different* card — cardB — must not make cardA rateable.
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardB.instanceId });
-
-    const { error } = await rater.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 3 });
-    expect(error?.code).toBe("RFB43");
-  });
-
-  it("rejects rating a card only cast in a negated cast (RFB43)", async () => {
-    const rater = await signUp("spellrate-negated");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId, negated: true });
-
-    const { error } = await rater.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 3 });
-    expect(error?.code).toBe("RFB43");
-  });
-
-  it("rejects rating a card only cast in an unresolved round (RFB43)", async () => {
-    const rater = await signUp("spellrate-unresolved");
-    const roundId = await seedRound({
-      roomId: rater.roomId,
-      startedBy: rater.googleSub,
-      status: "open",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-
-    const { error } = await rater.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 3 });
-    expect(error?.code).toBe("RFB43");
-  });
-
-  it("rejects rating a card only cast in a test room (RFB43)", async () => {
-    const rater = await signUp("spellrate-testroom");
-    const testRoomId = await seedTestRoom();
-    const roundId = await seedRound({
-      roomId: testRoomId,
-      startedBy: rater.googleSub,
-      status: "resolved",
-      participantIds: [rater.googleSub],
-    });
-    await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-
-    const { error } = await rater.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 3 });
-    expect(error?.code).toBe("RFB43");
-  });
+      .single();
+    if (error) throw error;
+    return data.id as string;
+  }
 
   it("get_player_spell_collection returns my_rating and is_cast_eligible per card", async () => {
     const rater = await signUp("spellrate-collection");
@@ -300,7 +125,7 @@ describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibilit
       participantIds: [rater.googleSub],
     });
     await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-    await rater.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 5 });
+    await seedRating(rater.googleSub, cardA.cardId, 5);
 
     const { data, error } = await rater.client.rpc("get_player_spell_collection", {
       p_player_id: rater.googleSub,
@@ -329,7 +154,7 @@ describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibilit
       participantIds: [owner.googleSub],
     });
     await seedCast({ roundId, casterId: owner.googleSub, instanceId: cardA.instanceId });
-    await owner.client.rpc("rate_spell_card", { p_card_id: cardA.cardId, p_score: 5 });
+    await seedRating(owner.googleSub, cardA.cardId, 5);
 
     // The viewer loads the owner's collection — my_rating / is_cast_eligible
     // are scoped to the caller server-side, so the owner's score and cast
@@ -354,11 +179,7 @@ describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibilit
       participantIds: [rater.googleSub],
     });
     await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
-    const { data: ratingId } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 4,
-    });
-    expect(ratingId).toBeTruthy();
+    const ratingId = await seedRating(rater.googleSub, cardA.cardId, 4);
 
     // Deleting the round cascades its spell_casts away (0019) — the rating
     // row must persist regardless.
@@ -393,10 +214,7 @@ describe.skipIf(!hasAnonTestEnv)("spell card ratings: rate, withdraw, eligibilit
     });
     await seedCast({ roundId, casterId: rater.googleSub, instanceId: cardA.instanceId });
 
-    const { data: ratingId } = await rater.client.rpc("rate_spell_card", {
-      p_card_id: cardA.cardId,
-      p_score: 4,
-    });
+    const ratingId = await seedRating(rater.googleSub, cardA.cardId, 4);
 
     const { data: ownRow, error: ownError } = await rater.client
       .from("spell_card_ratings")

@@ -49,7 +49,7 @@ public class OrderHttpTests(ApiHost api) : IClassFixture<ApiHost>
         (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
 
     [Fact]
-    public async Task Places_changes_and_reads_back_one_order()
+    public async Task Places_and_changes_one_order()
     {
         var (u, c, room) = await Setup("g-ord-1");
         var round = await Round(room, u.PlayerId, "open", 5);
@@ -58,19 +58,7 @@ public class OrderHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(HttpStatusCode.NoContent, (await Put(c, round, "coffee")).StatusCode);
 
         Assert.Equal(1L, await api.Db.Scalar<long>($"select count(*) from public.orders where round_id = '{round}'"));
-        var got = await c.GetFromJsonAsync<JsonElement>($"/rounds/{round}/order");
-        Assert.Equal("coffee", got.GetProperty("drinkType").GetString());
-        var latest = await c.GetFromJsonAsync<JsonElement>("/orders/latest");
-        Assert.Equal("coffee", latest.GetProperty("drinkType").GetString());
-    }
-
-    [Fact]
-    public async Task No_order_reads_as_null()
-    {
-        var (u, c, room) = await Setup("g-ord-2");
-        var round = await Round(room, u.PlayerId, "open", 5);
-        var got = await c.GetFromJsonAsync<JsonElement>($"/rounds/{round}/order");
-        Assert.Equal(JsonValueKind.Null, got.GetProperty("drinkType").ValueKind);
+        Assert.Equal("coffee", await api.Db.Scalar<string>($"select drink_type from public.orders where round_id = '{round}' and player_id = '{u.PlayerId}'"));
     }
 
     [Fact]

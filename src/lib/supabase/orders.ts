@@ -1,62 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiClientFor, type ApiClient } from "@/lib/api/client";
-import { isPortEnabled } from "@/lib/api/portFlags";
+import { withSqlStates } from "@/lib/api/sqlState";
 
 export type DrinkType = "tea" | "coffee";
 
-export async function getMyOrderForRound(
-  supabase: SupabaseClient,
-  roundId: string,
-  playerId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
-): Promise<DrinkType | null> {
-  if (await isPortEnabled(supabase, "getMyOrderForRound")) {
-    return ((await api().getMyOrderForRound(roundId)).drinkType as DrinkType | null | undefined) ?? null;
-  }
-  const { data, error } = await supabase
-    .from("orders")
-    .select("drink_type")
-    .eq("round_id", roundId)
-    .eq("player_id", playerId)
-    .maybeSingle();
+const SQL_STATE: Record<string, string> = {
+  order_drink_type_invalid: "RFB28",
+  order_round_not_open: "RFB29",
+  order_window_closed: "RFB30",
+};
 
-  if (error) throw error;
-  return (data?.drink_type as DrinkType | undefined) ?? null;
-}
-
-export async function getMyMostRecentOrder(
-  supabase: SupabaseClient,
-  playerId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
-): Promise<DrinkType | null> {
-  if (await isPortEnabled(supabase, "getMyMostRecentOrder")) {
-    return ((await api().getMyMostRecentOrder()).drinkType as DrinkType | null | undefined) ?? null;
-  }
-  const { data, error } = await supabase
-    .from("orders")
-    .select("drink_type")
-    .eq("player_id", playerId)
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) throw error;
-  return (data?.drink_type as DrinkType | undefined) ?? null;
-}
-
+// The Filler slice (#565, retired at #662): placing an Order calls the C# API only. Its transaction bumps
+// rooms.version and sends room-changed, so the caller sends nothing. A refusal comes back as RFB28-30.
 export async function submitOrder(
   supabase: SupabaseClient,
   roundId: string,
   drinkType: DrinkType,
-  api: () => ApiClient = () => apiClientFor(supabase),
+  api: () => Pick<ApiClient, "submitOrder"> = () => apiClientFor(supabase),
 ): Promise<void> {
-  if (await isPortEnabled(supabase, "submitOrder")) {
-    await api().submitOrder(roundId, drinkType);
-    return;
-  }
-  const { error } = await supabase.rpc("submit_order", {
-    p_round_id: roundId,
-    p_drink_type: drinkType,
-  });
-  if (error) throw error;
+  await withSqlStates(() => api().submitOrder(roundId, drinkType), SQL_STATE);
 }

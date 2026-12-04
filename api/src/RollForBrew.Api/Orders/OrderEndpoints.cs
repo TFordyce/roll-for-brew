@@ -10,7 +10,6 @@ namespace RollForBrew.Api.Orders;
 public static class OrderEndpoints
 {
     public sealed record SubmitOrderRequest(string? DrinkType);
-    public sealed record OrderResponse(string? DrinkType);
 
     public static IEndpointRouteBuilder MapOrders(this IEndpointRouteBuilder app)
     {
@@ -21,30 +20,6 @@ public static class OrderEndpoints
             return Results.NoContent();
         }).Produces(StatusCodes.Status204NoContent).WithName("submitOrder");
 
-        app.MapGet("/rounds/{roundId:guid}/order", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-        {
-            var drink = await store.Read(http.GetCaller(), async s =>
-            {
-                var me = await s.CurrentPlayerId(ct: ct);
-                return await s.Db.Orders.AsNoTracking()
-                    .Where(o => o.RoundId == roundId && o.PlayerId == me)
-                    .Select(o => o.DrinkType).SingleOrDefaultAsync(ct);
-            }, ct);
-            return Results.Ok(new OrderResponse(drink));
-        }).Produces<OrderResponse>().WithName("getMyOrderForRound");
-
-        app.MapGet("/orders/latest", async (HttpContext http, RoomStore store, CancellationToken ct) =>
-        {
-            var drink = await store.Read(http.GetCaller(), async s =>
-            {
-                var me = await s.CurrentPlayerId(ct: ct);
-                return await s.Db.Orders.AsNoTracking()
-                    .Where(o => o.PlayerId == me)
-                    .OrderByDescending(o => o.UpdatedAt)
-                    .Select(o => o.DrinkType).FirstOrDefaultAsync(ct);
-            }, ct);
-            return Results.Ok(new OrderResponse(drink));
-        }).Produces<OrderResponse>().WithName("getMyMostRecentOrder");
         return app;
     }
 }

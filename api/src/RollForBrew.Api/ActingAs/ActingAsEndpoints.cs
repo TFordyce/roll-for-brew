@@ -7,25 +7,10 @@ namespace RollForBrew.Api.ActingAs;
 
 public static class ActingAsEndpoints
 {
-    public sealed record ActingAsResponse(string? ActingAsPlayerId);
     public sealed record SetActingAsRequest(string? TargetPlayerId);
 
     public static IEndpointRouteBuilder MapActingAs(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/acting-as", async (HttpContext http, RoomStore store, CancellationToken ct) =>
-        {
-            var caller = http.GetCaller();
-            var pointer = await store.Read(caller, async s =>
-            {
-                var me = await s.CurrentPlayerId(ct: ct);
-                return await s.Db.AdminActingAs.AsNoTracking()
-                    .Where(a => a.AdminPlayerId == me)
-                    .Select(a => a.ActingAsPlayerId)
-                    .SingleOrDefaultAsync(ct);
-            }, ct);
-            return Results.Ok(new ActingAsResponse(pointer));
-        }).Produces<ActingAsResponse>().WithName("getActingAs");
-
         app.MapPut("/acting-as", async (SetActingAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
             await store.Filler(http.GetCaller(), async s => { await Set(s, body.TargetPlayerId, ct); return 0; }, ct);

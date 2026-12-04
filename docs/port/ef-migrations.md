@@ -7,7 +7,7 @@ EF Core authors every schema change. Supabase still runs every migration: each E
 | Path | What it is | Who writes it |
 |---|---|---|
 | `api/src/RollForBrew.Api/Data/Schema/` | The EF model of every `public` table and view, scaffolded | `npm run ef:scaffold` only. Never hand-edit it. |
-| `api/src/RollForBrew.Api/Data/RfbDbContext.cs` | Corrections the scaffold can't express: defaults equal to the CLR default, `NULLS NOT DISTINCT`, no foreign-key-index convention. Also the history-table location. | Hand-written |
+| `api/src/RollForBrew.Api/Data/RfbDbContext.cs` | Corrections the scaffold can't express: defaults equal to the CLR default, `NULLS NOT DISTINCT` (none left since `port_flags` went at #662), no foreign-key-index convention. Also the history-table location. | Hand-written |
 | `api/src/RollForBrew.Api/Data/Migrations/` | EF migrations, plus the model snapshot | `dotnet ef migrations add`, then you edit `Up()`/`Down()` |
 | `supabase/migrations/NNNN_ef_<name>.sql` | The SQL for one EF migration. Its first line is `-- ef-scripted: <MigrationId>`. | `npm run ef:script` only |
 | `rfb_ef."__EFMigrationsHistory"` | Which EF migrations are applied. It lives outside `public`, so PostgREST never exposes it, and no API role has a grant on it. | The scripted SQL |
@@ -20,7 +20,7 @@ EF Core authors every schema change. Supabase still runs every migration: each E
 
 1. Change the model. A new table or column goes in `RfbDbContext.cs` (`OnModelCreatingPartial`) plus an entity class outside `Data/Schema/`. For a change to a scaffolded table, configure it in `OnModelCreatingPartial`; it is folded into the scaffold at step 5.
 2. `dotnet tool run dotnet-ef migrations add <Name> --project api/src/RollForBrew.Api --output-dir Data/Migrations` (run `dotnet tool restore` once first).
-3. Anything EF doesn't model goes in that migration as `migrationBuilder.Sql(...)`: RLS and policies, grants and revokes, the `supabase_realtime` publication, foreign keys into `auth.users`, check constraints, triggers, functions (the surviving identity functions and the `rfb_broadcast` wrapper), views, and data changes such as `port_flags` rows.
+3. Anything EF doesn't model goes in that migration as `migrationBuilder.Sql(...)`: RLS and policies, grants and revokes, the `supabase_realtime` publication, foreign keys into `auth.users`, check constraints, triggers, functions (the surviving identity functions and the `rfb_broadcast` wrapper), views, and data changes.
 4. `npm run ef:script` writes `supabase/migrations/<next>_ef_<name>.sql`. Re-running it for the same migration rewrites that file and keeps its number. If another PR takes the number first, rebase, delete your file and re-run.
 5. After the migration file exists, run `npm run ef:scaffold` to refresh `Data/Schema/` from a throwaway `postgres:17` built from all migrations. It never uses the live database or the shared local Supabase stack, and it needs Docker. Then delete the step-1 entity classes and configuration that the scaffold now carries, so that no table is mapped twice.
 6. `dotnet test api/RollForBrew.sln -c Release --filter Category=EfModel` must pass.

@@ -1,18 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiClientFor, type ApiClient } from "@/lib/api/client";
-import { isPortEnabled } from "@/lib/api/portFlags";
-
-export async function getActingAsPlayerId(
-  supabase: SupabaseClient,
-  api: () => Pick<ApiClient, "getActingAs"> = () => apiClientFor(supabase),
-): Promise<string | null> {
-  if (await isPortEnabled(supabase, "getActingAs")) {
-    return (await api().getActingAs()).actingAsPlayerId ?? null;
-  }
-  const { data, error } = await supabase.rpc("get_acting_as");
-  if (error) throw error;
-  return (data as string | null) ?? null;
-}
 
 export async function setActingAs(
   supabase: SupabaseClient,

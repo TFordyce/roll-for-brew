@@ -77,7 +77,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getActingAs"];
+        get?: never;
         put: operations["setActingAs"];
         post?: never;
         delete?: never;
@@ -157,24 +157,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getMyOrderForRound"];
+        get?: never;
         put: operations["submitOrder"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/orders/latest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getMyMostRecentOrder"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -224,6 +208,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["adminDeleteModifierAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{roomId}/modifier-adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRoomModifierAdjustments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modifier-adjustments/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRecentModifierAdjustments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{roomId}/players/{playerId}/modifier-breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getModifierBreakdown"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1258,9 +1290,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        ActingAsResponse: {
-            actingAsPlayerId: null | string;
-        };
         ActiveRoundResponse: {
             round: null | components["schemas"]["RoundSummaryResponse"];
         };
@@ -1538,6 +1567,14 @@ export interface components {
             decaf: boolean;
             noPreferenceSet: boolean;
         };
+        ModifierBreakdown: {
+            /** Format: int32 */
+            cupsMade: number | string;
+            /** Format: int32 */
+            adjustments: number | string;
+            /** Format: int32 */
+            spellEffects: number | string;
+        };
         ModifierPeakEntry: {
             playerId: string;
             displayName: null | string;
@@ -1548,9 +1585,6 @@ export interface components {
         MyRatingResponse: {
             /** Format: int32 */
             score: null | number | string;
-        };
-        OrderResponse: {
-            drinkType: null | string;
         };
         Panels: {
             brewRating: boolean;
@@ -1693,6 +1727,22 @@ export interface components {
             compelled: boolean;
             stackInResolutionOrder: components["schemas"]["ReactionStackRow"][];
         };
+        RecentAdjustment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            roomId: string;
+            roomDate: string;
+            targetDisplayName: null | string;
+            targetEmail: string;
+            actorDisplayName: null | string;
+            actorEmail: string;
+            /** Format: int32 */
+            delta: number | string;
+            reason: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         RecentRoundResponse: {
             /** Format: uuid */
             id: string;
@@ -1724,6 +1774,21 @@ export interface components {
             value: number | string;
             /** Format: int64 */
             version: null | number | string;
+        };
+        RoomAdjustment: {
+            /** Format: uuid */
+            id: string;
+            targetPlayerId: string;
+            targetDisplayName: null | string;
+            targetEmail: string;
+            actorPlayerId: string;
+            actorDisplayName: null | string;
+            actorEmail: string;
+            /** Format: int32 */
+            delta: number | string;
+            reason: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         RoomAdjustmentEntry: {
             /** Format: uuid */
@@ -1962,26 +2027,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    getActingAs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ActingAsResponse"];
-                };
-            };
-        };
-    };
     setActingAs: {
         parameters: {
             query?: never;
@@ -2140,28 +2185,6 @@ export interface operations {
             };
         };
     };
-    getMyOrderForRound: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                roundId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrderResponse"];
-                };
-            };
-        };
-    };
     submitOrder: {
         parameters: {
             query?: never;
@@ -2183,26 +2206,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    getMyMostRecentOrder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrderResponse"];
-                };
             };
         };
     };
@@ -2271,6 +2274,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getRoomModifierAdjustments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomAdjustment"][];
+                };
+            };
+        };
+    };
+    listRecentModifierAdjustments: {
+        parameters: {
+            query?: {
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentAdjustment"][];
+                };
+            };
+        };
+    };
+    getModifierBreakdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+                playerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModifierBreakdown"];
+                };
             };
         };
     };
