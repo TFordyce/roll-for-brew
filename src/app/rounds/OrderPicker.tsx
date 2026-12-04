@@ -9,21 +9,26 @@ import { CardFrame } from "@/app/_components/CardFrame";
 export function OrderPicker({
   roundId,
   initialDrinkType,
+  orderPlaced,
 }: {
   roundId: string;
   initialDrinkType: DrinkType | null;
+  orderPlaced: boolean;
 }) {
   const [selected, setSelected] = useState<DrinkType | null>(initialDrinkType);
+  const [placed, setPlaced] = useState(orderPlaced);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [windowClosed, setWindowClosed] = useState(false);
 
   async function pick(drinkType: DrinkType) {
-    if (pending || windowClosed || drinkType === selected) return;
+    if (pending || windowClosed || (placed && drinkType === selected)) return;
     setPending(true);
     setError(null);
     const previous = selected;
+    const wasPlaced = placed;
     setSelected(drinkType);
+    setPlaced(true);
     try {
       const supabase = createClient();
       await submitOrder(supabase, roundId, drinkType);
@@ -35,6 +40,7 @@ export function OrderPicker({
       }
     } catch (err) {
       setSelected(previous);
+      setPlaced(wasPlaced);
       const code = (err as { code?: string } | null)?.code;
       if (code === "RFB29" || code === "RFB30") {
         setWindowClosed(true);
@@ -47,6 +53,17 @@ export function OrderPicker({
     }
   }
 
+  // A highlight without a placed Order is only a suggestion (the sticky
+  // default): dashed and unfilled, so it never reads as an Order (#660).
+  const buttonClass = (drinkType: DrinkType) =>
+    `rounded-md border-2 px-4 py-2 font-display text-sm uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-60 ${
+      selected !== drinkType
+        ? "border-gilt-dark bg-transparent text-parchment-dim hover:border-gilt hover:text-parchment"
+        : placed
+          ? "border-gilt-bright bg-ember text-parchment"
+          : "border-dashed border-gilt-bright bg-transparent text-parchment hover:bg-ember/40"
+    }`;
+
   return (
     <CardFrame title="Your Order" className="mt-4">
       <div className="grid grid-cols-2 gap-3">
@@ -54,12 +71,8 @@ export function OrderPicker({
           type="button"
           onClick={() => pick("tea")}
           disabled={pending || windowClosed}
-          aria-pressed={selected === "tea"}
-          className={`rounded-md border-2 px-4 py-2 font-display text-sm uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-60 ${
-            selected === "tea"
-              ? "border-gilt-bright bg-ember text-parchment"
-              : "border-gilt-dark bg-transparent text-parchment-dim hover:border-gilt hover:text-parchment"
-          }`}
+          aria-pressed={placed && selected === "tea"}
+          className={buttonClass("tea")}
         >
           Tea
         </button>
@@ -67,12 +80,8 @@ export function OrderPicker({
           type="button"
           onClick={() => pick("coffee")}
           disabled={pending || windowClosed}
-          aria-pressed={selected === "coffee"}
-          className={`rounded-md border-2 px-4 py-2 font-display text-sm uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-60 ${
-            selected === "coffee"
-              ? "border-gilt-bright bg-ember text-parchment"
-              : "border-gilt-dark bg-transparent text-parchment-dim hover:border-gilt hover:text-parchment"
-          }`}
+          aria-pressed={placed && selected === "coffee"}
+          className={buttonClass("coffee")}
         >
           Coffee
         </button>

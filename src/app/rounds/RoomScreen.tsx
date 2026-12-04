@@ -424,6 +424,7 @@ export function RoomScreen({
                             selfPlayerId,
                             orderRoundId: viewer.orderRoundId ?? undefined,
                             orderInitialDrinkType: drinkDefault,
+                            orderPlaced: Boolean(viewer.myOrderForRound),
                           })}
                     />
                   ))}
@@ -483,7 +484,12 @@ export function RoomScreen({
 
       {isTestRoom && viewer.orderRoundId ? (
         <section className="w-full max-w-md">
-          <OrderPicker key={viewer.orderRoundId} roundId={viewer.orderRoundId} initialDrinkType={drinkDefault} />
+          <OrderPicker
+            key={viewer.orderRoundId}
+            roundId={viewer.orderRoundId}
+            initialDrinkType={drinkDefault}
+            orderPlaced={Boolean(viewer.myOrderForRound)}
+          />
         </section>
       ) : null}
 

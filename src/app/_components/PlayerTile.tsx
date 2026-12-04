@@ -23,6 +23,7 @@ export function PlayerTile({
   selfPlayerId,
   orderRoundId,
   orderInitialDrinkType = null,
+  orderPlaced = false,
 }: {
   displayName: string | null;
   email: string;
@@ -38,6 +39,7 @@ export function PlayerTile({
   selfPlayerId?: string;
   orderRoundId?: string;
   orderInitialDrinkType?: DrinkType | null;
+  orderPlaced?: boolean;
 }) {
   const name = displayName ?? email;
   const firstNameOnly = firstNameOrFallback(displayName, email);
@@ -58,7 +60,12 @@ export function PlayerTile({
   const isSelf = Boolean(playerId) && playerId === selfPlayerId;
   const avatarWithOrderControls =
     isSelf && orderRoundId ? (
-      <AvatarOrderPicker key={orderRoundId} roundId={orderRoundId} initialDrinkType={orderInitialDrinkType}>
+      <AvatarOrderPicker
+        key={orderRoundId}
+        roundId={orderRoundId}
+        initialDrinkType={orderInitialDrinkType}
+        orderPlaced={orderPlaced}
+      >
         {avatarLinked}
       </AvatarOrderPicker>
     ) : (

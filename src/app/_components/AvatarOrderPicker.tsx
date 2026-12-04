@@ -8,23 +8,28 @@ import { notifyOrderChangedAction } from "@/app/rounds/actions";
 export function AvatarOrderPicker({
   roundId,
   initialDrinkType,
+  orderPlaced,
   children,
 }: {
   roundId: string;
   initialDrinkType: DrinkType | null;
+  orderPlaced: boolean;
   children: ReactNode;
 }) {
   const [selected, setSelected] = useState<DrinkType | null>(initialDrinkType);
+  const [placed, setPlaced] = useState(orderPlaced);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [windowClosed, setWindowClosed] = useState(false);
 
   async function pick(drinkType: DrinkType) {
-    if (pending || windowClosed || drinkType === selected) return;
+    if (pending || windowClosed || (placed && drinkType === selected)) return;
     setPending(true);
     setError(null);
     const previous = selected;
+    const wasPlaced = placed;
     setSelected(drinkType);
+    setPlaced(true);
     try {
       const supabase = createClient();
       await submitOrder(supabase, roundId, drinkType);
@@ -36,6 +41,7 @@ export function AvatarOrderPicker({
       }
     } catch (err) {
       setSelected(previous);
+      setPlaced(wasPlaced);
       const code = (err as { code?: string } | null)?.code;
       if (code === "RFB29" || code === "RFB30") {
         setWindowClosed(true);
@@ -48,11 +54,15 @@ export function AvatarOrderPicker({
     }
   }
 
-  const pillClass = (active: boolean) =>
+  // A highlight without a placed Order is only a suggestion (the sticky
+  // default): dashed and unfilled, so it never reads as an Order (#660).
+  const pillClass = (drinkType: DrinkType) =>
     `flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 font-display text-[11px] font-semibold uppercase tracking-widest transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-      active
-        ? "border-gilt-bright bg-ember text-parchment"
-        : "border-gilt-dark bg-transparent text-parchment-dim hover:border-gilt hover:text-parchment"
+      selected !== drinkType
+        ? "border-gilt-dark bg-transparent text-parchment-dim hover:border-gilt hover:text-parchment"
+        : placed
+          ? "border-gilt-bright bg-ember text-parchment"
+          : "border-dashed border-gilt-bright bg-transparent text-parchment hover:bg-ember/40"
     }`;
 
   return (
@@ -62,10 +72,10 @@ export function AvatarOrderPicker({
           type="button"
           onClick={() => pick("tea")}
           disabled={pending || windowClosed}
-          aria-pressed={selected === "tea"}
+          aria-pressed={placed && selected === "tea"}
           aria-label="Order tea"
-          title="Tea"
-          className={pillClass(selected === "tea")}
+          title={!placed && selected === "tea" ? "Tea: tap to order" : "Tea"}
+          className={pillClass("tea")}
         >
           T
         </button>
@@ -74,10 +84,10 @@ export function AvatarOrderPicker({
           type="button"
           onClick={() => pick("coffee")}
           disabled={pending || windowClosed}
-          aria-pressed={selected === "coffee"}
+          aria-pressed={placed && selected === "coffee"}
           aria-label="Order coffee"
-          title="Coffee"
-          className={pillClass(selected === "coffee")}
+          title={!placed && selected === "coffee" ? "Coffee: tap to order" : "Coffee"}
+          className={pillClass("coffee")}
         >
           C
         </button>
