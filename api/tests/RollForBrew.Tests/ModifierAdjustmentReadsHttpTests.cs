@@ -59,6 +59,7 @@ public class ModifierAdjustmentReadsHttpTests(ApiHost api) : IClassFixture<ApiHo
         var actor = await User("actor");
         var reader = await User("reader");
         await api.Db.Execute($"update public.players set display_name = 'Tess' where id = '{target.PlayerId}'");
+        await api.Db.Execute($"update public.players set display_name = null where id = '{actor.PlayerId}'");
         var room = await Room();
         var older = await Adjustment(room, target, actor, 2, "older", 10);
         var newer = await Adjustment(room, target, actor, -1, "newer", 1);
@@ -88,8 +89,8 @@ public class ModifierAdjustmentReadsHttpTests(ApiHost api) : IClassFixture<ApiHo
         var a = await Room();
         var b = await Room();
         // In the future, so they sort ahead of rows other tests write.
-        var first = await Adjustment(a, target, actor, 1, "a", -20);
-        var second = await Adjustment(b, target, actor, 2, "b", -10);
+        var first = await Adjustment(a, target, actor, 1, "a", -10);
+        var second = await Adjustment(b, target, actor, 2, "b", -20);
 
         var rows = (await Get(reader, "/modifier-adjustments/recent?limit=2")).EnumerateArray().ToList();
 
