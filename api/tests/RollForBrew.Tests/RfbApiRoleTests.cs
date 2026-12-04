@@ -77,10 +77,11 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_port_flags_table_is_gone()
+    public async Task The_port_flags_table_outlives_the_Filler_drop()
     {
-        // Retired at #662 (migration 0184): the last flagged wrapper calls the API only.
-        Assert.Null(await _db.Scalar<string>("select to_regclass('public.port_flags')::text"));
+        // Race guard (#662, migration 0184): the previous app build reads the flags while Vercel catches up, so the
+        // table stays until #664. No current TS or C# code reads it.
+        Assert.Equal("port_flags", await _db.Scalar<string>("select to_regclass('public.port_flags')::text"));
     }
 
     [Fact]

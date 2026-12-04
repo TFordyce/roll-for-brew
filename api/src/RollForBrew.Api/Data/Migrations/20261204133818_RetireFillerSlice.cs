@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -17,12 +16,12 @@ namespace RollForBrew.Api.Data.Migrations
     /// <c>get_player_spell_collection</c>) and <c>_rr_spell_modifier_delta</c> (called by the C# Round Deletion
     /// bridge <c>_rr_recompute_modifier_cache</c>). So no helper goes; the rest of db/sql is #664's job.
     ///
-    /// Then <c>port_flags</c>: no TS or C# code reads it any more, so the table goes with its 23 race-guard rows
-    /// (0180-0182) and its select policy. The previous app build, which can serve for a minute or two after this
-    /// applies, then reads no flag on the Filler wrappers and falls back to the dropped <c>.rpc</c> until the new build
-    /// serves. #662 asks for the rows to go here anyway, with no race-guard release after it.
+    /// Race guard: <c>port_flags</c> and every row in it stay. Supabase applies this on merge a few minutes before
+    /// Vercel deploys, and the previous app build, still serving then, reads the Filler flags. With the rows on it
+    /// keeps calling the API, which needs none of the dropped SQL; with the table gone it would fall back to the
+    /// dropped <c>.rpc</c>. The new build and C# read no flag. #664's migration drops the table.
     ///
-    /// Down restores the empty table only. The dropped functions are not restored: revert to 0183 instead.
+    /// Down is empty: the dropped functions are not restored. Revert to 0183 instead.
     /// </summary>
     public partial class RetireFillerSlice : Migration
     {
@@ -48,40 +47,10 @@ namespace RollForBrew.Api.Data.Migrations
                 end
                 $$;
                 """);
-
-            migrationBuilder.DropTable(
-                name: "port_flags");
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateTable(
-                name: "port_flags",
-                columns: table => new
-                {
-                    id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
-                    room_id = table.Column<Guid>(type: "uuid", nullable: true),
-                    created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()"),
-                    enabled = table.Column<bool>(type: "boolean", nullable: false, defaultValue: true),
-                    slice = table.Column<string>(type: "text", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("port_flags_pkey", x => x.id);
-                    table.ForeignKey(
-                        name: "port_flags_room_id_fkey",
-                        column: x => x.room_id,
-                        principalTable: "rooms",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateIndex(
-                name: "port_flags_slice_room_id_key",
-                table: "port_flags",
-                columns: new[] { "slice", "room_id" },
-                unique: true)
-                .Annotation("Npgsql:NullsDistinct", false);
         }
     }
 }

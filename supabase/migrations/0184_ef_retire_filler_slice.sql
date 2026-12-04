@@ -1,5 +1,5 @@
--- ef-scripted: 20261204132211_RetireFillerSlice
--- Written by `npm run ef:script` from api/src/RollForBrew.Api/Data/Migrations/20261204132211_RetireFillerSlice.cs.
+-- ef-scripted: 20261204133818_RetireFillerSlice
+-- Written by `npm run ef:script` from api/src/RollForBrew.Api/Data/Migrations/20261204133818_RetireFillerSlice.cs.
 -- DO NOT EDIT: change the EF migration and re-run the script (docs/port/ef-migrations.md).
 
 do $$
@@ -21,7 +21,5 @@ begin
 end
 $$;
 
-DROP TABLE port_flags;
-
 INSERT INTO rfb_ef."__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-VALUES ('20261204132211_RetireFillerSlice', '10.0.4');
+VALUES ('20261204133818_RetireFillerSlice', '10.0.4');

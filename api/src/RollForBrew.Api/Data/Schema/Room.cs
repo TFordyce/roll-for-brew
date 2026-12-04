@@ -23,6 +23,8 @@ public partial class Room
 
     public virtual ICollection<PendingRoundReplay> PendingRoundReplays { get; set; } = new List<PendingRoundReplay>();
 
+    public virtual ICollection<PortFlag> PortFlags { get; set; } = new List<PortFlag>();
+
     public virtual ICollection<RoomPlayer> RoomPlayers { get; set; } = new List<RoomPlayer>();
 
     public virtual Round? Round { get; set; }

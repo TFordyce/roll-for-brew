@@ -32,6 +32,8 @@ public partial class RfbDbContext : DbContext
 
     public virtual DbSet<PlayerSetting> PlayerSettings { get; set; }
 
+    public virtual DbSet<PortFlag> PortFlags { get; set; }
+
     public virtual DbSet<Roll> Rolls { get; set; }
 
     public virtual DbSet<Room> Rooms { get; set; }
@@ -376,6 +378,32 @@ public partial class RfbDbContext : DbContext
             entity.HasOne(d => d.Player).WithOne(p => p.PlayerSetting)
                 .HasForeignKey<PlayerSetting>(d => d.PlayerId)
                 .HasConstraintName("player_settings_player_id_fkey");
+        });
+
+        modelBuilder.Entity<PortFlag>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("port_flags_pkey");
+
+            entity.ToTable("port_flags");
+
+            entity.HasIndex(e => new { e.Slice, e.RoomId }, "port_flags_slice_room_id_key").IsUnique();
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+            entity.Property(e => e.Enabled)
+                .HasDefaultValue(true)
+                .HasColumnName("enabled");
+            entity.Property(e => e.RoomId).HasColumnName("room_id");
+            entity.Property(e => e.Slice).HasColumnName("slice");
+
+            entity.HasOne(d => d.Room).WithMany(p => p.PortFlags)
+                .HasForeignKey(d => d.RoomId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("port_flags_room_id_fkey");
         });
 
         modelBuilder.Entity<Roll>(entity =>

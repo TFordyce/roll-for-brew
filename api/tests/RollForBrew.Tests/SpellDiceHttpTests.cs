@@ -70,6 +70,15 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
     }
 
+    [Fact]
+    public async Task The_slice_flag_rows_outlive_the_sql_drop()
+    {
+        // Retired at #557 (migration 0180): the wrappers call the API only. The rows stay as a race guard for the
+        // previous app build, which falls back to the dropped SQL when a row is missing; a later migration deletes them.
+        Assert.Equal(4, await api.Db.Scalar<long>(
+            "select count(*) from public.port_flags where room_id is null and slice in ('resolvePendingSpellDieInApp', 'resolvePendingSpellDieManual', 'setTeaPartyRevoltTarget', 'spendCourageToken')"));
+    }
+
     // ---- Pending Spell Dice
 
     [Fact]

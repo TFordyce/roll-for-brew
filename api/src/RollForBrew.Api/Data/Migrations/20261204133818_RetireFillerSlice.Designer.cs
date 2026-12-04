@@ -13,7 +13,7 @@ using RollForBrew.Api.Data;
 namespace RollForBrew.Api.Data.Migrations
 {
     [DbContext(typeof(RfbDbContext))]
-    [Migration("20261204132211_RetireFillerSlice")]
+    [Migration("20261204133818_RetireFillerSlice")]
     partial class RetireFillerSlice
     {
         /// <inheritdoc />
@@ -420,6 +420,46 @@ namespace RollForBrew.Api.Data.Migrations
                         .HasName("player_settings_pkey");
 
                     b.ToTable("player_settings", (string)null);
+                });
+
+            modelBuilder.Entity("RollForBrew.Api.Data.Schema.PortFlag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("enabled");
+
+                    b.Property<Guid?>("RoomId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("room_id");
+
+                    b.Property<string>("Slice")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("slice");
+
+                    b.HasKey("Id")
+                        .HasName("port_flags_pkey");
+
+                    b.HasIndex(new[] { "Slice", "RoomId" }, "port_flags_slice_room_id_key")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "Slice", "RoomId" }, "port_flags_slice_room_id_key"), false);
+
+                    b.ToTable("port_flags", (string)null);
                 });
 
             modelBuilder.Entity("RollForBrew.Api.Data.Schema.Roll", b =>
@@ -1957,6 +1997,17 @@ namespace RollForBrew.Api.Data.Migrations
                     b.Navigation("Player");
                 });
 
+            modelBuilder.Entity("RollForBrew.Api.Data.Schema.PortFlag", b =>
+                {
+                    b.HasOne("RollForBrew.Api.Data.Schema.Room", "Room")
+                        .WithMany("PortFlags")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("port_flags_room_id_fkey");
+
+                    b.Navigation("Room");
+                });
+
             modelBuilder.Entity("RollForBrew.Api.Data.Schema.Roll", b =>
                 {
                     b.HasOne("RollForBrew.Api.Data.Schema.Player", "Player")
@@ -2422,6 +2473,8 @@ namespace RollForBrew.Api.Data.Migrations
                     b.Navigation("ModifierAdjustments");
 
                     b.Navigation("PendingRoundReplays");
+
+                    b.Navigation("PortFlags");
 
                     b.Navigation("RoomPlayers");
 

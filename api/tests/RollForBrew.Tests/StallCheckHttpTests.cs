@@ -54,6 +54,18 @@ public class StallCheckHttpTests(ApiHost api) : IClassFixture<ApiHost>
     private Task<long> Version(Guid room) => api.Db.Scalar<long>($"select version from public.rooms where id = '{room}'");
 
     [Fact]
+    public async Task The_retired_flag_no_longer_gates_the_view()
+    {
+        // #562 keeps the stallCheck rows as a race guard for the previous app build; C# ignores them.
+        var t = await Round("open", minutesAgo: 6);
+        await api.Db.Execute($"insert into public.port_flags (slice, room_id, enabled) values ('stallCheck', '{t.Room}', false)");
+
+        await View(t.A, t.Room);
+
+        Assert.Equal("cancelled", await Status(t));
+    }
+
+    [Fact]
     public async Task Nothing_stalled_means_a_read_only_load()
     {
         var t = await Round("open", minutesAgo: 4);

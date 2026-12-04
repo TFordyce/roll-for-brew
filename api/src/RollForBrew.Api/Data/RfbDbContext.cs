@@ -48,6 +48,9 @@ public partial class RfbDbContext
         b.Entity<SpellDeckInstance>().Property(e => e.IsTestCopy).HasDefaultValue(false);
         b.Entity<SpellReactionWindow>().Property(e => e.Generation).HasDefaultValue(0);
         b.Entity<UsualDrink>().Property(e => e.Decaf).HasDefaultValue(false);
+
+        // The scaffold does not read NULLS NOT DISTINCT (0158): one global row per slice.
+        b.Entity<PortFlag>().HasIndex(e => new { e.Slice, e.RoomId }, "port_flags_slice_room_id_key").AreNullsDistinct(false);
     }
 }
 
