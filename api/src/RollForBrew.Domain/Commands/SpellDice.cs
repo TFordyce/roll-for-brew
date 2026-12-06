@@ -87,7 +87,7 @@ public static class SpellDice
     }
 
     /// <summary>_revolt_picker: null until every expected Layer-0 roller has rolled.</summary>
-    private static string? RevoltPicker(RoundSnapshot s, Guid roundId)
+    public static string? RevoltPicker(RoundSnapshot s, Guid roundId)
     {
         var rolls = s.Rolls.Where(r => r.RoundId == roundId && r.Layer == 0).ToList();
         if (rolls.Count < LayerReadiness.Of(s, roundId, 0).ExpectedRollerIds.Count) return null;

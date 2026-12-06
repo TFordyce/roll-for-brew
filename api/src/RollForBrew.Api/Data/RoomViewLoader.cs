@@ -10,23 +10,22 @@ public static class RoomViewLoader
 {
     public static async Task<RoomViewInput?> LoadView(this StoreSession session, Guid roomId, CancellationToken ct = default)
     {
-        var snapshot = await session.Load(roomId, ct);
+        var viewer = await session.CurrentPlayerId(roomId: roomId, ct: ct);
+        var snapshot = await session.LoadForViewer(roomId, viewer, ct);
         var room = snapshot.Rooms.SingleOrDefault(r => r.Id == roomId);
         if (room is null) return null;
 
-        var viewer = await session.CurrentPlayerId(roomId: roomId, ct: ct);
-
         var active = snapshot.Rounds.SingleOrDefault(r => r.RoomId == roomId && (r.Status == "open" || r.Status == "closed"));
+        // Effect casters and targets can come from other rooms (carried effects), and the reads name them.
+        var named = snapshot.ActiveEffects.SelectMany(e => new[] { e.TargetPlayerId, e.CasterId })
+            .Concat(snapshot.SpellCasts.Select(c => c.CasterId)).Distinct().ToArray();
         var extras = await ReadJson<ViewExtras>(session, Extras, ct,
-            ("room", NpgsqlDbType.Uuid, roomId), ("me", NpgsqlDbType.Text, viewer));
-        var reads = await ReadJson<ViewerReads>(session, Bridges, ct,
-            ("room", NpgsqlDbType.Uuid, roomId),
-            ("me", NpgsqlDbType.Text, viewer),
-            ("round", NpgsqlDbType.Uuid, active?.Id),
-            ("closed", NpgsqlDbType.Boolean, active?.Status == "closed"),
-            ("layer", NpgsqlDbType.Integer, active?.CurrentLayer ?? 0));
+            ("room", NpgsqlDbType.Uuid, roomId), ("me", NpgsqlDbType.Text, viewer),
+            ("real", NpgsqlDbType.Text, session.Caller.PlayerId), ("named", NpgsqlDbType.Array | NpgsqlDbType.Text, named));
 
-        // Slice 6a (#558): the window, who it waits on and the Skip vote come from the snapshot.
+        // #665: the viewer's reads come from the snapshot (they were SQL bridges until then);
+        // slice 6a (#558): so do the window, who it waits on and the Skip vote.
+        var reads = ViewerReadsBuilder.Build(snapshot, viewer, extras.ViewerIsAdmin, extras.Players, extras.MyPendingSpellDraw);
         var reaction = ReactionWindowView.For(snapshot, active, viewer, extras.Players);
         reads = reads with
         {
@@ -77,6 +76,14 @@ public static class RoomViewLoader
           union select player_id from public.round_participants where round_id in (select id from room_rounds)
           union select brewer_id from room_rounds where brewer_id is not null
           union select caster_id from replay
+          union select unnest(@named)
+        ),
+        my_draws as (
+          -- get_my_pending_spell_draw: the real caller's draws, never the Acting As player's
+          select psd.round_id, psd.trigger, psd.created_at
+            from public.pending_spell_draws psd
+            join public.rounds r on r.id = psd.round_id
+           where psd.player_id = @real and r.status in ('resolved', 'cancelled')
         )
         select jsonb_build_object(
           'players', (select coalesce(jsonb_agg(jsonb_build_object(
@@ -97,39 +104,11 @@ public static class RoomViewLoader
                 'my_score', (select br.score from public.brew_ratings br where br.round_id = ro.round_id and br.rater_player_id = @me))
               from rateable_open ro left join public.players b on b.id = ro.brewer_id),
           'roll_input_mode', (select roll_input_mode from public.player_settings where player_id = @me),
-          'pending_replay', (select to_jsonb(r) from replay r)
-        )::text
-        """;
-
-    private const string Bridges = """
-        select jsonb_build_object(
-          'held_cards', coalesce((select jsonb_agg(to_jsonb(t)) from public.get_my_spell_cards(@room) t), '[]'),
-          'pending_spell_draw', (select to_jsonb(t) from public.get_my_pending_spell_draw() t limit 1),
-          'effect_badges', coalesce((select jsonb_agg(to_jsonb(t)) from public.get_room_active_effects(@room) t), '[]'),
-          'pending_dice', case when @round is null then '[]'::jsonb
-              else coalesce((select jsonb_agg(to_jsonb(t)) from public.get_my_pending_spell_dice(@round) t), '[]') end,
-          'dispellable', case when @round is null then '[]'::jsonb
-              else coalesce((select jsonb_agg(to_jsonb(t)) from public.get_dispellable_active_effects(@round) t), '[]') end,
-          'heist_target_ids', case when @round is null then '[]'::jsonb
-              else coalesce((select jsonb_agg(h) from public.get_heist_targets(@round) h), '[]') end,
-          'last_drip_preview', case when @round is null then null
-              else public.get_last_drip_preview(@round) end,
-          'pending_casts', case when @round is null or not @closed then '[]'::jsonb
-              else coalesce((select jsonb_agg(to_jsonb(t)) from public.get_my_pending_casts(@round) t), '[]') end,
-          'compelled_cast', case when @round is null or not @closed then null
-              else (select to_jsonb(t) from public.get_my_compelled_cast(@round) t limit 1) end,
-          'compelled_step', case when @round is null or not @closed then null
-              else (select to_jsonb(t) from public.get_compelled_cast_step(@round) t limit 1) end,
-          'revolt_picker_id', case when @round is null or not @closed then null
-              else to_jsonb(public.get_tea_party_revolt_picker(@round)) end,
-          'reaction_stack', case when @round is null or not @closed then '[]'::jsonb
-              else coalesce((select jsonb_agg(to_jsonb(t) order by t.seq) from public.get_reaction_stack(@round) t), '[]') end,
-          'courage_tokens', case when @round is null or not @closed then '[]'::jsonb
-              else coalesce((select jsonb_agg(to_jsonb(t)) from public.get_my_courage_tokens(@round) t), '[]') end,
-          'expected_roller_ids', case when @round is null or not @closed then '[]'::jsonb
-              else coalesce((select jsonb_agg(t.player_id) from public.get_expected_layer_roller_ids(@round, @layer) t), '[]') end,
-          'layer_zero_window_closed_at', case when @round is null or not @closed or @layer <> 0 then null
-              else to_jsonb(public.get_layer_zero_window_closed_at(@round)) end
+          'pending_replay', (select to_jsonb(r) from replay r),
+          'viewer_is_admin', coalesce((select p.is_admin from public.players p where p.id = @me), false),
+          'my_pending_spell_draw', (select jsonb_build_object(
+                'round_id', d.round_id, 'trigger', d.trigger, 'other_count', (select count(*) - 1 from my_draws))
+              from my_draws d order by d.created_at limit 1)
         )::text
         """;
 }

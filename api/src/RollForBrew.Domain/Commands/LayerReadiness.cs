@@ -142,7 +142,14 @@ public static class LayerReadiness
         ];
     }
 
-    private sealed record OutstandingCompulsion(string Player, Guid? Instance, string? CastingTime, Guid CompelledBy);
+    public sealed record OutstandingCompulsion(string Player, Guid? Instance, string? CastingTime, Guid CompelledBy);
+
+    /// <summary>_compelled_outstanding for <paramref name="roundId"/>: the room view's compelled reads (#665).</summary>
+    public static IReadOnlyList<OutstandingCompulsion> OutstandingCompulsions(RoundSnapshot s, Guid roundId)
+    {
+        var ctx = new EvalContext(s, s.Rounds.First(r => r.Id == roundId), new NoDiceRoller());
+        return [.. Outstanding(ctx, Rules.CastLogResolution(ctx))];
+    }
 
     /// <summary>_compelled_outstanding: each compulsion of an unnegated Brewmageddon not yet answered by a cast
     /// stamped <c>compelled_by</c> it, in cast order.</summary>

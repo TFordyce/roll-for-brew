@@ -114,7 +114,7 @@ public sealed class RoomStore
                 await ro.ExecuteNonQueryAsync(ct);
             }
 
-            await using var session = new StoreSession(conn, tx, _log);
+            await using var session = new StoreSession(conn, tx, actor, _log);
             var result = await work(session);
             if (readOnly) await tx.RollbackAsync(ct); else await tx.CommitAsync(ct);
             return result;
@@ -176,12 +176,15 @@ public sealed record RoundLock(Guid RoundId, Guid RoomId, string Status, int Cur
 /// <c>rooms.version</c>, or null when it wrote nothing.</summary>
 public sealed record CommandOutcome<T>(T Result, long? Version);
 
-public sealed class StoreSession(NpgsqlConnection connection, NpgsqlTransaction transaction, ILogger? log = null) : IAsyncDisposable
+public sealed class StoreSession(NpgsqlConnection connection, NpgsqlTransaction transaction, Caller caller, ILogger? log = null) : IAsyncDisposable
 {
     private RfbDbContext? _db;
 
     public NpgsqlConnection Connection { get; } = connection;
     public NpgsqlTransaction Transaction { get; } = transaction;
+
+    /// <summary>The validated caller this transaction runs for.</summary>
+    public Caller Caller { get; } = caller;
 
     public RfbDbContext Db => _db ??= CreateDb();
 
@@ -239,12 +242,28 @@ public sealed class StoreSession(NpgsqlConnection connection, NpgsqlTransaction 
     public Task<long> BumpAndAnnounce(Guid roomId, Announce announce, CancellationToken ct = default) =>
         BumpAndBroadcast(roomId, [new RoomEvent("room-changed", [])], ct, announce);
 
+    /// <summary>The actor (ADR 0001, ported from SQL <c>current_player_id</c> at #665). With no round or room
+    /// it is the real caller, with no database read. With one, an admin's Acting As pointer replaces the
+    /// caller, but only when that round's room is the Test Room (ADR 0002). A round that does not exist
+    /// gives no room, so the caller is real.</summary>
     public async Task<string> CurrentPlayerId(Guid? roundId = null, Guid? roomId = null, CancellationToken ct = default)
     {
-        await using var cmd = new NpgsqlCommand("select public.current_player_id(@round, @room)", Connection, Transaction);
+        var real = Caller.PlayerId;
+        if (roundId is null && roomId is null) return real;
+
+        await using var cmd = new NpgsqlCommand("""
+            select a.acting_as_player_id
+              from public.players p
+              join public.admin_acting_as a on a.admin_player_id = p.id
+             where p.id = @me and p.is_admin and a.acting_as_player_id is not null
+               and exists (select 1 from public.rooms rm
+                            where rm.id = coalesce(@room, (select r.room_id from public.rounds r where r.id = @round))
+                              and rm.is_test)
+            """, Connection, Transaction);
+        cmd.Parameters.AddWithValue("me", real);
         cmd.Parameters.Add(new NpgsqlParameter("round", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)roundId ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("room", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)roomId ?? DBNull.Value });
-        return (string)(await cmd.ExecuteScalarAsync(ct))!;
+        return await cmd.ExecuteScalarAsync(ct) as string ?? real;
     }
 
     private RfbDbContext CreateDb()

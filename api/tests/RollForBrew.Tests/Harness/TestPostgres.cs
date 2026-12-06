@@ -113,7 +113,7 @@ public sealed class TestDatabase(NpgsqlConnectionStringBuilder admin, string nam
         await using var tx = await conn.BeginTransactionAsync();
         await using (var set = new NpgsqlCommand("select set_config('request.jwt.claims', @c, true)", conn, tx))
         {
-            set.Parameters.AddWithValue("c", $$"""{"sub":"{{u.AuthId}}","role":"authenticated"}""");
+            set.Parameters.AddWithValue("c", u.ClaimsJson);
             await set.ExecuteNonQueryAsync();
         }
         var result = await work(conn, tx);
@@ -155,4 +155,11 @@ public sealed class TestDatabase(NpgsqlConnectionStringBuilder admin, string nam
     }
 }
 
-public sealed record TestUser(Guid AuthId, string PlayerId);
+public sealed record TestUser(Guid AuthId, string PlayerId)
+{
+    /// <summary>The claims a Supabase access token carries for this user: the auth id as <c>sub</c>,
+    /// and the Google sub (the player id) in <c>user_metadata</c>.</summary>
+    public string ClaimsJson => $$$"""{"sub":"{{{AuthId}}}","role":"authenticated","user_metadata":{"sub":"{{{PlayerId}}}"}}""";
+
+    public RollForBrew.Api.Auth.Caller Caller => new(AuthId.ToString(), ClaimsJson);
+}

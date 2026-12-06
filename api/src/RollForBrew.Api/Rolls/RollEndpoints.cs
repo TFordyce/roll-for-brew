@@ -89,7 +89,7 @@ public static class RollEndpoints
             throw new CommandRefusal("roll_value_out_of_range", "a roll must be between 1 and 20");
     }
 
-    /// <summary>The caller (not the puppet) must be an admin, as <c>current_player_id()</c> with no round says.</summary>
+    /// <summary>The caller (not the puppet) must be an admin, as <c>CurrentPlayerId()</c> with no round says.</summary>
     internal static async Task RequireAdmin(StoreSession s, CancellationToken ct)
     {
         var caller = await s.CurrentPlayerId(ct: ct);

@@ -91,6 +91,7 @@ public static class ProblemCatalog
     private static readonly Dictionary<string, (ProblemClass Class, string Title)> ApiOnly = new()
     {
         ["not_present_in_room"] = (ProblemClass.Auth, "You are not present in this round's room."),
+        ["not_room_member"] = (ProblemClass.Auth, "You are not a player in this room."),
         ["starter_cannot_withdraw"] = (ProblemClass.Rule, "The round starter cannot withdraw their own declaration."),
         ["close_not_starter"] = (ProblemClass.Auth, "Only the round starter can close declarations."),
         ["close_too_few_declared"] = (ProblemClass.Rule, "At least 2 players must declare in before closing."),

@@ -9,7 +9,7 @@ namespace RollForBrew.Api.Admin;
 
 /// <summary>Admin commands (spec #533, slice 8, #563): spell card allocation and unassign, the
 /// card assignments list, Admin Round Deletion and End Test Session. Each checks in C# that the
-/// caller is an admin. The caller is <c>current_player_id()</c> with no round or room, so Acting As
+/// caller is an admin. The caller is <c>CurrentPlayerId()</c> with no round or room, so Acting As
 /// never applies: the admin is always the real one, as in SQL. Two write helpers stay in SQL as
 /// bridges because unported SQL still calls them: <c>_lock_next_draw_mark</c> (also under the
 /// <c>_land_drawn_instance</c> bridge) and <c>_rr_recompute_modifier_cache</c> (also under

@@ -25,7 +25,7 @@ public class RoomStoreTests : IAsyncLifetime
         await _db.DisposeAsync();
     }
 
-    private static Caller CallerFor(TestUser u) => new(u.AuthId.ToString(), $$"""{"sub":"{{u.AuthId}}","role":"authenticated"}""");
+    private static Caller CallerFor(TestUser u) => u.Caller;
 
     [Fact]
     public void Pooler_settings_are_forced_whatever_the_configured_string_says()

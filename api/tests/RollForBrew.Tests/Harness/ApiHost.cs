@@ -56,7 +56,12 @@ public sealed class ApiHost : IAsyncLifetime
             NotBefore = expires < now ? expires - TimeSpan.FromMinutes(5) : now,
             IssuedAt = expires < now ? expires - TimeSpan.FromMinutes(5) : now,
             Expires = expires,
-            Claims = new Dictionary<string, object> { ["sub"] = user.AuthId.ToString(), ["role"] = "authenticated" },
+            Claims = new Dictionary<string, object>
+            {
+                ["sub"] = user.AuthId.ToString(),
+                ["role"] = "authenticated",
+                ["user_metadata"] = new Dictionary<string, object> { ["sub"] = user.PlayerId },
+            },
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.EcdsaSha256),
         });
     }

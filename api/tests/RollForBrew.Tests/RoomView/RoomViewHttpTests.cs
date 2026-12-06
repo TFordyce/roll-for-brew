@@ -66,6 +66,21 @@ public class RoomViewHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal("room_not_found", body.GetProperty("code").GetString());
     }
 
+    /// <summary>get_room_active_effects refused a caller who is not a player in the room, which surfaced
+    /// as a raw SQL error. Since #665 the C# read refuses with a problem.</summary>
+    [Fact]
+    public async Task A_caller_who_is_not_a_player_in_the_room_is_a_403_problem()
+    {
+        var ann = await api.Db.AddUser(Sub("g-ann"));
+        var stranger = await api.Db.AddUser(Sub("g-stranger"));
+        var room = await NewRoom();
+        await Join(room, ann);
+
+        var (res, body) = await View(stranger, room);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal("not_room_member", body.GetProperty("code").GetString());
+    }
+
     [Fact]
     public async Task Idle_room_returns_version_room_and_viewer_with_no_store()
     {

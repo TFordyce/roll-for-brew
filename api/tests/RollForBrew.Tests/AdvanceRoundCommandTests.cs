@@ -25,7 +25,7 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
         _ds = RoomStore.BuildDataSource(_db.ApiConnectionString);
         _store = new RoomStore(_ds);
         var u = await _db.AddUser("p-a");
-        _caller = new Caller(u.AuthId.ToString(), $$"""{"sub":"{{u.AuthId}}","role":"authenticated"}""");
+        _caller = u.Caller;
     }
 
     public async Task DisposeAsync()

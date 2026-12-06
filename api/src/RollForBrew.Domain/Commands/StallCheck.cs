@@ -117,13 +117,13 @@ public static class StallCheck
             .Select(p => (DateTimeOffset?)p.EnteredAt).Min();
 
     /// <summary>get_compelled_cast_step's ended_at: the last compelled Action cast or Forfeit.</summary>
-    private static DateTimeOffset? CompelledStepEndedAt(RoundSnapshot s, Guid roundId) =>
+    public static DateTimeOffset? CompelledStepEndedAt(RoundSnapshot s, Guid roundId) =>
         s.SpellCasts.Where(c => c.RoundId == roundId && c.ReactionWindowId is null && c.CastInputs.Has("compelled_by")
                 && (c.EffectKind != "forfeit" || c.CastInputs.Text("casting_time") == "A"))
             .Select(c => (DateTimeOffset?)c.CastAt).Max();
 
     /// <summary>get_layer_zero_window_closed_at.</summary>
-    private static DateTimeOffset? LayerZeroWindowClosedAt(RoundSnapshot s, Guid roundId) =>
+    public static DateTimeOffset? LayerZeroWindowClosedAt(RoundSnapshot s, Guid roundId) =>
         s.Windows.Where(w => w.RoundId == roundId && w.Layer == 0 && w.Status == "closed")
             .Select(w => w.ClosedAt).Max();
 }

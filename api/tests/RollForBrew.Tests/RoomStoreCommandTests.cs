@@ -26,7 +26,7 @@ public class RoomStoreCommandTests : IAsyncLifetime
         _ds = RoomStore.BuildDataSource(_db.ApiConnectionString);
         _store = new RoomStore(_ds);
         var u = await _db.AddUser("g-cmd");
-        _caller = new Caller(u.AuthId.ToString(), $$"""{"sub":"{{u.AuthId}}","role":"authenticated"}""");
+        _caller = u.Caller;
         _room = Guid.NewGuid();
         _round = Guid.NewGuid();
         await _db.Execute($"""
