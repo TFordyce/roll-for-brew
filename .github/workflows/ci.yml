@@ -93,8 +93,10 @@ jobs:
       - name: API contract has not drifted
         run: git diff --exit-code -- api/openapi src/lib/api/schema.d.ts
 
-  # ADR 0012: EF's scripted DDL must match what is committed in supabase/migrations. Today every mapped
-  # table is ExcludeFromMigrations, so EF must script nothing (api/tests/.../EfModelTests.cs).
+  # ADR 0012 / #569: EF authors all DDL. EfModelTests checks no pending model change, each EF migration's
+  # committed ef-scripted SQL, the baseline applied in rfb_ef, and that the EF model builds the same public
+  # schema as the migrations (Testcontainers; Docker is on the runner). The `-- ef-scripted` header rule for
+  # new migrations runs in the ts job via `npm run verify:migrations`.
   ef-model:
     needs: changes
     if: needs.changes.outputs.api == 'true'

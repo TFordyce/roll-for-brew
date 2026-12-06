@@ -30,6 +30,18 @@ public static class TestPostgres
         return new TestDatabase(s.Admin, name);
     }
 
+    /// <summary>A database with nothing in it: no stubs and no migrations.</summary>
+    public static async Task<TestDatabase> CreateEmptyDatabase()
+    {
+        var s = await Shared.Value;
+        var name = $"e_{Interlocked.Increment(ref _counter)}_{Guid.NewGuid():N}"[..30];
+        await using var conn = new NpgsqlConnection(s.Admin.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand($"create database \"{name}\"", conn);
+        await cmd.ExecuteNonQueryAsync();
+        return new TestDatabase(s.Admin, name);
+    }
+
     private static async Task<State> Start()
     {
         var container = new PostgreSqlBuilder("postgres:17").Build();

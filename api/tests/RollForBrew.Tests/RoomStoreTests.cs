@@ -75,7 +75,7 @@ public class RoomStoreTests : IAsyncLifetime
         var u = await _db.AddUser("g-fill", admin: true);
         await _store.Filler(CallerFor(u), async s =>
         {
-            s.Db.AdminActingAs.Add(new AdminActingAs { AdminPlayerId = "g-fill", ActingAsPlayerId = null });
+            s.Db.AdminActingAs.Add(new RollForBrew.Api.Data.Schema.AdminActingA { AdminPlayerId = "g-fill", ActingAsPlayerId = null });
             await s.Db.SaveChangesAsync();
             return 0;
         });
@@ -88,7 +88,7 @@ public class RoomStoreTests : IAsyncLifetime
         var u = await _db.AddUser("g-roll", admin: true);
         await Assert.ThrowsAsync<InvalidOperationException>(() => _store.Filler<int>(CallerFor(u), async s =>
         {
-            s.Db.AdminActingAs.Add(new AdminActingAs { AdminPlayerId = "g-roll" });
+            s.Db.AdminActingAs.Add(new RollForBrew.Api.Data.Schema.AdminActingA { AdminPlayerId = "g-roll" });
             await s.Db.SaveChangesAsync();
             throw new InvalidOperationException("boom");
         }));
