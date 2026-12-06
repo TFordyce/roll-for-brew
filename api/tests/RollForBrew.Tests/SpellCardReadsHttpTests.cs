@@ -140,4 +140,20 @@ public class SpellCardReadsHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.False(Entry(theirs, cast).GetProperty("isCastEligible").GetBoolean());
         Assert.Equal(JsonValueKind.Null, Entry(theirs, cast).GetProperty("myRating").ValueKind);
     }
+
+    [Fact]
+    public async Task A_rating_outlives_its_casts_round_but_eligibility_goes()
+    {
+        var rater = await User("orphan");
+        var card = await Card(4);
+        await Drew(rater, card, cast: true);
+        await api.Db.Execute($"insert into public.spell_card_ratings (card_id, rater_player_id, score) values ('{card}', '{rater.PlayerId}', 4)");
+        Assert.True(Entry(await Get(rater, $"/players/{rater.PlayerId}/spell-collection"), card).GetProperty("isCastEligible").GetBoolean());
+
+        await api.Db.Execute($"delete from public.rounds where id in (select round_id from public.spell_casts where caster_id = '{rater.PlayerId}')");
+
+        var after = Entry(await Get(rater, $"/players/{rater.PlayerId}/spell-collection"), card);
+        Assert.Equal(4, after.GetProperty("myRating").GetInt32());
+        Assert.False(after.GetProperty("isCastEligible").GetBoolean());
+    }
 }
