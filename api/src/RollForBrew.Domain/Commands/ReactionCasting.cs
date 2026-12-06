@@ -120,7 +120,7 @@ public static class ReactionCasting
             SpellCasts = [.. s.SpellCasts, .. inserted],
         };
         writes.AddRange(ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id));
-        writes.AddRange(LayerReadiness.FinishCompelledCast(s, writes, roundId, player, held.InstanceId));
+        writes.AddRange(LayerReadiness.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice));
         return new Decision<Guid?>(writes, Changed, castId);
     }
 

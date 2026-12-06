@@ -163,7 +163,7 @@ public sealed class StallEnforcement(Guid roundId, OpenWindow? lockedWindow, IDi
     {
         AutoDeclineStalledReplay => [new MarkReplayKept(roundId), new ClearPendingReplay(roundId)],
         CancelStalledRound => RoundLifecycle.Cancel(s, roundId).Writes,
-        ForfeitStalledCompelledCasts f => [.. f.PlayerIds.Select(p => (Write)new Bridge("_forfeit_compelled_card", roundId, p, "stall"))],
+        ForfeitStalledCompelledCasts f => [.. f.PlayerIds.SelectMany(p => Compelled.Forfeit(s, roundId, p, "stall"))],
         ExcludeStalledRollers x =>
         [
             .. x.PlayerIds.SelectMany(p => RoundLifecycle.Exclude(s, roundId, p, x.Layer).Writes),

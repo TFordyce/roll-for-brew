@@ -1,5 +1,7 @@
 # Spell casting: flags and bridges (slice 5a, #555)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 Three commands run through the C# API: cast the held Action card, name a cast's deferred target, and dispel an active effect (Detox). Since #557 the wrappers in `src/lib/supabase/spellCasts.ts` call the API only and read no flag. Migration `0180` deleted the SQL functions below. The flag rows stay as a race guard until a later migration deletes them (the release after the drop), but nothing in the app reads them.
 
 | Flag (`port_flags.slice`) | Endpoint | SQL it replaces |
@@ -30,7 +32,7 @@ Three write helpers stay in SQL, called as bridges inside the API transaction, b
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)` | `0172`, `0180` (service_role) | the cast (generic rows, Bitter Leech), naming a target | `_fan_out_table_placeholder_casts`, `rebuild_active_effects_projection` | its last SQL caller is ported |
+| `record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)` | `0172`, `0180` (service_role) | the cast (generic rows, Bitter Leech), naming a target | `_fan_out_table_placeholder_casts`, `rebuild_active_effects_projection` | its last SQL caller is ported. **Ported at #672** (`record_active_effect_if_persistent` → `ActiveEffectPersistence.Record`); dropped in `0188` |
 | `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172`, `0180` (service_role) | every cast and dispel | none (`0179` dropped `cast_reaction_spell_card`) | **ported at #664**: `LayerReadiness.FinishCompelledCast`, which still calls `_fan_out_table_placeholder_casts` as a bridge |
 | `attach_pre_roll_forced_reroll_casts(uuid, uuid)` | `0172`, `0180` (service_role) | naming a target while the layer-0 window is open | `open_reaction_window` (a bridge of AdvanceRound) | **ported at #664**: the `AttachPreRollForcedRerolls` write |
 

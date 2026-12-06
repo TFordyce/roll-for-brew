@@ -3,6 +3,7 @@ using NpgsqlTypes;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Domain.Commands;
+using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Api.RoundCommands;
@@ -24,19 +25,29 @@ public static class RoundCommandEndpoints
             .Produces<StartRoundResponse>().WithName("startRound");
 
         app.MapPost("/rounds/{roundId:guid}/declaration", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: false), ct))
+            AsActor(http, store, roundId, me => s => RoundLifecycle.DeclareIn(s, roundId, me, late: false), ct))
             .Produces<CommandResponse>().WithName("declareIn");
 
         app.MapPost("/rounds/{roundId:guid}/declaration/late", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: true), ct))
+            AsActor(http, store, roundId, me => s => RoundLifecycle.DeclareIn(s, roundId, me, late: true), ct))
             .Produces<CommandResponse>().WithName("declareInLate");
 
         app.MapDelete("/rounds/{roundId:guid}/declaration", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, (s, me) => RoundLifecycle.Withdraw(s, roundId, me), ct))
+            AsActor(http, store, roundId, me => s => RoundLifecycle.Withdraw(s, roundId, me), ct))
             .Produces<CommandResponse>().WithName("withdrawDeclaration");
 
         app.MapPost("/rounds/{roundId:guid}/close", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            AsActor(http, store, roundId, (s, me) => RoundLifecycle.Close(s, roundId, me), ct))
+            AsActor(http, store, roundId, (me) =>
+            {
+                // Pass 2, when the round has a Brewmageddon, fixes its compelled set on what the close wrote.
+                var closed = false;
+                return s =>
+                {
+                    if (closed) return RoundLifecycle.FixCompelledSet(s, roundId);
+                    closed = true;
+                    return RoundLifecycle.Close(s, roundId, me, new RandomDieRoller());
+                };
+            }, ct))
             .Produces<CommandResponse>().WithName("closeRound");
 
         // The caller has already decided the round stalled; like the SQL it replaces, this only applies it.
@@ -65,20 +76,20 @@ public static class RoundCommandEndpoints
     /// <c>declare_in_late</c> (0068) used the bare form, which locked an admin out of late-declaring a puppet.</summary>
     private static async Task<IResult> AsActor(
         HttpContext http, RoomStore store, Guid roundId,
-        Func<RoundSnapshot?, string, Decision<bool>> decide, CancellationToken ct) =>
+        Func<string, Func<RoundSnapshot?, Decision<bool>>> decide, CancellationToken ct) =>
         Respond(await store.Advance(http.GetCaller(), roundId, async (round, s) =>
         {
             var me = await s.CurrentPlayerId(roundId, ct: ct);
-            return await RoomStore.CommandUnderLock(s, round, snap => decide(snap, me), ct);
+            return await RoomStore.CommandUnderLock(s, round, decide(me), ct);
         }, ct));
 
     private static async Task<IResult> Replay(
-        HttpContext http, RoomStore store, Guid roundId, Func<Guid, string, string?, Decision<bool>> decide, CancellationToken ct) =>
+        HttpContext http, RoomStore store, Guid roundId, Func<RoundSnapshot?, Guid, string, string?, Decision<bool>> decide, CancellationToken ct) =>
         Respond(await store.Advance(http.GetCaller(), roundId, async (round, s) =>
         {
             var me = await s.CurrentPlayerId(roundId, ct: ct);
             var caster = await PendingCaster(s, roundId, ct);
-            return await RoomStore.CommandUnderLock(s, round, _ => decide(roundId, me, caster), ct);
+            return await RoomStore.CommandUnderLock(s, round, snap => decide(snap, roundId, me, caster), ct);
         }, ct));
 
     private static async Task<string?> PendingCaster(StoreSession s, Guid roundId, CancellationToken ct)

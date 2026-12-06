@@ -52,10 +52,10 @@ public static class RoundLifecycle
         return Some(new DeleteRoundParticipant(roundId, me));
     }
 
-    /// <summary>Locks the roster and fans out table-wide placeholder casts against it. Fixing
-    /// Brewmageddon's compelled set stays in SQL, so it is a bridge; a debt round has nobody
-    /// casting, so it skips it (issue #432).</summary>
-    public static Decision<bool> Close(RoundSnapshot? s, Guid roundId, string me)
+    /// <summary>Locks the roster and fans out table-wide placeholder casts against it. When the round has a
+    /// Brewmageddon, the decision reloads and <see cref="FixCompelledSet"/> fixes its compelled set on what the
+    /// close wrote; a debt round has nobody casting, so it skips that (issue #432).</summary>
+    public static Decision<bool> Close(RoundSnapshot? s, Guid roundId, string me, IDieRoller dice)
     {
         var round = Find(s, roundId);
         if (round.Status != "open")
@@ -65,11 +65,15 @@ public static class RoundLifecycle
         if (s!.RoundParticipants.Count(p => p.RoundId == roundId) < 2)
             throw new CommandRefusal("close_too_few_declared", "close_round: at least 2 players must declare in before closing");
 
-        var writes = new List<Write> { new CloseRound(roundId), new Bridge("_fan_out_table_placeholder_casts", roundId) };
-        if (Rules.BrewDebtDue(new EvalContext(s, round, new NoDiceRoller())) is null)
-            writes.Add(new Bridge("_fix_compelled_set", roundId));
-        return new Decision<bool>(writes, Changed, true);
+        List<Write> writes = [new CloseRound(roundId)];
+        writes.AddRange(ActiveEffectPersistence.FanOut(s, writes, roundId, null, dice));
+        var fix = Rules.BrewDebtDue(new EvalContext(s, round, new NoDiceRoller())) is null && Compelled.HasCompulsion(s, roundId);
+        return new Decision<bool>(writes, Changed, true, ReloadAfterWrite: fix);
     }
+
+    /// <summary>The second pass of <see cref="Close"/>: _fix_compelled_set on the closed round.</summary>
+    public static Decision<bool> FixCompelledSet(RoundSnapshot? s, Guid roundId) =>
+        new(s is null ? [] : Compelled.FixSet(s, roundId), [], true);
 
     /// <summary>Idempotent: a round that already left open or closed is left alone.</summary>
     public static Decision<bool> Cancel(RoundSnapshot? s, Guid roundId)
@@ -88,23 +92,22 @@ public static class RoundLifecycle
         if (!fresh) return None();
 
         List<Write> writes = [new ExcludeParticipant(roundId, playerId, layer)];
-        if (layer == 0) writes.Add(new Bridge("_forfeit_compelled_card", roundId, playerId, "excluded"));
+        if (layer == 0) writes.AddRange(Compelled.Forfeit(s, roundId, playerId, "excluded"));
         return new Decision<bool>(writes, Changed, true);
     }
 
-    /// <summary>The caster scraps the resolved round. The scrap itself (snapshot, delete pass,
-    /// back to a closed generation 1) stays in SQL as a bridge.</summary>
-    public static Decision<bool> ConfirmReplay(Guid roundId, string me, string? pendingCaster)
+    /// <summary>The caster scraps the resolved round (<see cref="ReplayScrap"/>).</summary>
+    public static Decision<bool> ConfirmReplay(RoundSnapshot? s, Guid roundId, string me, string? pendingCaster)
     {
         if (pendingCaster is null)
             throw new CommandRefusal("replay_decision_state", "confirm_round_replay: no replay decision is pending for this round");
         if (pendingCaster != me)
             throw new CommandRefusal("replay_not_caster", "confirm_round_replay: only the Time for Brew caster can scrap the round");
-        return new Decision<bool>([new Bridge("_rr_scrap_round", roundId), new ClearPendingReplay(roundId)], Changed, true);
+        return new Decision<bool>([.. ReplayScrap.Scrap(s!, roundId), new ClearPendingReplay(roundId)], Changed, true);
     }
 
     /// <summary>The caster keeps the round. Idempotent: nothing pending means nothing to do.</summary>
-    public static Decision<bool> DeclineReplay(Guid roundId, string me, string? pendingCaster)
+    public static Decision<bool> DeclineReplay(RoundSnapshot? s, Guid roundId, string me, string? pendingCaster)
     {
         if (pendingCaster is null) return None();
         if (pendingCaster != me)

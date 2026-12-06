@@ -148,15 +148,14 @@ public static class ReactionWindows
         return new Decision<IReadOnlyList<string>>(writes, Changed, players);
     }
 
-    /// <summary>_auto_pass_reaction_window: a compelled Reaction holder forfeits (a bridge, because
-    /// stall exclusion in SQL calls it too), every waited-on player gets a pass row with the reason,
+    /// <summary>_auto_pass_reaction_window: a compelled Reaction holder forfeits, every waited-on player gets a pass row with the reason,
     /// and the window closes.</summary>
     private static (IReadOnlyList<Write> Writes, IReadOnlyList<string> Players) AutoPass(
         RoundSnapshot s, Guid roundId, ReactionWindowRow window, string reason)
     {
         var players = WaitingOn(s, roundId, window);
         var writes = new List<Write>();
-        foreach (var p in players) writes.Add(new Bridge("_forfeit_compelled_card", roundId, p, reason));
+        foreach (var p in players) writes.AddRange(Compelled.Forfeit(s, roundId, p, reason));
         if (players.Count > 0) writes.Add(new InsertReactionPasses(window.Id, window.PollRound, players, reason));
         writes.Add(new CloseReactionWindow(window.Id));
         return (writes, players);

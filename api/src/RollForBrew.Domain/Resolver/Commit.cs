@@ -48,10 +48,11 @@ public sealed record RecordCritDraw(Guid RoundId, string PlayerId, string Trigge
 public sealed record ReturnCardToDeck(Guid InstanceId) : Write;
 /// <summary>Wild Brew Surge's branch 1 and Kettle Crash: every room player's stored modifier goes to 0.</summary>
 public sealed record ResetRoomModifiers(Guid RoomId) : Write;
-/// <summary>An active-effect row written straight from a cast (the declared-number sentinel), not through the persistence bridge.</summary>
+/// <summary>An active-effect row: the declared-number sentinel, or what <see cref="Commands.ActiveEffectPersistence"/>
+/// records for a persistent effect (record_active_effect_if_persistent, ported at #672).</summary>
 public sealed record InsertActiveEffect(
     Guid RoomId, string TargetPlayerId, string CasterId, Guid SourceCastId, Guid CardId,
-    string EffectKind, string EffectParamsJson, int? RoundsRemaining) : Write;
+    string EffectKind, string EffectParamsJson, int? RoundsRemaining, bool IsUndispellable = false) : Write;
 /// <summary>Merges <paramref name="PatchJson"/> into <c>cast_inputs</c> on every row of one cast.</summary>
 public sealed record MergeCastInputs(Guid RoundId, Guid CardInstanceId, string CasterId, string PatchJson) : Write;
 /// <summary>A deferred target is named: the cast stops waiting on it.</summary>
@@ -93,6 +94,34 @@ public sealed record HoldPendingCard(Guid InstanceId) : Write;
 /// cast is negated and stamped <c>cast_inputs.{Flag} = true</c>; a deferred target also stops
 /// pending (<paramref name="ClearTargetPending"/>).</summary>
 public sealed record AbandonHeldCasts(IReadOnlyList<Guid> CastIds, string Flag, bool ClearTargetPending) : Write;
+
+// Brewmageddon's compelled casts (#672). One statement each in WritePersister.
+/// <summary>_fix_compelled_set's update: every unnegated Brewmageddon cast of the round records who owes which card.</summary>
+public sealed record SetCompelledSet(Guid RoundId, string CompelledJson) : Write;
+/// <summary>_forfeit_compelled_card: the owed card goes back to the deck while the player still holds it, and a
+/// <c>forfeit</c> row answers the compulsion.</summary>
+public sealed record ForfeitCompelledCard(Guid RoundId, string PlayerId, Guid InstanceId, string? CastingTime, Guid CompelledBy, string Reason) : Write;
+
+// Round Replay scrap (_rr_scrap_round, #672). One statement each in WritePersister, in the order SQL ran them.
+/// <summary>Appends the generation's Recap payload (rolls, Layer participants, Trace, Summary) to <c>scrapped_generations</c>.</summary>
+public sealed record AppendScrappedGeneration(Guid RoundId) : Write;
+/// <summary>_rr_mark_replay_cast_scrapped: stamps <c>scrapped = true</c> on the round's Time for Brew cast.</summary>
+public sealed record MarkReplayScrapped(Guid RoundId) : Write;
+/// <summary>A Tea Heist the scrapped attempt carried out goes back to the victim's free slot, or to the deck, while the thief still holds it.</summary>
+public sealed record ReturnHeistedCard(Guid InstanceId, string ThiefPlayerId, string Slot, string? VictimPlayerId) : Write;
+/// <summary>Every effect the scrapped attempt ended is live again.</summary>
+public sealed record UnendEffects(Guid RoundId) : Write;
+/// <summary>Every Cast Log row of the round but the Time for Brew cast goes (and their active effects cascade).</summary>
+public sealed record DeleteScrappedCasts(Guid RoundId) : Write;
+/// <summary>The kept Time for Brew cast stops pointing at the window about to go.</summary>
+public sealed record DetachReplayCastWindow(Guid RoundId) : Write;
+/// <summary>Every roll goes but the Layer-0 rolls of <paramref name="FrozenRollers"/>.</summary>
+public sealed record DeleteScrappedRolls(Guid RoundId, IReadOnlyList<string> FrozenRollers) : Write;
+public sealed record DeleteRoundLayerParticipants(Guid RoundId) : Write;
+public sealed record DeleteReactionWindows(Guid RoundId) : Write;
+public sealed record DeleteBrewRatings(Guid RoundId) : Write;
+/// <summary>Back to a freshly closed round of the next generation, awaiting Layer-0 rolls.</summary>
+public sealed record ResetRoundForReplay(Guid RoundId, IReadOnlyList<string> FrozenRollers) : Write;
 
 public static class Committer
 {

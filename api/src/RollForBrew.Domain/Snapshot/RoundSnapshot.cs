@@ -21,8 +21,13 @@ public sealed record RoundSnapshot(
     IReadOnlyList<ReactionWindowRow>? ReactionWindows = null,
     IReadOnlyList<ReactionPassRow>? ReactionPasses = null,
     IReadOnlyList<ReactionSkipVoteRow>? ReactionSkipVotes = null,
-    IReadOnlyList<PendingRoundReplayRow>? PendingRoundReplays = null)
+    IReadOnlyList<PendingRoundReplayRow>? PendingRoundReplays = null,
+    IReadOnlyList<Guid>? InDeckCardIds = null)
 {
+    /// <summary>The cards with an instance in the deck, which Genie in the Teapot may name (#672); absent from older fixtures.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<Guid> InDeck => InDeckCardIds ?? [];
+
     /// <summary>The golden fixtures predate this table, so it may be absent.</summary>
     [JsonIgnore]
     public IReadOnlyList<ReactionWindowRow> Windows => ReactionWindows ?? [];

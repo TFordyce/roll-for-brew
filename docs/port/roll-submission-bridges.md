@@ -1,5 +1,7 @@
 # Roll submission: flags and bridges (slice 3b, #551)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 Five commands run through the C# API: the player's auto roll, the player's manual roll, the Test Room's two `_as` twins, and the admin's Proxy Roll. Since #552 the TS wrappers in `rolls.ts` call the API only, and the SQL functions and flag rows below are deleted (migration `0169`).
 
 | Flag (`port_flags.slice`) | Endpoint | SQL it replaces |
@@ -28,7 +30,7 @@ One piece of rules logic stays in SQL as a bridge, because it spends a Marked fo
 
 | Function | Grant | Called from | Goes when |
 |---|---|---|---|
-| `_apply_crit_redirect(uuid, text)` | migration `0167` | `RecordCritDraw` (Proxy Roll nat 1 / nat 20, and the slice 4 record endpoint), slice 4's puppet draw | when it is ported to C#; see `spell-draws-bridges.md` |
+| `_apply_crit_redirect(uuid, text)` | migration `0167` | `RecordCritDraw` (Proxy Roll nat 1 / nat 20, and the slice 4 record endpoint), slice 4's puppet draw | when it is ported to C#; see `spell-draws-bridges.md`. **Ported at #672** (`_apply_crit_redirect` → `DrawRedirects.ApplyCritRedirect`); dropped in `0188` |
 
 It is an invoker function, so `rfb_api` also needs `_rr_active_effects_as_of(uuid, uuid)` and `_rr_participated_rounds_elapsed(uuid, text, timestamptz, timestamptz)`, granted in `0167`. Revoke all three with the bridge.
 

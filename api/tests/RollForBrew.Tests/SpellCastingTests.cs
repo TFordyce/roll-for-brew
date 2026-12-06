@@ -17,7 +17,7 @@ public class SpellCastingTests
     private static readonly Guid Instance = Guid.NewGuid();
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
 
-    private static readonly SpellCardRow Yorkshire = Card("Yorkshire Terror", "OPPONENT");
+    private static readonly SpellCardRow Yorkshire = Card("Yorkshire Terror", "OPPONENT", duration: 1);
     private static readonly SpellCardRow MugBond = Card("Steaming Mug Bond", "OPPONENT", tier: "rare");
     private static readonly SpellCardRow StirThePot = Card("Stir the Pot", "OPPONENT", tier: "rare");
     private static readonly SpellCardRow TeaLeaf = Card("Tea Leaf", "OPPONENT", tier: "rare");
@@ -30,11 +30,11 @@ public class SpellCastingTests
     private static readonly SpellCardRow Genie = Card("Genie in the Teapot", "CARD", tier: "epic");
     private static readonly SpellCardRow Saucer = Card("Inscribed Saucer", "TABLE", tier: "rare");
     private static readonly SpellCardRow Brewmageddon = Card("Brewmageddon", "TABLE", tier: "epic");
-    private static readonly SpellCardRow DiceChosen = Card("Chosen Dice", "CHOSEN_PLAYERS");
+    private static readonly SpellCardRow DiceChosen = Card("Chosen Dice", "CHOSEN_PLAYERS", duration: 1);
     private static readonly SpellCardRow TableReroll = Card("Tea-M Reroll", "TABLE");
     private static readonly SpellCardRow ColdTea = Card("Cold Tea", "OPPONENT");
     private static readonly SpellCardRow KettleCrash = Card("Kettle Crash", "TABLE", tier: "rare");
-    private static readonly SpellCardRow TickChosen = Card("Chosen Tick", "CHOSEN_PLAYERS");
+    private static readonly SpellCardRow TickChosen = Card("Chosen Tick", "CHOSEN_PLAYERS", duration: 2);
     private static readonly SpellCardRow Reaction = Card("A Reaction", "OPPONENT", castingTime: "R");
     private static readonly SpellCardRow Detox = Card("Greater Detox", "CARD", tier: "epic");
     private static readonly SpellCardRow Ward = Card("Eternal Steep", "SELF", tier: "rare");
@@ -94,7 +94,8 @@ public class SpellCastingTests
 
     private static List<SpellCastRow> Rows(Decision<Guid?> d) => [.. d.Writes.OfType<InsertSpellCast>().Select(w => w.Row)];
 
-    private static List<Bridge> Bridges(Decision<Guid?> d, string fn) => [.. d.Writes.OfType<Bridge>().Where(b => b.Function == fn)];
+    /// <summary>What record_active_effect_if_persistent's port recorded (#672).</summary>
+    private static List<InsertActiveEffect> Recorded(Decision<Guid?> d) => [.. d.Writes.OfType<InsertActiveEffect>()];
 
     private static string Code(Action act) => Assert.Throws<CommandRefusal>(act).Code;
 
@@ -120,11 +121,11 @@ public class SpellCastingTests
         var row = Assert.Single(Rows(d));
         Assert.Equal(("p-b", false, "forced_reroll", "TARGET", "p-a", Instance), (row.TargetPlayerId, row.TargetPending, row.EffectKind, row.TargetRole, row.CasterId, row.CardInstanceId));
         Assert.Equal(row.Id, d.Result);
-        var persist = Assert.Single(Bridges(d, "record_active_effect_if_persistent"));
-        Assert.Equal<object?>([Room, "p-a", "p-b", Yorkshire.Id, "forced_reroll"], persist.Args[..5]);
-        Assert.Equal(row.Id, persist.Args[6]);
+        var persist = Assert.Single(Recorded(d));
+        Assert.Equal((Room, "p-a", "p-b", Yorkshire.Id, "forced_reroll", row.Id, (int?)1, false),
+            (persist.RoomId, persist.CasterId, persist.TargetPlayerId, persist.CardId, persist.EffectKind, persist.SourceCastId, persist.RoundsRemaining, persist.IsUndispellable));
         // Nobody compelled it, so _rr_finish_compelled_cast's port adds nothing.
-        Assert.DoesNotContain(d.Writes, w => w is MergeCastInputs || w is Bridge { Function: "_fan_out_table_placeholder_casts" });
+        Assert.DoesNotContain(d.Writes, w => w is MergeCastInputs);
         Assert.Equal("room-changed", Assert.Single(d.Events).Name);
     }
 
@@ -134,7 +135,7 @@ public class SpellCastingTests
         var row = Assert.Single(Rows(Cast(Snapshot(), Yorkshire)));
         Assert.Null(row.TargetPlayerId);
         Assert.True(row.TargetPending);
-        Assert.Empty(Bridges(Cast(Snapshot(), Yorkshire), "record_active_effect_if_persistent"));
+        Assert.Empty(Recorded(Cast(Snapshot(), Yorkshire)));
     }
 
     [Fact]
@@ -160,7 +161,9 @@ public class SpellCastingTests
 
         var row = Assert.Single(Rows(d));
         Assert.Equal(("p-a", "CASTER", "brewer_immunity"), (row.TargetPlayerId, row.TargetRole, row.EffectKind));
-        Assert.Single(Bridges(d, "record_active_effect_if_persistent"));
+        // No duration, but persist = true: an unbounded row, undispellable as its params say (#428).
+        var persist = Assert.Single(Recorded(d));
+        Assert.Equal((null, true), (persist.RoundsRemaining, persist.IsUndispellable));
     }
 
     // ---- Brewmageddon's Compelled Cast step (#440)
@@ -291,7 +294,8 @@ public class SpellCastingTests
 
         var row = Assert.Single(Rows(d));
         Assert.Equal(("persistent_modifier_transfer", "p-b", 1), (row.EffectKind, row.TargetPlayerId, ((JsonElement?)row.EffectParams).Int("per_round_delta")));
-        Assert.Equal(row.Id, Assert.Single(Bridges(d, "record_active_effect_if_persistent")).Args[^1]);
+        var persist = Assert.Single(Recorded(d));
+        Assert.Equal((row.Id, (int?)3), (persist.SourceCastId, persist.RoundsRemaining));
     }
 
     [Fact]
@@ -394,7 +398,7 @@ public class SpellCastingTests
         var row = Assert.Single(Rows(d));
         Assert.Equal(("p-b", false, "per_round_dice_tick", "CHOSEN_PLAYERS"), (row.TargetPlayerId, row.TargetPending, row.EffectKind, row.TargetRole));
         Assert.Null(row.CastInputs);
-        Assert.Equal(row.Id, Assert.Single(Bridges(d, "record_active_effect_if_persistent")).Args[6]);
+        Assert.Equal(row.Id, Assert.Single(Recorded(d)).SourceCastId);
         Assert.Equal("invalid_cast_target", Code(() => Cast(Snapshot(), TickChosen, new CastRequest(ChosenPlayerIds: ["p-b", "p-c"]))));
     }
 
@@ -426,7 +430,7 @@ public class SpellCastingTests
         var d = Cast(Snapshot(), DiceChosen, new CastRequest(ChosenPlayerIds: ["p-b", "p-c"]), dice);
 
         Assert.Equal([3, 8], Rows(d).Select(r => r.CastInputs.Int("dice_roll")!.Value));
-        Assert.Equal(2, Bridges(d, "record_active_effect_if_persistent").Count);
+        Assert.Equal(["p-b", "p-c"], Recorded(d).Select(e => e.TargetPlayerId));
     }
 
     // ---- Genie in the Teapot (#316)
@@ -439,7 +443,7 @@ public class SpellCastingTests
         Assert.Equal("forced_reroll", Assert.Single(Rows(d)).EffectKind);
         var tag = Assert.Single(d.Writes.OfType<MergeCastInputs>());
         Assert.Equal("""{"invoked_card":"Yorkshire Terror"}""", tag.PatchJson);
-        Assert.Equal(Yorkshire.Id, Assert.Single(Bridges(d, "record_active_effect_if_persistent")).Args[3]);
+        Assert.Equal(Yorkshire.Id, Assert.Single(Recorded(d)).CardId);
     }
 
     [Fact]
@@ -473,7 +477,8 @@ public class SpellCastingTests
 
         Assert.Equal(new SetCastTarget(cast.Id, "p-b"), d.Writes[0]);
         Assert.Equal(new AttachPreRollForcedRerolls(Round, window.Id), d.Writes[1]);
-        Assert.Equal("record_active_effect_if_persistent", Assert.IsType<Bridge>(d.Writes[2]).Function);
+        var persist = Assert.IsType<InsertActiveEffect>(d.Writes[2]);
+        Assert.Equal((cast.Id, "p-b", "p-a"), (persist.SourceCastId, persist.TargetPlayerId, persist.CasterId));
     }
 
     [Fact]
@@ -553,10 +558,9 @@ public class SpellCastingTests
         AssertFinishesCompelled(d.Writes, compel.Id);
     }
 
-    /// <summary>_rr_finish_compelled_cast's port (#664): the placeholders fan out, then the cast is stamped compelled_by.</summary>
+    /// <summary>_rr_finish_compelled_cast's port (#664): the placeholders fan out (none here), then the cast is stamped compelled_by.</summary>
     private static void AssertFinishesCompelled(IReadOnlyList<Write> writes, Guid brewmageddon)
     {
-        Assert.Equal(new Bridge("_fan_out_table_placeholder_casts", Round, Instance).Args, Assert.IsType<Bridge>(writes[^2]).Args);
         Assert.Equal(new MergeCastInputs(Round, Instance, "p-a", $$"""{"compelled_by":"{{brewmageddon}}"}"""), writes[^1]);
     }
 

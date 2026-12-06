@@ -220,10 +220,8 @@ public class ReactionWindowsTests
         var second = ReactionWindows.VoteSkip(voted, Round, "p-c", Open);
         Assert.True(second.Result);
         Assert.Equal(new InsertSkipVote(Window, 1, "p-c"), second.Writes[0]);
-        Assert.Equal("_forfeit_compelled_card", Assert.IsType<Bridge>(second.Writes[1]).Function);
-        Assert.Equal<object?>([Round, "p-a", "vote"], ((Bridge)second.Writes[1]).Args);
-        Assert.Equal(new InsertReactionPasses(Window, 1, ["p-a"], "vote"), second.Writes[2], new PassesComparer());
-        Assert.Equal(new CloseReactionWindow(Window), second.Writes[3]);
+        Assert.Equal(new InsertReactionPasses(Window, 1, ["p-a"], "vote"), second.Writes[1], new PassesComparer());
+        Assert.Equal(new CloseReactionWindow(Window), second.Writes[2]);
     }
 
     [Fact]
@@ -257,7 +255,8 @@ public class ReactionWindowsTests
         var s = Snapshot(reactionHolders: ["p-c", "p-a", "p-b"], passes: [Passed("p-b")]);
         var d = ReactionWindows.TimeOut(s, Round, Open);
         Assert.Equal(["p-a", "p-c"], d.Result);
-        Assert.Equal(["p-a", "p-c"], d.Writes.OfType<Bridge>().Select(b => (string)b.Args[1]!).ToList());
+        // Nobody owes Brewmageddon a Reaction cast, so nobody forfeits (_forfeit_compelled_card found nothing).
+        Assert.Empty(d.Writes.OfType<ForfeitCompelledCard>());
         Assert.Equal(new InsertReactionPasses(Window, 1, ["p-a", "p-c"], "timeout"), d.Writes.OfType<InsertReactionPasses>().Single(), new PassesComparer());
         Assert.Equal(new CloseReactionWindow(Window), d.Writes[^1]);
     }

@@ -1,5 +1,7 @@
 # Spell draws: flags and bridges (slice 4, #553)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 Four commands run through the C# API. They record a crit's Pending Spell Draw, draw against it (a random card, or the card the player drew in real life), and run the Test Room's puppet draw. Since #554 the wrappers in `src/lib/supabase/spellCards.ts` call the API only, and the flag rows and SQL functions below are deleted (migration `0171`).
 
 | Flag (`port_flags.slice`) | Endpoint | SQL it replaces |
@@ -27,8 +29,8 @@ The Draw Redirect rules stay in SQL. They are called as bridges inside the API t
 
 | Function | Grant | Called from | Goes when |
 |---|---|---|---|
-| `_apply_crit_redirect(uuid, text)` | `0167` | `RecordCritDraw` (the record endpoint and Proxy Roll), the puppet draw | it is ported to C#, at the latest by the #570 sweep |
-| `_land_drawn_instance(text, uuid, text)` | `0170` | the three draws | `admin_allocate_spell_card` (slice 8) is ported, since it shares `_lock_next_draw_mark` |
+| `_apply_crit_redirect(uuid, text)` | `0167` | `RecordCritDraw` (the record endpoint and Proxy Roll), the puppet draw | it is ported to C#, at the latest by the #570 sweep. **Ported at #672** (`_apply_crit_redirect` → `DrawRedirects.ApplyCritRedirect`); dropped in `0188` |
+| `_land_drawn_instance(text, uuid, text)` | `0170` | the three draws | `admin_allocate_spell_card` (slice 8) is ported, since it shares `_lock_next_draw_mark`. **Ported at #672** (`_land_drawn_instance` → `DrawRedirects.LandDrawnInstance`); dropped in `0188` |
 
 `_apply_crit_redirect` picks a crit's recipient (Marked for Brew), spends the mark, and takes its advisory locks. `_land_drawn_instance` fires a Stale Biscuit mark, places the card (held, pending swap, or a nat 1's forced swap), and logs the `spell_draws` row. Both run as invoker, so `rfb_api` also has EXECUTE on what they call: `_rr_active_effects_as_of` and `_rr_participated_rounds_elapsed` (granted in `0167`), and `_lock_next_draw_mark` and `_rr_free_hand_slot` (granted in `0170`). Revoke each grant along with its bridge.
 

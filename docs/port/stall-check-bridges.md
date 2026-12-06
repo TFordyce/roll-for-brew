@@ -1,5 +1,7 @@
 # Stall enforcement: bridges (slice 7, #561; retired #562)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 Stalls are enforced when a room loads, with no scheduler. `GET /rooms/{id}/view` reads the room as before. When the stall clock fires, it opens a write transaction on that round, applies the action, bumps `rooms.version`, sends `room-changed` and returns the fresh view. A stalled room moves on when anyone's deadline timer (`nextStallDeadline`) refetches the view, or when anyone opens the page.
 
 Since #562 this is the only stall enforcement, in every room. The client's interim `enforceStall` server action, `roomStall.ts`, `stallEnforcement.ts` and the SQL stall sweeps are deleted (migration `0181`), and neither C# nor TS reads the `stallCheck` flag any more.
@@ -40,8 +42,8 @@ One load applies at most 3 actions before it answers. If a stall write fails, th
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `_forfeit_compelled_card(uuid, text, text)` | `0166` | `ForfeitStalledCompelledCasts` (reason `stall`), and Layer-0 `ExcludeStalledRollers` (reason `excluded`) | `_forfeit_untargetable_compelled_reactions`, `forfeit_stalled_compelled_casts`, `_auto_pass_reaction_window` | #570 sweep, once the compelled-card SQL goes |
-| `_forfeit_untargetable_compelled_reactions(uuid)`, `open_reaction_window(uuid, integer)` | `0164` | `AdvanceRound`, after an action that advances | — | #560 / #570 (see `reaction-window-bridges.md`) |
+| `_forfeit_compelled_card(uuid, text, text)` | `0166` | `ForfeitStalledCompelledCasts` (reason `stall`), and Layer-0 `ExcludeStalledRollers` (reason `excluded`) | `_forfeit_untargetable_compelled_reactions`, `forfeit_stalled_compelled_casts`, `_auto_pass_reaction_window` | #570 sweep, once the compelled-card SQL goes. **Ported at #672** (`_forfeit_compelled_card` → `Compelled.Forfeit`); dropped in `0188` |
+| `_forfeit_untargetable_compelled_reactions(uuid)`, `open_reaction_window(uuid, integer)` | `0164` | `AdvanceRound`, after an action that advances | — | #560 / #570 (see `reaction-window-bridges.md`). **Ported at #672** (`_forfeit_untargetable_compelled_reactions` → `Compelled.ForfeitUntargetableReactions`); dropped in `0188` |
 
 The view's read bridges (`Bridges` in `RoomViewLoader.cs`) are unchanged.
 

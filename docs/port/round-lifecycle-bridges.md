@@ -1,5 +1,7 @@
 # Round lifecycle commands: flags and bridges (slice 3a, #550)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 Nine commands run through the C# API: starting a round, declaring in (and Late Declare), withdrawing, closing, cancelling, excluding a Participant, and confirming or declining a Round replay. Since #552 the TS wrappers in `rounds.ts`, `roundReplay.ts` and `stall.ts` call the API only, and the SQL functions and flag rows below are deleted (migration `0169`).
 
 | Flag (`port_flags.slice`) | Endpoint | SQL it replaces |
@@ -26,10 +28,10 @@ C# owns every check and write the SQL did: state and race checks, the starter an
 
 | Function | Grant | Called from | Goes when |
 |---|---|---|---|
-| `_fan_out_table_placeholder_casts(uuid, uuid)` | migration `0166` | `RoundLifecycle.Close` | casting slice |
-| `_fix_compelled_set(uuid)` | migration `0166` | `RoundLifecycle.Close` (not for a debt round) | compelled-cast slice |
-| `_forfeit_compelled_card(uuid, text, text)` | migration `0166` | `RoundLifecycle.Exclude` (Layer 0 only) | compelled-cast slice |
-| `_rr_scrap_round(uuid)` | migration `0166` | `RoundLifecycle.ConfirmReplay` | replay slice |
+| `_fan_out_table_placeholder_casts(uuid, uuid)` | migration `0166` | `RoundLifecycle.Close` | casting slice. **Ported at #672** (`_fan_out_table_placeholder_casts` → `ActiveEffectPersistence.FanOut`); dropped in `0188` |
+| `_fix_compelled_set(uuid)` | migration `0166` | `RoundLifecycle.Close` (not for a debt round) | compelled-cast slice. **Ported at #672** (`_fix_compelled_set` → `Compelled.FixSet`, run as Close's second pass); dropped in `0188` |
+| `_forfeit_compelled_card(uuid, text, text)` | migration `0166` | `RoundLifecycle.Exclude` (Layer 0 only) | compelled-cast slice. **Ported at #672** (`_forfeit_compelled_card` → `Compelled.Forfeit`); dropped in `0188` |
+| `_rr_scrap_round(uuid)` | migration `0166` | `RoundLifecycle.ConfirmReplay` | replay slice. **Ported at #672** (`_rr_scrap_round` → `ReplayScrap.Scrap`); dropped in `0188` |
 | `rfb_broadcast(text, text, jsonb)` | migration `0164` | `RoomStore` | never: plumbing (ADR 0011) |
 
 ## SQL deleted at #552 (migration 0169)
