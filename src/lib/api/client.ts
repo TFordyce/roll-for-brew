@@ -1,11 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { paths } from "./schema";
 
-type ActingAsResponse =
-  paths["/acting-as"]["get"]["responses"][200]["content"]["application/json"];
-type OrderResponse =
-  paths["/rounds/{roundId}/order"]["get"]["responses"][200]["content"]["application/json"];
-
 type EnterRoomResponse =
   paths["/rooms/today/entry"]["post"]["responses"][200]["content"]["application/json"];
 
@@ -14,6 +9,15 @@ type RatingIdResponse =
 
 type AdjustmentIdResponse =
   paths["/modifier-adjustments"]["post"]["responses"][200]["content"]["application/json"];
+
+export type RoomModifierAdjustmentRow =
+  paths["/rooms/{roomId}/modifier-adjustments"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export type RecentModifierAdjustmentRow =
+  paths["/modifier-adjustments/recent"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export type ModifierBreakdownResponse =
+  paths["/rooms/{roomId}/players/{playerId}/modifier-breakdown"]["get"]["responses"][200]["content"]["application/json"];
 
 // The advance/finalize endpoints return SQL's own outcome jsonb unchanged (the
 // shadow passes SQL's payload through); callers map it with toLayerOutcome.
@@ -117,17 +121,17 @@ export class ApiError extends Error {
 }
 
 export interface ApiClient {
-  getActingAs(): Promise<ActingAsResponse>;
   submitBrewRating(roundId: string, score: number): Promise<RatingIdResponse>;
   withdrawBrewRating(roundId: string): Promise<void>;
   rateSpellCard(cardId: string, score: number): Promise<RatingIdResponse>;
   withdrawSpellCardRating(cardId: string): Promise<void>;
   submitOrder(roundId: string, drinkType: string): Promise<void>;
-  getMyOrderForRound(roundId: string): Promise<OrderResponse>;
-  getMyMostRecentOrder(): Promise<OrderResponse>;
   logModifierAdjustment(targetPlayerId: string, delta: number, reason: string): Promise<AdjustmentIdResponse>;
   deleteModifierAdjustment(adjustmentId: string): Promise<void>;
   adminDeleteModifierAdjustment(adjustmentId: string, reason: string): Promise<void>;
+  getRoomModifierAdjustments(roomId: string): Promise<RoomModifierAdjustmentRow[]>;
+  listRecentModifierAdjustments(limit: number): Promise<RecentModifierAdjustmentRow[]>;
+  getModifierBreakdown(roomId: string, playerId: string): Promise<ModifierBreakdownResponse>;
   advanceLayer(roundId: string): Promise<AdvanceOutcomeResponse>;
   finalizeLayer(roundId: string): Promise<AdvanceOutcomeResponse>;
   getRoomView(roomId: string): Promise<RoomViewResponse>;
@@ -240,7 +244,6 @@ export function createApiClient(
     return (await (await call("GET", path)).json()) as T;
   }
   return {
-    getActingAs: () => get<ActingAsResponse>("/acting-as"),
     submitBrewRating: async (roundId, score) =>
       (await (await call("PUT", `/brew-ratings/${roundId}`, { score })).json()) as RatingIdResponse,
     withdrawBrewRating: async (roundId) => {
@@ -254,8 +257,6 @@ export function createApiClient(
     submitOrder: async (roundId, drinkType) => {
       await call("PUT", `/rounds/${roundId}/order`, { drinkType });
     },
-    getMyOrderForRound: (roundId) => get<OrderResponse>(`/rounds/${roundId}/order`),
-    getMyMostRecentOrder: () => get<OrderResponse>("/orders/latest"),
     logModifierAdjustment: async (targetPlayerId, delta, reason) =>
       (await (await call("POST", "/modifier-adjustments", { targetPlayerId, delta, reason })).json()) as AdjustmentIdResponse,
     deleteModifierAdjustment: async (adjustmentId) => {
@@ -264,6 +265,14 @@ export function createApiClient(
     adminDeleteModifierAdjustment: async (adjustmentId, reason) => {
       await call("POST", `/modifier-adjustments/${adjustmentId}/admin-delete`, { reason });
     },
+    getRoomModifierAdjustments: (roomId) =>
+      get<RoomModifierAdjustmentRow[]>(`/rooms/${encodeURIComponent(roomId)}/modifier-adjustments`),
+    listRecentModifierAdjustments: (limit) =>
+      get<RecentModifierAdjustmentRow[]>(`/modifier-adjustments/recent?limit=${encodeURIComponent(String(limit))}`),
+    getModifierBreakdown: (roomId, playerId) =>
+      get<ModifierBreakdownResponse>(
+        `/rooms/${encodeURIComponent(roomId)}/players/${encodeURIComponent(playerId)}/modifier-breakdown`,
+      ),
     advanceLayer: async (roundId) =>
       (await (await call("POST", `/rounds/${roundId}/advance`)).json()) as AdvanceOutcomeResponse,
     finalizeLayer: async (roundId) =>

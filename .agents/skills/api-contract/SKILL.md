@@ -35,7 +35,7 @@ The `.NET` API (`api/RollForBrew.sln`) and TypeScript client types
    `src/lib/api/schema.d.ts` together with the C# changes so CI's `contract`
    job stays clean.
 
-## Flagged TypeScript wrappers
+## TypeScript wrappers
 
-When adding a new port-flagged wrapper in `src/lib/`, follow the `isPortEnabled`
-pattern and unit-test requirements in [docs/port/port-flags.md](../../../docs/port/port-flags.md).
+Port flags are retired (#662): a wrapper in `src/lib/` calls the API only. Follow
+*Adding an API wrapper* in [docs/port/port-flags.md](../../../docs/port/port-flags.md).

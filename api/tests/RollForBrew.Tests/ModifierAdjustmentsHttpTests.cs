@@ -56,6 +56,19 @@ public class ModifierAdjustmentsHttpTests(ApiHost api) : IClassFixture<ApiHost>
     }
 
     [Fact]
+    public async Task A_negative_delta_lowers_the_modifier()
+    {
+        var actor = await User("actor");
+        var target = await User("target");
+        var room = await TodayRoom(actor, target);
+        var before = await Modifier(room, target);
+        var res = await Log(actor, target.PlayerId, -2, "spilt it");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal(before - 2, await Modifier(room, target));
+        Assert.Equal(-2, await api.Db.Scalar<int>($"select delta from public.modifier_adjustments where id = '{await Id(res)}'"));
+    }
+
+    [Fact]
     public async Task Zero_delta_is_RFB10_and_blank_reason_is_RFB11_and_nothing_is_written()
     {
         var actor = await User("actor");

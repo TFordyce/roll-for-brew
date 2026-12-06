@@ -1,67 +1,55 @@
-# Port flags (issue #536)
+# Port flags (issue #536, retired #662)
 
-`public.port_flags` (migration `0158_port_flags.sql`) switches one TS wrapper between its SQL `.rpc` and the C# API.
-`isPortEnabled(supabase, slice, roomId?)` in `src/lib/api/portFlags.ts` reads it: a room row beats the global row
-(`room_id` null); no row or a read error means off (`.rpc`). A wrapper with no room id sees only the global row.
+`public.port_flags` (migration `0158_port_flags.sql`) switched one TS wrapper between its SQL `.rpc` and the C# API, and
+`isPortEnabled` in `src/lib/api/portFlags.ts` read it. Since the Filler retire (#662) every wrapper calls the API only and
+nothing reads the table: `isPortEnabled` is deleted, and the table stays only as a race guard until #664's migration drops
+it. There is no flag to flip and no SQL fallback, so rolling back a slice means reverting its retirement PRs. The sections below record how each slice was retired.
 
-## Race-guard rows still live (release 2026-12-01b)
-
-After `0182` the table holds 23 rows, all on, that no current build reads. They exist only so the app build that serves during a deploy window keeps calling the API. A later migration, in the release after 2026-12-01b, deletes all of them:
-
-| Rows | Slices | Kept by |
-|---|---|---|
-| 14 (global + Test Room) | `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget`, `spendCourageToken` | `0180` |
-| 2 (global + Test Room) | `stallCheck` | `0181` |
-| 7 (5 global, 2 Test Room) | `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound`, `endTestSession` | `0182` |
-
-The 12 slice-6 rows `0179` kept are deleted by `0180`. The orders, ratings, modifier-adjustment and `getActingAs` wrappers still read `isPortEnabled`, but their slices have no row, so they run their `.rpc`.
-
-## Adding a flagged wrapper (#538, #565-568)
+## Adding an API wrapper
 
 1. Add the endpoint in `api/` with `.Produces<T>()` and `.WithName("<wrapperName>")`.
 2. `npm run gen:api` (needs the .NET SDK); commit `api/openapi/RollForBrew.Api.json` and `src/lib/api/schema.d.ts`.
 3. Add a method to `ApiClient` in `src/lib/api/client.ts` (typed from `schema.d.ts`).
-4. In the wrapper, keep the signature, add an optional trailing `api` injection param, and branch:
-   `if (await isPortEnabled(supabase, "<wrapperName>", roomId)) return (await api().xxx()).field;` else the existing `.rpc`.
-5. Unit-test both branches and room scoping like `src/lib/api/portFlags.test.ts`.
+4. In the wrapper, keep the signature, add an optional trailing `api` injection param and call it. If callers switch on an
+   old SQLSTATE (`RFBxx`), rethrow the refusal in that shape with `withSqlStates` (`src/lib/api/sqlState.ts`).
+5. Unit-test the call and any rethrown codes.
 
-CI regenerates the contract and fails on `git diff` drift. The app needs `NEXT_PUBLIC_API_URL` (API base URL) wherever a flag is on.
+CI regenerates the contract and fails on `git diff` drift. The app needs `NEXT_PUBLIC_API_URL` (API base URL).
 
-## Flip on `getActingAs` (human step, not run by the agent)
+## Retired: the Filler slice (#565, #566, #567, #568, #662)
 
-Precondition: API deployed, `NEXT_PUBLIC_API_URL` set in Vercel, API `CORS_ORIGINS` includes the app origin.
-The first slice has no room id, so the flag is global (all rooms), not Test-Room-only. Verify as an admin in the Test Room
-(Acting As badge shows the same player as before; Network tab shows `GET /acting-as`).
+Orders, brew ratings, spell card ratings, modifier adjustments and get Acting As. Their 11 flags (`submitOrder`,
+`getMyOrderForRound`, `getMyMostRecentOrder`, `submitBrewRating`, `withdrawBrewRating`, `rateSpellCard`,
+`withdrawSpellCardRating`, `logModifierAdjustment`, `deleteModifierAdjustment`, `adminDeleteModifierAdjustment`,
+`getActingAs`) went on globally at 07:18 UTC on 4 Dec 2026, and Tom shipped the retire on tests the same day, with no log
+gate. What #662 changed:
 
-```sql
-insert into public.port_flags (slice, enabled) values ('getActingAs', true)
-on conflict (slice, room_id) do update set enabled = true;
-```
-
-Rollback (instant, no deploy):
-
-```sql
-update public.port_flags set enabled = false where slice = 'getActingAs' and room_id is null;
--- or: delete from public.port_flags where slice = 'getActingAs';
-```
-
-Per-room scoping works by inserting `(slice, room_id)` rows (a room row overrides the global one); no wrapper passes a room id since `room_view` was retired (#541).
+* `orders.ts`, `brewRatings.ts`, `spellCardRatings.ts`, `modifierAdjustments.ts` and `actingAs.ts` call the API only.
+  The reads that used PostgREST went too: Settings' list of today's adjustments
+  (`GET /rooms/{roomId}/modifier-adjustments`), the admin page's recent list (`GET /modifier-adjustments/recent`) and
+  the roster's breakdown (`GET /rooms/{roomId}/players/{playerId}/modifier-breakdown`, was SQL `get_modifier_breakdown`).
+* The wrappers with no app caller are deleted with their endpoints: `getActingAsPlayerId` (`GET /acting-as`),
+  `getMyOrderForRound` (`GET /rounds/{roundId}/order`) and `getMyMostRecentOrder` (`GET /orders/latest`). The API's auth
+  tests (`ApiAuthHttpTests`, was `ActingAsHttpTests`) now probe `GET /rooms/{roomId}/modifier-adjustments`.
+* `notifyOrderChangedAction` is deleted. `PUT /rounds/{roundId}/order` bumps `rooms.version` and sends `room-changed`
+  in its transaction (ADR 0011), so the client's follow-up unversioned broadcast was only ever for the SQL path.
+* The Order pickers, Settings and the admin adjustments page still switch on `RFB10-12`, `RFB19-21` and `RFB28-30`.
+  With the flags on they got the API's problem codes instead, so a closed Order Window or a refused adjustment showed
+  the generic error. The wrappers now rethrow those refusals as their SQLSTATEs (`withSqlStates`).
+* Migration `0184` (EF-scripted) drops the ten functions. See the parity audit's *Retired at #662* for the
+  reachability check and the TS tests it retired. **Race guard:** `0184` keeps `port_flags` and every row in it.
+  Supabase applies it on merge a few minutes before Vercel deploys, and the previous app build, still serving then,
+  reads the Filler flags: with the rows on it keeps calling the API, which needs none of the dropped SQL. Without the
+  table it would fall back to the dropped `.rpc` and every order, rating and adjustment write would fail until Vercel
+  caught up. Neither the new app nor C# reads the table; #664's migration drops it.
 
 ## Retired: room entry and set Acting As (#568)
 
-The `enterTodaysRoom` and `setActingAs` flags are gone, with the `.rpc` branches in `src/lib/supabase/rooms.ts` and `actingAs.ts`. Room entry (`POST /rooms/today/entry`) and set Acting As (`PUT /acting-as`) go to the API only; `getActingAs` keeps its own flag. Both flags were on globally from 7 Nov 2026 and soaked 9 to 13 Nov with no rollback (recorded on #568). To roll back, revert the retirement PRs.
+The `enterTodaysRoom` and `setActingAs` flags are gone, with the `.rpc` branches in `src/lib/supabase/rooms.ts` and `actingAs.ts`. Room entry (`POST /rooms/today/entry`) and set Acting As (`PUT /acting-as`) go to the API only. `getActingAs` kept its own flag until #662. Both flags were on globally from 7 Nov 2026 and soaked 9 to 13 Nov with no rollback (recorded on #568). To roll back, revert the retirement PRs.
 
 Room entry that creates a seat bumps `rooms.version` and sends `room-changed` in its transaction (spec #533, 7 Nov 2026). Re-entering creates nothing and sends nothing. Set Acting As stays silent.
 
 Bridge: `current_player_id` only, which stays until its last SQL caller is gone. `enter_todays_room` and `set_acting_as` are dropped by the follow-up migration.
-
-## Orders slice flags (#565, human step, not run by the agent)
-
-Slices `submitOrder`, `getMyOrderForRound`, `getMyMostRecentOrder` (global rows; wrappers have no room id).
-Endpoints: `PUT /rounds/{roundId}/order`, `GET /rounds/{roundId}/order`, `GET /orders/latest`. Same precondition and
-rollback shape as `getActingAs`. Flip `submitOrder` first (the Order Window rules live in C# on that path).
-The SQL `submit_order` and the `orders` grants stay until a 5-play-day soak; retirement is a separate human-gated step.
-On the API path, `PUT /rounds/{roundId}/order` bumps `rooms.version` and sends `room-changed` in its transaction (ADR 0011). The client's follow-up `notifyOrderChangedAction` still sends an unversioned `room-changed` for the SQL path. Remove it with the `.rpc` branch when `submit_order` retires.
 
 ## Retired: round advancement, Round Recap and Round Backfill (#549)
 
@@ -91,7 +79,7 @@ The `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManua
 
 ## Retired: spell casting, spell dice, Revolt pick and Courage Token (#555, #556, #557)
 
-The `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken` wrappers call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0180`). All seven were flipped on 29 Nov 2026 (Test Room rows about 17:25 UTC, global about 22:07 UTC; recorded on #557) and Tom waived the soak. **Race guard:** `0180` leaves the 14 rows (global + Test Room) in place and enabled, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing. Neither the new app nor C# reads them. A later migration deletes them, in the next release after this drop. See `spell-casting-bridges.md` and `spell-dice-bridges.md`.
+The `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken` wrappers call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0180`). All seven were flipped on 29 Nov 2026 (Test Room rows about 17:25 UTC, global about 22:07 UTC; recorded on #557) and Tom waived the soak. **Race guard:** `0180` leaves the 14 rows (global + Test Room) in place and enabled, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing. Neither the new app nor C# reads them. #664's migration drops the table with them. See `spell-casting-bridges.md` and `spell-dice-bridges.md`.
 
 ## Retired: Reaction Windows, Reaction casts and the card swap (#558, #559, #560)
 
@@ -99,8 +87,8 @@ The `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow`, `cl
 
 ## Retired: admin commands (#563, #564)
 
-The `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound` and `endTestSession` wrappers (`adminCards.ts`, `adminRounds.ts`, `actingAs.ts`) call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0182`). The three card flags were flipped on globally on 1 Dec 2026; `adminDeleteRound` and `endTestSession` went Test Room first, then global. Tom waived the soak. **Race guard:** `0182` leaves the 7 rows (five global, two Test Room) in place, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing or off. Neither the new app nor C# reads them. A later migration deletes them, in the release after `0182`. The bridges: `admin-command-bridges.md`.
+The `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound` and `endTestSession` wrappers (`adminCards.ts`, `adminRounds.ts`, `actingAs.ts`) call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0182`). The three card flags were flipped on globally on 1 Dec 2026; `adminDeleteRound` and `endTestSession` went Test Room first, then global. Tom waived the soak. **Race guard:** `0182` leaves the 7 rows (five global, two Test Room) in place, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing or off. Neither the new app nor C# reads them. #664's migration drops the table with them. The bridges: `admin-command-bridges.md`.
 
 ## Retired: stall enforcement (#561, #562)
 
-`GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, in every room. Since #562 neither C# nor TS reads the `stallCheck` flag: the interim `enforceStall` server action and the SQL stall sweeps are deleted (migration `0181`). Both rows were on by 21:16 UTC on 1 Dec 2026 (Test Room first) and Tom waived the soak. **Race guard:** `0181` leaves the two rows (global + Test Room) as they are, because the previous app build, which can still serve for a minute or two after the migration applies, stands down only where its row is on. A later migration deletes them, in the next release after this drop. See `stall-check-bridges.md`.
+`GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, in every room. Since #562 neither C# nor TS reads the `stallCheck` flag: the interim `enforceStall` server action and the SQL stall sweeps are deleted (migration `0181`). Both rows were on by 21:16 UTC on 1 Dec 2026 (Test Room first) and Tom waived the soak. **Race guard:** `0181` leaves the two rows (global + Test Room) as they are, because the previous app build, which can still serve for a minute or two after the migration applies, stands down only where its row is on. #664's migration drops the table with them. See `stall-check-bridges.md`.

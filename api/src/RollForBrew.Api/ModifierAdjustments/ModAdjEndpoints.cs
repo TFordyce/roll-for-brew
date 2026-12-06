@@ -27,6 +27,19 @@ public static class ModAdjEndpoints
             await store.Filler(http.GetCaller(), async s => { await ModAdjRules.AdminDelete(s, id, body.Reason, ct); return 0; }, ct);
             return Results.NoContent();
         }).WithName("adminDeleteModifierAdjustment");
+
+        app.MapGet("/rooms/{roomId:guid}/modifier-adjustments", async (HttpContext http, RoomStore store, Guid roomId, CancellationToken ct) =>
+            Results.Ok(await store.Read(http.GetCaller(), s => ModAdjReads.ForRoom(s, roomId, ct), ct)))
+            .Produces<IReadOnlyList<ModAdjReads.RoomAdjustment>>().WithName("getRoomModifierAdjustments");
+
+        app.MapGet("/modifier-adjustments/recent", async (HttpContext http, RoomStore store, int? limit, CancellationToken ct) =>
+            Results.Ok(await store.Read(http.GetCaller(), s => ModAdjReads.Recent(s, limit ?? 50, ct), ct)))
+            .Produces<IReadOnlyList<ModAdjReads.RecentAdjustment>>().WithName("listRecentModifierAdjustments");
+
+        app.MapGet("/rooms/{roomId:guid}/players/{playerId}/modifier-breakdown",
+                async (HttpContext http, RoomStore store, Guid roomId, string playerId, CancellationToken ct) =>
+            Results.Ok(await store.Read(http.GetCaller(), s => ModAdjReads.Breakdown(s, roomId, playerId, ct), ct)))
+            .Produces<ModAdjReads.ModifierBreakdown>().WithName("getModifierBreakdown");
         return app;
     }
 }

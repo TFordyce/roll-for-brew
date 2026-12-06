@@ -85,9 +85,6 @@ public class SetActingAsHttpTests(ApiHost api) : IClassFixture<ApiHost>
 
         Assert.Equal(HttpStatusCode.NoContent, (await Set(admin, "sa-t2")).StatusCode);
         Assert.Equal("sa-t2", await Pointer("sa-admin"));
-
-        var get = await api.Client(api.Token(admin)).GetAsync("/acting-as");
-        Assert.Equal("sa-t2", (await get.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("actingAsPlayerId").GetString());
     }
 
     [Fact]

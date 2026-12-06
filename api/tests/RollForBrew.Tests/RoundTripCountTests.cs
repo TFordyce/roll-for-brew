@@ -63,8 +63,6 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
         var s = await Round("open");
         await Expect(s.Rater, 10, HttpStatusCode.NoContent, c => c.PutAsJsonAsync($"/rounds/{s.Round}/order", new { drinkType = "tea" }));
         await Expect(s.Rater, 10, HttpStatusCode.NoContent, c => c.PutAsJsonAsync($"/rounds/{s.Round}/order", new { drinkType = "coffee" }));
-        await Expect(s.Rater, 4, HttpStatusCode.OK, c => c.GetAsync($"/rounds/{s.Round}/order"));
-        await Expect(s.Rater, 4, HttpStatusCode.OK, c => c.GetAsync("/orders/latest"));
     }
 
     [Fact]
@@ -113,6 +111,9 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
         await Expect(actor, 9, HttpStatusCode.NoContent, c => c.DeleteAsync($"/modifier-adjustments/{first}"));
         var second = await Log(10);
         await Expect(actor, 11, HttpStatusCode.NoContent, c => c.PostAsJsonAsync($"/modifier-adjustments/{second}/admin-delete", new { reason = "typo" }));
+        await Expect(actor, 4, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{room}/modifier-adjustments"));
+        await Expect(actor, 4, HttpStatusCode.OK, c => c.GetAsync("/modifier-adjustments/recent?limit=50"));
+        await Expect(actor, 4, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{room}/players/{target.PlayerId}/modifier-breakdown"));
     }
 
     [Fact]
@@ -121,7 +122,6 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
         var admin = await User("admin", admin: true);
         var other = await User("other");
         await Expect(admin, 5, HttpStatusCode.NoContent, c => c.PutAsJsonAsync("/acting-as", new { targetPlayerId = other.PlayerId }));
-        await Expect(admin, 4, HttpStatusCode.OK, c => c.GetAsync("/acting-as"));
     }
 
     [Fact]

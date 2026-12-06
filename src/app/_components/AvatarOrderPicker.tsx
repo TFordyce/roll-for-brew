@@ -3,7 +3,6 @@
 import { useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { submitOrder, type DrinkType } from "@/lib/supabase/orders";
-import { notifyOrderChangedAction } from "@/app/rounds/actions";
 
 export function AvatarOrderPicker({
   roundId,
@@ -33,12 +32,6 @@ export function AvatarOrderPicker({
     try {
       const supabase = createClient();
       await submitOrder(supabase, roundId, drinkType);
-      try {
-        const fd = new FormData();
-        fd.set("roundId", roundId);
-        await notifyOrderChangedAction(fd);
-      } catch {
-      }
     } catch (err) {
       setSelected(previous);
       setPlaced(wasPlaced);

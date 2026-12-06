@@ -453,6 +453,73 @@ Slice 5's SQL (casting, the Pending Spell Dice, the Revolt pick and the Courage 
 No later-slice test was deleted here. The Six Sugars Reaction test in `spell-cards-reaction-modifiers` went at #560 (above).
 
 
+## Retired at #662 (migration 0184)
+
+The Filler slice's SQL is gone: `submit_order`, `get_acting_as`, `submit_brew_rating`, `withdraw_brew_rating`, `rate_spell_card`, `withdraw_spell_card_rating`, `log_modifier_adjustment`, `delete_modifier_adjustment`, `admin_delete_modifier_adjustment` and `get_modifier_breakdown`. The `port_flags` table stays one more release as a race guard (#664 drops it). The drop set came from a reachability check over the latest body of every live function (comments and string literals stripped), rooted at the remaining TS `.rpc` calls, C# string literals (each hit checked by hand: they call 20 SQL functions plus the `rfb_broadcast` wrapper, and none names a dropped function), triggers, policies, views and cron jobs (there are none). No other function calls any of the ten. Their callees stay reachable, so no helper goes: `current_player_id` (the Acting As bridge), `player_has_eligible_spell_cast` (called by `get_player_spell_collection`, which `spellCards.ts` still calls) and `_rr_spell_modifier_delta` (called by the C# Round Deletion bridge `_rr_recompute_modifier_cache`). The rest of `db/sql` is #664's.
+
+Tests changed three ways:
+
+- **Setup only:** the RLS and collection tests kept their point and now seed the row the API writes, as the service role. `brew-ratings.test.ts` keeps its RLS test. `spell-card-ratings.test.ts` keeps its RLS test and the three `get_player_spell_collection` tests. `usual-order-menu.test.ts` keeps its `usual_drinks` and `round_menu` tests.
+- **The Filler slice was the subject:** the test is deleted. Each one has the C# equivalent below. Where none existed, this PR added it: `ModifierAdjustmentsHttpTests.A_negative_delta_lowers_the_modifier` and the `ModifierAdjustmentReadsHttpTests` breakdown tests. These files are gone: `admin-delete-modifier-adjustment`, `brew-rating-wrappers`, `modifier-adjustments` and `modifier-breakdown`.
+- **C#:** `ActingAsHttpTests` is now `ApiAuthHttpTests`. Its JWT cases probe `GET /rooms/{roomId}/modifier-adjustments`, its spoofed-header case moved to `PUT /acting-as`, and the two `GET /acting-as` cases went with the endpoint, as did `No_order_reads_as_null` with `GET /rounds/{roundId}/order`. `RfbApiRoleTests.The_port_flags_table_outlives_the_Filler_drop` pins the race guard, and `The_SQL_functions_the_API_replaced_are_gone` lists the ten.
+
+### Filler tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `admin-delete-modifier-adjustment.test.ts` | rejects a non-admin caller (RFB19) | `ModifierAdjustmentsHttpTests.Admin_delete_errors_RFB19_RFB20_RFB21` |
+| `admin-delete-modifier-adjustment.test.ts` | rejects a blank reason (RFB20) | `ModifierAdjustmentsHttpTests.Admin_delete_errors_RFB19_RFB20_RFB21` |
+| `admin-delete-modifier-adjustment.test.ts` | rejects an adjustment that doesn't exist (RFB21) | `ModifierAdjustmentsHttpTests.Admin_delete_errors_RFB19_RFB20_RFB21` |
+| `admin-delete-modifier-adjustment.test.ts` | deletes an adjustment logged by someone else, well outside the 5 minute undo window, reverses the bump, and logs an audit row | `ModifierAdjustmentsHttpTests.Admin_delete_ignores_actor_age_and_recency_and_writes_the_audit_row` |
+| `brew-rating-wrappers.test.ts` | submits a rating and stores the score | `RatingsHttpTests.Submit_then_resubmit_overwrites_one_row` |
+| `brew-rating-wrappers.test.ts` | withdraws a rating so no rating remains | `RatingsHttpTests.Withdraw_removes_only_own_rating_and_is_a_noop_when_absent` |
+| `brew-rating-wrappers.test.ts` | rejects an out-of-range score, surfaced as a thrown error | `RatingsHttpTests.Score_out_of_range_is_RFB22` |
+| `brew-ratings.test.ts` | submits a rating for a non-brewer participant of a resolved round | `RatingsHttpTests.Submit_then_resubmit_overwrites_one_row` |
+| `brew-ratings.test.ts` | edits the same row on a second submit for the same round (upsert, no duplicate) | `RatingsHttpTests.Submit_then_resubmit_overwrites_one_row` |
+| `brew-ratings.test.ts` | rejects the brewer rating themself (RFB25) | `RatingsHttpTests.Non_participant_is_RFB24_and_brewer_is_RFB25` |
+| `brew-ratings.test.ts` | rejects a non-participant (RFB24) | `RatingsHttpTests.Non_participant_is_RFB24_and_brewer_is_RFB25` |
+| `brew-ratings.test.ts` | rejects a score outside 1-5 (RFB22) | `RatingsHttpTests.Score_out_of_range_is_RFB22` |
+| `brew-ratings.test.ts` | rejects a round that does not exist or is not resolved (RFB23) | `RatingsHttpTests.Unknown_or_unresolved_round_is_RFB23` |
+| `brew-ratings.test.ts` | rejects rating a round that isn't the caller's most-recent non-brewer round (RFB26) | `RatingsHttpTests.Newer_own_non_brewer_round_elsewhere_is_RFB26` |
+| `brew-ratings.test.ts` | rejects submit once a newer round in the same room has resolved (RFB27, window closed) | `RatingsHttpTests.Newer_resolved_round_in_same_room_closes_the_window_RFB27` |
+| `brew-ratings.test.ts` | withdraws the caller's own rating, deleting the row | `RatingsHttpTests.Withdraw_removes_only_own_rating_and_is_a_noop_when_absent` |
+| `brew-ratings.test.ts` | is a no-op to withdraw a rating that was never submitted | `RatingsHttpTests.Withdraw_removes_only_own_rating_and_is_a_noop_when_absent` |
+| `brew-ratings.test.ts` | rejects withdraw once the rating window has closed (RFB27) | `RatingsHttpTests.Withdraw_after_window_closed_is_RFB27_and_unknown_round_RFB23` |
+| `modifier-adjustments.test.ts` | applies the delta to the target's live modifier and logs a row | `ModifierAdjustmentsHttpTests.Log_inserts_a_trimmed_row_and_bumps_the_modifier` |
+| `modifier-adjustments.test.ts` | supports negative deltas | `ModifierAdjustmentsHttpTests.A_negative_delta_lowers_the_modifier` (added here) |
+| `modifier-adjustments.test.ts` | rejects a zero delta (RFB10) | `ModifierAdjustmentsHttpTests.Zero_delta_is_RFB10_and_blank_reason_is_RFB11_and_nothing_is_written` |
+| `modifier-adjustments.test.ts` | rejects a blank reason (RFB11) | `ModifierAdjustmentsHttpTests.Zero_delta_is_RFB10_and_blank_reason_is_RFB11_and_nothing_is_written` |
+| `modifier-adjustments.test.ts` | rejects a target not present in the caller's today's room (RFB12) | `ModifierAdjustmentsHttpTests.Target_outside_todays_room_is_RFB12` |
+| `modifier-adjustments.test.ts` | records the actor as the caller's own identity, never a client value | `ModifierAdjustmentsHttpTests.Log_inserts_a_trimmed_row_and_bumps_the_modifier` (the actor is the token's player; the request has no actor field), `ApiAuthHttpTests.The_caller_is_never_client_supplied` |
+| `modifier-adjustments.test.ts` | lets the actor undo their own most-recent adjustment within the window, reversing the modifier | `ModifierAdjustmentsHttpTests.Undo_reverses_the_bump_and_deletes_the_row` |
+| `modifier-adjustments.test.ts` | rejects undo by a different player than the actor (RFB13) | `ModifierAdjustmentsHttpTests.Undo_by_non_actor_is_RFB13_and_unknown_id_is_not_found` |
+| `modifier-adjustments.test.ts` | rejects undo of an entry that is not the actor's most-recent (RFB14) | `ModifierAdjustmentsHttpTests.Only_the_most_recent_can_be_undone_RFB14` |
+| `modifier-adjustments.test.ts` | rejects undo once more than 5 minutes have elapsed (RFB15) | `ModifierAdjustmentsHttpTests.Undo_after_five_minutes_is_RFB15` |
+| `modifier-breakdown.test.ts` | returns zero for both sums when a player has no history of either kind | `ModifierAdjustmentReadsHttpTests.A_player_with_nothing_breaks_down_to_zeros` (added here) |
+| `modifier-breakdown.test.ts` | sums resolved-round applied gain as brewer, in that room | `ModifierAdjustmentReadsHttpTests.The_breakdown_sums_applied_brewer_gain_adjustments_and_live_spell_deltas_for_one_room` (added here) |
+| `modifier-breakdown.test.ts` | sums modifier_adjustments.delta, in that room | the same |
+| `modifier-breakdown.test.ts` | sums both kinds together when both exist | the same |
+| `modifier-breakdown.test.ts` | scopes sums to the given room, excluding other rooms' history | the same (it seeds a second room with gain and an adjustment) |
+| `modifier-breakdown.test.ts` | sums persistent_modifier_transfer / spend deltas into spell_effects | the same (a transfer, a spend, a negated cast and an old-generation cast; it also checks the sum against `_rr_spell_modifier_delta`) |
+| `spell-card-ratings.test.ts` | rates a card the caller has a non-negated cast of, in a resolved non-test round | `RatingsHttpTests.Spell_card_rate_upserts_and_reads_back` |
+| `spell-card-ratings.test.ts` | edits the same row on a second rate for the same card (upsert, no duplicate) | `RatingsHttpTests.Spell_card_rate_upserts_and_reads_back` |
+| `spell-card-ratings.test.ts` | withdraws the caller's own rating, hard-deleting the row | `RatingsHttpTests.Spell_card_withdraw_needs_no_eligibility_and_is_own_only` |
+| `spell-card-ratings.test.ts` | is a no-op to withdraw a rating that was never submitted | `RatingsHttpTests.Spell_card_withdraw_needs_no_eligibility_and_is_own_only` |
+| `spell-card-ratings.test.ts` | rejects a score outside 1-5 (RFB41) | `RatingsHttpTests.Spell_card_errors_RFB41_42_43` |
+| `spell-card-ratings.test.ts` | rejects a card that does not exist (RFB42) | `RatingsHttpTests.Spell_card_errors_RFB41_42_43` |
+| `spell-card-ratings.test.ts` | rejects rating a card the caller has never cast (RFB43) | `RatingsHttpTests.Spell_card_errors_RFB41_42_43` |
+| `spell-card-ratings.test.ts` | rejects rating a card only cast in a negated cast (RFB43) | `RatingsHttpTests.Negated_test_room_and_unresolved_casts_are_not_eligible` |
+| `spell-card-ratings.test.ts` | rejects rating a card only cast in an unresolved round (RFB43) | `RatingsHttpTests.Negated_test_room_and_unresolved_casts_are_not_eligible` |
+| `spell-card-ratings.test.ts` | rejects rating a card only cast in a test room (RFB43) | `RatingsHttpTests.Negated_test_room_and_unresolved_casts_are_not_eligible` |
+| `usual-order-menu.test.ts` | submits an Order for the caller in an open round they started | `OrderHttpTests.Places_and_changes_one_order` |
+| `usual-order-menu.test.ts` | upserts on re-pick instead of creating a second row | `OrderHttpTests.Places_and_changes_one_order` |
+| `usual-order-menu.test.ts` | succeeds even when the caller has no matching Usual set | `OrderHttpTests.Places_and_changes_one_order` (it sets no Usual) |
+| `usual-order-menu.test.ts` | rejects a drink_type other than tea/coffee (RFB28) | `OrderHttpTests.Invalid_drink_is_RFB28_400` |
+| `usual-order-menu.test.ts` | rejects a round that does not exist (RFB29) | `OrderHttpTests.Missing_or_cancelled_round_is_RFB29` |
+| `usual-order-menu.test.ts` | rejects a cancelled round (RFB29) | `OrderHttpTests.Missing_or_cancelled_round_is_RFB29` |
+| `usual-order-menu.test.ts` | stays open through a round's own resolution | `OrderHttpTests.Window_stays_open_after_resolve_until_a_later_round_resolves` |
+| `usual-order-menu.test.ts` | closes once the room's next round resolves (RFB30, Order Window) | `OrderHttpTests.Window_stays_open_after_resolve_until_a_later_round_resolves` |
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.
