@@ -82,13 +82,6 @@ public class ReactionWindowHttpTests(ApiHost api) : IClassFixture<ApiHost>
             (await api.Client().PostAsync($"/rounds/{Guid.NewGuid()}/reaction-windows/{Guid.NewGuid()}/close", null)).StatusCode);
     }
 
-    [Fact]
-    public async Task The_slice_flags_are_gone()
-    {
-        // Retired at #560 (migration 0179). 0179 kept the rows for one release as a race guard; 0180 (#557) deletes them.
-        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice in ('passReactionWindow', 'voteSkipReactionWindow', 'timeOutReactionWindow', 'closeReactionWindow')"));
-    }
-
     // ---- pass
 
     [Fact]

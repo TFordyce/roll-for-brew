@@ -72,16 +72,19 @@ public class RfbApiRoleTests : IAsyncLifetime
             "submit_order", "get_acting_as", "submit_brew_rating", "withdraw_brew_rating", "rate_spell_card",
             "withdraw_spell_card_rating", "log_modifier_adjustment", "delete_modifier_adjustment",
             "admin_delete_modifier_adjustment", "get_modifier_breakdown",
+            "_rr_effect_rounds_elapsed", "get_current_layer_roller_ids", "get_in_deck_spell_cards",
+            "get_pending_spell_draw", "get_player_spell_collection", "get_round_layer_history",
+            "get_tea_maker_override", "get_todays_modifiers", "player_has_eligible_spell_cast",
+            "rebuild_active_effects_projection", "round_has_any_rolls", "round_layer_zero_reaction_window_exists",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
 
     [Fact]
-    public async Task The_port_flags_table_outlives_the_Filler_drop()
+    public async Task The_port_flags_table_is_gone()
     {
-        // Race guard (#662, migration 0184): the previous app build reads the flags while Vercel catches up, so the
-        // table stays until #664. No current TS or C# code reads it.
-        Assert.Equal("port_flags", await _db.Scalar<string>("select to_regclass('public.port_flags')::text"));
+        // #664: 0184 kept it as the Filler race guard. Every build since #662 reads no flag, so it is dropped.
+        Assert.Null(await _db.Scalar<string>("select to_regclass('public.port_flags')::text"));
     }
 
     [Fact]

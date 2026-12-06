@@ -20,14 +20,14 @@ EF Core authors every schema change. Supabase still runs every migration: each E
 
 1. Change the model. A new table or column goes in `RfbDbContext.cs` (`OnModelCreatingPartial`) plus an entity class outside `Data/Schema/`. For a change to a scaffolded table, configure it in `OnModelCreatingPartial`; it is folded into the scaffold at step 5.
 2. `dotnet tool run dotnet-ef migrations add <Name> --project api/src/RollForBrew.Api --output-dir Data/Migrations` (run `dotnet tool restore` once first).
-3. Anything EF doesn't model goes in that migration as `migrationBuilder.Sql(...)`: RLS and policies, grants and revokes, the `supabase_realtime` publication, foreign keys into `auth.users`, check constraints, triggers, functions (the surviving identity functions and the `rfb_broadcast` wrapper), views, and data changes such as `port_flags` rows.
+3. Anything EF doesn't model goes in that migration as `migrationBuilder.Sql(...)`: RLS and policies, grants and revokes, the `supabase_realtime` publication, foreign keys into `auth.users`, check constraints, triggers, functions (a change to a surviving function is a full `create or replace function`), views, and data changes.
 4. `npm run ef:script` writes `supabase/migrations/<next>_ef_<name>.sql`. Re-running it for the same migration rewrites that file and keeps its number. If another PR takes the number first, rebase, delete your file and re-run.
 5. After the migration file exists, run `npm run ef:scaffold` to refresh `Data/Schema/` from a throwaway `postgres:17` built from all migrations. It never uses the live database or the shared local Supabase stack, and it needs Docker. Then delete the step-1 entity classes and configuration that the scaffold now carries, so that no table is mapped twice.
 6. `dotnet test api/RollForBrew.sln -c Release --filter Category=EfModel` must pass.
 
 ## What CI checks
 
-- `npm run verify:migrations` (the `ts` job) runs `scripts/check-migration-headers.mjs`. Any migration numbered above `0182` must start with `-- ef-scripted: `, or be a `db/sql` function migration from `npm run build:migrations` (`-- GENERATED FROM db/sql/functions/`), which `verify:migrations` already checks against its sources. That second pipeline folds into EF at #570.
+- `npm run verify:migrations` (the `ts` job) runs `scripts/check-migration-headers.mjs`. Any migration numbered above `0182` must start with `-- ef-scripted: `. There is no other source: the `db/sql` function pipeline (`build:migrations`, `-- GENERATED FROM db/sql/functions/`) folded into EF at #664. Its last generated migrations stay as they were committed.
 - The `ef-model` job runs `Category=EfModel`:
   - `HasPendingModelChanges()` is false, so no model change lacks a migration.
   - Each EF migration's committed SQL equals what EF scripts now, and no scripted file lacks its migration.

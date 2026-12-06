@@ -96,13 +96,6 @@ public class ReactionCastHttpTests(ApiHost api) : IClassFixture<ApiHost>
             (await api.Client().PostAsync($"/rooms/{Guid.NewGuid()}/card-swap", JsonContent.Create(new { keepNew = true }))).StatusCode);
     }
 
-    [Fact]
-    public async Task The_slice_flags_are_gone()
-    {
-        // Retired at #560 (migration 0179). 0179 kept the rows for one release as a race guard; 0180 (#557) deletes them.
-        Assert.Equal(0, await api.Db.Scalar<long>("select count(*) from public.port_flags where slice in ('castReactionSpellCard', 'resolveCardSwap')"));
-    }
-
     // ---- cast_reaction_spell_card
 
     [Fact]

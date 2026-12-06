@@ -16,8 +16,7 @@
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
     "supabase:reset": "supabase db reset",
-    "build:migrations": "node scripts/build-migrations.mjs",
-    "verify:migrations": "node scripts/build-migrations.mjs --check && node scripts/check-migration-headers.mjs",
+    "verify:migrations": "node scripts/check-migration-headers.mjs",
     "ef:scaffold": "node scripts/ef-scaffold.mjs",
     "ef:script": "node scripts/ef-script.mjs",
     "gen:api": "dotnet build api/src/RollForBrew.Api -c Release && openapi-typescript api/openapi/RollForBrew.Api.json -o src/lib/api/schema.d.ts"

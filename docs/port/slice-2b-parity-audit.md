@@ -520,6 +520,33 @@ Tests changed three ways:
 | `usual-order-menu.test.ts` | stays open through a round's own resolution | `OrderHttpTests.Window_stays_open_after_resolve_until_a_later_round_resolves` |
 | `usual-order-menu.test.ts` | closes once the room's next round resolves (RFB30, Order Window) | `OrderHttpTests.Window_stays_open_after_resolve_until_a_later_round_resolves` |
 
+## Retired at #664 (migration 0185)
+
+Migration `0185` (EF-scripted) drops twelve functions nothing reaches and the `port_flags` table. The drop set came from the same reachability check as #662: the latest body of every live function, built from the Supabase stubs plus every migration in a throwaway `postgres:17`, with comments and string literals stripped. Roots: C# string literals (each hit checked by hand; the C# names 30 functions, counting the generic `Bridge` writes, `current_player_id` and `rfb_broadcast`, and every other hit is a comment), TS `.rpc` calls in the app (none since #663), the two triggers, the RLS policies (`current_player_id` only), the views (none call a function), the two Auth hooks and cron jobs (none). 60 of the 72 live functions are reachable. The twelve that are not:
+
+| Function | Last caller |
+|---|---|
+| `round_has_any_rolls`, `get_todays_modifiers`, `get_current_layer_roller_ids`, `get_player_spell_collection`, `get_in_deck_spell_cards` | TS `.rpc`, moved to C# at #663 |
+| `player_has_eligible_spell_cast` | `get_player_spell_collection` |
+| `get_round_layer_history` | none (dead since the round-history reads moved to C#) |
+| `_rr_effect_rounds_elapsed`, `get_pending_spell_draw`, `get_tea_maker_override`, `rebuild_active_effects_projection`, `round_layer_zero_reaction_window_exists` | none (the 6 known dead, with the one above) |
+
+`port_flags` was the Filler race guard (`0184`). No app build since #662 reads it, and neither does C#. The `PortFlag` entity and its `NULLS NOT DISTINCT` correction went from the EF model, so the migration carries EF's own `DropTable`. `RfbApiRoleTests.The_port_flags_table_is_gone` replaces the race-guard check, and the five per-slice row checks (`ReactionCastHttpTests`, `ReactionWindowHttpTests`, `SpellCastingHttpTests`, `SpellDiceHttpTests`, `StallCheckHttpTests.The_retired_flag_no_longer_gates_the_view`) are deleted: there is no table to hold a row. `The_SQL_functions_the_API_replaced_are_gone` lists the twelve.
+
+### TS tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `manual-spell-card-draw.test.ts` | reads back a recorded pending draw | `SpellDrawHttpTests.Recording_a_crit_leaves_a_pending_draw_for_the_roller_and_announces_it` (the room view's `pending_spell_draw` is the app's read) |
+| `spell-player-collection.test.ts` | a fresh player's own collection has every catalog card undiscovered | `SpellCardReadsHttpTests.Collection_hides_undrawn_details_and_skips_test_players` |
+| `spell-player-collection.test.ts` | a drawn card's row flips to populated fields and draw_count increments on repeat draws | `SpellCardReadsHttpTests.Collection_hides_undrawn_details_and_skips_test_players` (two draws, `drawCount` 2) |
+| `spell-player-collection.test.ts` | a Test Player's id returns an all-undiscovered collection even with recorded draws | `SpellCardReadsHttpTests.Collection_hides_undrawn_details_and_skips_test_players` |
+| `spell-player-collection.test.ts` | any authenticated player can call this for any other player's id | `SpellCardReadsHttpTests.Collection_hides_undrawn_details_and_skips_test_players` (a viewer reads the owner's) |
+| `spell-card-ratings.test.ts` | get_player_spell_collection returns my_rating and is_cast_eligible per card | `SpellCardReadsHttpTests.Rating_and_eligibility_are_the_viewers_own` |
+| `spell-card-ratings.test.ts` | get_player_spell_collection never exposes another player's rating or cast-eligibility | `SpellCardReadsHttpTests.Rating_and_eligibility_are_the_viewers_own` |
+| `spell-card-ratings.test.ts` | a rating survives deletion of the round its qualifying cast belonged to; eligibility flips off | `SpellCardReadsHttpTests.A_rating_outlives_its_casts_round_but_eligibility_goes` (added here) |
+| `spell-active-effects.test.ts` | rebuild_active_effects_projection reproduces the incremental projection (#310) | none: the function had no caller. C# derives liveness from the cast log (`ActiveEffects`) and never rebuilds the projection |
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.

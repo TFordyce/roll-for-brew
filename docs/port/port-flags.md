@@ -2,8 +2,8 @@
 
 `public.port_flags` (migration `0158_port_flags.sql`) switched one TS wrapper between its SQL `.rpc` and the C# API, and
 `isPortEnabled` in `src/lib/api/portFlags.ts` read it. Since the Filler retire (#662) every wrapper calls the API only and
-nothing reads the table: `isPortEnabled` is deleted, and the table stays only as a race guard until #664's migration drops
-it. There is no flag to flip and no SQL fallback, so rolling back a slice means reverting its retirement PRs. The sections below record how each slice was retired.
+nothing reads the table: `isPortEnabled` is deleted, and migration `0185` (#664) dropped the table after one release as a
+race guard. There is no flag to flip and no SQL fallback, so rolling back a slice means reverting its retirement PRs. The sections below record how each slice was retired.
 
 ## Adding an API wrapper
 
@@ -41,7 +41,7 @@ gate. What #662 changed:
   Supabase applies it on merge a few minutes before Vercel deploys, and the previous app build, still serving then,
   reads the Filler flags: with the rows on it keeps calling the API, which needs none of the dropped SQL. Without the
   table it would fall back to the dropped `.rpc` and every order, rating and adjustment write would fail until Vercel
-  caught up. Neither the new app nor C# reads the table; #664's migration drops it.
+  caught up. Neither the new app nor C# reads the table; `0185` (#664) dropped it.
 
 ## Retired: room entry and set Acting As (#568)
 
@@ -79,7 +79,7 @@ The `recordPendingSpellDraw`, `drawPendingSpellCard`, `drawPendingSpellCardManua
 
 ## Retired: spell casting, spell dice, Revolt pick and Courage Token (#555, #556, #557)
 
-The `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken` wrappers call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0180`). All seven were flipped on 29 Nov 2026 (Test Room rows about 17:25 UTC, global about 22:07 UTC; recorded on #557) and Tom waived the soak. **Race guard:** `0180` leaves the 14 rows (global + Test Room) in place and enabled, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing. Neither the new app nor C# reads them. #664's migration drops the table with them. See `spell-casting-bridges.md` and `spell-dice-bridges.md`.
+The `castSpellCard`, `setSpellCastTarget`, `endActiveEffect`, `resolvePendingSpellDieInApp`, `resolvePendingSpellDieManual`, `setTeaPartyRevoltTarget` and `spendCourageToken` wrappers call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0180`). All seven were flipped on 29 Nov 2026 (Test Room rows about 17:25 UTC, global about 22:07 UTC; recorded on #557) and Tom waived the soak. **Race guard:** `0180` leaves the 14 rows (global + Test Room) in place and enabled, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing. Neither the new app nor C# reads them. `0185` (#664) dropped the table with them. See `spell-casting-bridges.md` and `spell-dice-bridges.md`.
 
 ## Retired: Reaction Windows, Reaction casts and the card swap (#558, #559, #560)
 
@@ -87,8 +87,8 @@ The `passReactionWindow`, `voteSkipReactionWindow`, `timeOutReactionWindow`, `cl
 
 ## Retired: admin commands (#563, #564)
 
-The `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound` and `endTestSession` wrappers (`adminCards.ts`, `adminRounds.ts`, `actingAs.ts`) call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0182`). The three card flags were flipped on globally on 1 Dec 2026; `adminDeleteRound` and `endTestSession` went Test Room first, then global. Tom waived the soak. **Race guard:** `0182` leaves the 7 rows (five global, two Test Room) in place, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing or off. Neither the new app nor C# reads them. #664's migration drops the table with them. The bridges: `admin-command-bridges.md`.
+The `adminGetCardAssignments`, `adminAllocateSpellCard`, `adminUnassignSpellCard`, `adminDeleteRound` and `endTestSession` wrappers (`adminCards.ts`, `adminRounds.ts`, `actingAs.ts`) call the API only and read no flag, and the SQL they used to fall back to is deleted (migration `0182`). The three card flags were flipped on globally on 1 Dec 2026; `adminDeleteRound` and `endTestSession` went Test Room first, then global. Tom waived the soak. **Race guard:** `0182` leaves the 7 rows (five global, two Test Room) in place, because the previous app build, which can still serve for a minute or two after the migration applies, falls back to the dropped `.rpc` when a row is missing or off. Neither the new app nor C# reads them. `0185` (#664) dropped the table with them. The bridges: `admin-command-bridges.md`.
 
 ## Retired: stall enforcement (#561, #562)
 
-`GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, in every room. Since #562 neither C# nor TS reads the `stallCheck` flag: the interim `enforceStall` server action and the SQL stall sweeps are deleted (migration `0181`). Both rows were on by 21:16 UTC on 1 Dec 2026 (Test Room first) and Tom waived the soak. **Race guard:** `0181` leaves the two rows (global + Test Room) as they are, because the previous app build, which can still serve for a minute or two after the migration applies, stands down only where its row is on. #664's migration drops the table with them. See `stall-check-bridges.md`.
+`GET /rooms/{id}/view` runs the stall clock (`StallCheck`) and applies what fires under the round lock, in every room. Since #562 neither C# nor TS reads the `stallCheck` flag: the interim `enforceStall` server action and the SQL stall sweeps are deleted (migration `0181`). Both rows were on by 21:16 UTC on 1 Dec 2026 (Test Room first) and Tom waived the soak. **Race guard:** `0181` leaves the two rows (global + Test Room) as they are, because the previous app build, which can still serve for a minute or two after the migration applies, stands down only where its row is on. `0185` (#664) dropped the table with them. See `stall-check-bridges.md`.

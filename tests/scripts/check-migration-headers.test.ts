@@ -12,8 +12,8 @@ describe("check-migration-headers", () => {
     expect(offending([{ name: `${next}_ef_x.sql`, firstLine: "-- ef-scripted: 20270101000000_X" }])).toEqual([]);
   });
 
-  it("accepts a new db/sql generated function migration", () => {
-    expect(offending([{ name: `${next}_generated_resolver_functions.sql`, firstLine: "-- GENERATED FROM db/sql/functions/ -- DO NOT EDIT" }])).toEqual([]);
+  it("rejects a new db/sql generated function migration (the pipeline folded into EF at #664)", () => {
+    expect(offending([{ name: `${next}_generated_resolver_functions.sql`, firstLine: "-- GENERATED FROM db/sql/functions/ -- DO NOT EDIT" }])).toEqual([`${next}_generated_resolver_functions.sql`]);
   });
 
   it("rejects a new hand-written migration", () => {
