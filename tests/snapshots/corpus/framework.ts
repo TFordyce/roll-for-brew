@@ -30,7 +30,7 @@ import {
   startRoundAs,
   declareInAs,
   closeRoundAs,
-} from "../../integration/setup";
+} from "./seed";
 
 // ---------------------------------------------------------------------------
 // Trace shape (mirrors src/lib/supabase/rolls.ts RawTraceStep; kept local so

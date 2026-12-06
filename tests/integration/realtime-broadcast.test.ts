@@ -1,0 +1,55 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { broadcastRoomChanged } from "@/lib/supabase/realtime";
+import { subscribeToRoomChannel } from "@/lib/supabase/useRoomChannel";
+import { createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpAndSignIn } from "./setup";
+
+// #666: realtime broadcast needs nothing in `public`. With PostgREST closed, one signed-in player's room-changed hint
+// still reaches another player subscribed to the room's channel. It uses the app's own send and subscribe helpers.
+// Room channels are public broadcast channels, so no `realtime.messages` policy is involved. The API's in-transaction
+// broadcasts go through `rfb_broadcast` as `rfb_api`, which the C# suite covers (RoomStoreCommandTests).
+describe.skipIf(!hasAnonTestEnv)("realtime broadcast with public closed (#666)", () => {
+  let admin: SupabaseClient;
+  let cleanup: ReturnType<typeof createTestCleanup>;
+
+  beforeAll(() => {
+    admin = createTestAdminClient();
+    cleanup = createTestCleanup(admin);
+  });
+
+  afterEach(() => cleanup.run());
+
+  it("delivers a room-changed hint from one signed-in player to another", async () => {
+    const [listener, sender] = await Promise.all([
+      signUpAndSignIn(admin, cleanup, "bc-listener"),
+      signUpAndSignIn(admin, cleanup, "bc-sender"),
+    ]);
+    const roomId = crypto.randomUUID();
+
+    let unsubscribe = () => {};
+    const received = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("no room-changed broadcast within 10s")), 10_000);
+      const subscribed = new Promise<void>((onSubscribed) => {
+        unsubscribe = subscribeToRoomChannel(
+          listener.client,
+          roomId,
+          null,
+          {
+            "room-changed": () => {
+              clearTimeout(timer);
+              resolve();
+            },
+          },
+          onSubscribed,
+        );
+      });
+      subscribed.then(() => broadcastRoomChanged(sender.client, roomId)).catch(reject);
+    });
+
+    try {
+      await expect(received).resolves.toBeUndefined();
+    } finally {
+      unsubscribe();
+    }
+  });
+});

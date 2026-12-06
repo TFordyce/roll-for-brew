@@ -82,7 +82,7 @@ npm run typecheck
 npm test
 ```
 
-The integration tests in `tests/integration/` exercise the whitelist gate, the players upsert, and room auto-creation/roster against a real Supabase stack. Two ways to run them:
+The integration tests in `tests/integration/` are a thin end-to-end smoke set against a real Supabase stack: the whitelist gate (Auth hooks), the players upsert, PostgREST refusing the browser's roles, and realtime broadcast. Game rules, reads and the SQL views are tested in C# (`api/tests`). Two ways to run them:
 
 **Local (Docker) — preferred, no cloud project needed:**
 

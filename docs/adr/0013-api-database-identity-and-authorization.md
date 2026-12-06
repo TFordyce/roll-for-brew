@@ -3,6 +3,7 @@
 ## Status
 
 accepted — 2026-10-08. Decided on the C# port map ([#476](https://github.com/TFordyce/roll-for-brew/issues/476)): [Decide Supabase JWT auth and Acting As in the API](https://github.com/TFordyce/roll-for-brew/issues/481), amended by [Decide the end state of RLS and rpc grants](https://github.com/TFordyce/roll-for-brew/issues/496), using facts from [Research: Supabase role for the API's own SQL past RLS](https://github.com/TFordyce/roll-for-brew/issues/501). ADR 0001 (Acting As via `current_player_id`, never client-supplied) stands unamended.
+**Reached 2026-12-06 (#666, migration 0189):** the sweep revoked every remaining `anon`, `authenticated` and PUBLIC grant in `public`, dropped the last 13 policies and closed the default privileges `postgres` applies to new objects. RLS stays enabled with no policies. `PublicSchemaClosedTests` is the CI guard. Switching off the Data API is #667.
 
 ## Decision
 
