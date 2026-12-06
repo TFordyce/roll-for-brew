@@ -10,9 +10,10 @@ namespace RollForBrew.Domain.Commands;
 /// <summary>
 /// C# deciding layer advancement and round resolution (ADR 0010): what advance_layer and
 /// finalize_layer decide, with the same outcome payload, the writes as data and the
-/// broadcasts as events. Opening the reaction window stays a bridge until slice 6, so that
-/// path takes two passes: bridge, then read what the bridge did from the reloaded snapshot.
-/// One instance per call, because the second pass needs the raw rolls the first one saw.
+/// broadcasts as events. Opening the Layer-0 reaction window takes passes: open it (after the
+/// still-SQL untargetable-compelled forfeit), then on the reloaded snapshot close it at once if
+/// nobody has a Reaction Source (open_reaction_window, ported at #664), reload, and finalize if
+/// closed. One instance per call, because the later passes need the raw rolls the first one saw.
 /// </summary>
 public sealed class AdvanceRound(IDieRoller dice)
 {
@@ -56,12 +57,17 @@ public sealed class AdvanceRound(IDieRoller dice)
 
         _openedWindow = true;
         return new Decision<JsonObject>(
-            [new Bridge("_forfeit_untargetable_compelled_reactions", round.Id), new Bridge("open_reaction_window", round.Id, 0)],
+            [new Bridge("_forfeit_untargetable_compelled_reactions", round.Id), new OpenReactionWindow(round.Id, 0)],
             [], Noop("window_open"), ReloadAfterWrite: true);
     }
 
     private Decision<JsonObject> AfterWindowOpened(RoundSnapshot s, RoundRow round)
     {
+        // open_reaction_window closed a window nobody could react in, in the same call that opened it.
+        var open = s.Windows.Where(w => w.RoundId == round.Id && w.Layer == 0 && w.Status == "open").ToList();
+        if (open.Count > 0 && ReactionWindows.EligibleCount(s, round.Id) == 0)
+            return new Decision<JsonObject>([.. open.Select(w => (Write)new CloseReactionWindow(w.Id))], [], Noop("window_open"), ReloadAfterWrite: true);
+
         var closed = s.Windows.Where(w => w.RoundId == round.Id && w.Layer == 0).All(w => w.Status == "closed");
         var finalized = closed ? Finalize(s, round) : null;
         return new Decision<JsonObject>(

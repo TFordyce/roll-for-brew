@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
@@ -113,6 +113,35 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
         Assert.Equal(["layer-rolls-revealed"], (await Sent()).Select(m => m.Event));
         Assert.False((bool?)outcome.Result["window_closed"]);
         Assert.Equal("open", await _db.Scalar<string>($"select status from public.spell_reaction_windows where round_id = '{_round}'"));
+    }
+
+    [Fact]
+    public async Task Opening_the_layer_0_window_attaches_only_targeted_live_pre_roll_transforms()
+    {
+        // open_reaction_window (ported at #664): forced_reroll and roll_pair_transform casts that are targeted,
+        // unnegated and in no window join the new Layer-0 window; a negated one or another kind stays out. (A deferred
+        // one holds the Layer, so it never reaches the open.)
+        await Seed();
+        await _db.Execute($$"""
+            insert into public.spell_deck_instances (card_id, location, held_by_player)
+              select id, 'held', 'p-a' from public.spell_cards where name = 'Six Sugars';
+            insert into public.spell_deck_instances (id, card_id, location)
+              select '50000000-0000-4000-8000-000000000001', id, 'in_deck' from public.spell_cards where name = 'Yorkshire Terror';
+            insert into public.spell_casts (id, round_id, caster_id, card_instance_id, target_player_id, effect_kind, target_pending, negated) values
+              ('51000000-0000-4000-8000-000000000001', '{{_round}}', 'p-a', '50000000-0000-4000-8000-000000000001', 'p-b', 'forced_reroll', false, false),
+              ('51000000-0000-4000-8000-000000000002', '{{_round}}', 'p-a', '50000000-0000-4000-8000-000000000001', 'p-b', 'roll_pair_transform', false, false),
+              ('51000000-0000-4000-8000-000000000003', '{{_round}}', 'p-a', '50000000-0000-4000-8000-000000000001', 'p-b', 'forced_reroll', false, true),
+              ('51000000-0000-4000-8000-000000000005', '{{_round}}', 'p-a', '50000000-0000-4000-8000-000000000001', 'p-b', 'dice_modifier', false, false);
+            update public.spell_casts set cast_inputs = '{"dice_roll": 0}' where id = '51000000-0000-4000-8000-000000000005';
+            """);
+
+        var outcome = await Advance();
+
+        Assert.True((bool?)outcome.Result["window_closed"] == false, outcome.Result.ToJsonString());
+        var window = await _db.Scalar<Guid>($"select id from public.spell_reaction_windows where round_id = '{_round}' and layer = 0");
+        var attached = await _db.Scalar<string>(
+            $"select string_agg(right(id::text, 1), ',' order by id::text) from public.spell_casts where reaction_window_id = '{window}'");
+        Assert.Equal("1,2", attached);
     }
 
     [Fact]

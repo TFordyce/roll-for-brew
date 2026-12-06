@@ -123,7 +123,8 @@ public class SpellCastingTests
         var persist = Assert.Single(Bridges(d, "record_active_effect_if_persistent"));
         Assert.Equal<object?>([Room, "p-a", "p-b", Yorkshire.Id, "forced_reroll"], persist.Args[..5]);
         Assert.Equal(row.Id, persist.Args[6]);
-        Assert.Equal(new Bridge("_rr_finish_compelled_cast", Round, "p-a", Instance, row.Id).Args, Assert.IsType<Bridge>(d.Writes[^1]).Args);
+        // Nobody compelled it, so _rr_finish_compelled_cast's port adds nothing.
+        Assert.DoesNotContain(d.Writes, w => w is MergeCastInputs || w is Bridge { Function: "_fan_out_table_placeholder_casts" });
         Assert.Equal("room-changed", Assert.Single(d.Events).Name);
     }
 
@@ -172,13 +173,14 @@ public class SpellCastingTests
     [Fact]
     public void A_player_who_owes_a_compelled_cast_may_cast_while_the_round_is_closed_but_must_name_the_target()
     {
-        var s = Snapshot("closed", casts: [Compel("p-a")]);
+        var compel = Compel("p-a");
+        var s = Snapshot("closed", casts: [compel]);
 
         Assert.Equal("compelled_cast_required", Code(() => Cast(s, Yorkshire)));
         Assert.Equal("compelled_cast_required", Code(() => Cast(s, Wild, dice: new ScriptedDieRoller(1))));
         var d = Cast(s, Yorkshire, new CastRequest("p-b"));
         Assert.Equal("p-b", Assert.Single(Rows(d)).TargetPlayerId);
-        Assert.Equal("_rr_finish_compelled_cast", Assert.IsType<Bridge>(d.Writes[^1]).Function);
+        AssertFinishesCompelled(d.Writes, compel.Id);
         Assert.Equal("round_not_open_for_casting", Code(() => Cast(s, Yorkshire, new CastRequest("p-a"), player: "p-b")));
     }
 
@@ -470,7 +472,7 @@ public class SpellCastingTests
         var d = SpellCasting.SetTarget(Snapshot("closed", casts: [cast], windows: [window]), Round, cast.Id, "p-a", "p-b");
 
         Assert.Equal(new SetCastTarget(cast.Id, "p-b"), d.Writes[0]);
-        Assert.Equal<object?>([Round, window.Id], Assert.IsType<Bridge>(d.Writes[1]).Args);
+        Assert.Equal(new AttachPreRollForcedRerolls(Round, window.Id), d.Writes[1]);
         Assert.Equal("record_active_effect_if_persistent", Assert.IsType<Bridge>(d.Writes[2]).Function);
     }
 
@@ -479,7 +481,7 @@ public class SpellCastingTests
     {
         var cast = Deferred();
         var d = SpellCasting.SetTarget(Snapshot("closed", casts: [cast]), Round, cast.Id, "p-a", "p-b");
-        Assert.DoesNotContain(d.Writes, w => w is Bridge { Function: "attach_pre_roll_forced_reroll_casts" });
+        Assert.DoesNotContain(d.Writes, w => w is AttachPreRollForcedRerolls);
     }
 
     [Fact]
@@ -512,7 +514,7 @@ public class SpellCastingTests
         Assert.Equal(new ReturnCardToDeck(Instance), d.Writes[0]);
         var row = Assert.IsType<InsertSpellCast>(d.Writes[1]).Row;
         Assert.Equal(("dispel", "p-b", effect), (row.EffectKind, row.TargetPlayerId, ((JsonElement?)row.EffectParams).GuidOf("ended_effect_id")));
-        Assert.Equal<object?>([Round, "p-a", Instance, null], Assert.IsType<Bridge>(d.Writes[2]).Args);
+        Assert.Equal(2, d.Writes.Count);
     }
 
     [Fact]
@@ -546,8 +548,16 @@ public class SpellCastingTests
     public void A_player_who_owes_a_compelled_cast_may_dispel_while_the_round_is_closed()
     {
         var effect = Guid.NewGuid();
-        var d = SpellCasting.EndEffect(Snapshot("closed", casts: [Compel("p-a")]), Round, "p-a", Holding(Detox), effect, Target(effect));
-        Assert.Equal("_rr_finish_compelled_cast", Assert.IsType<Bridge>(d.Writes[^1]).Function);
+        var compel = Compel("p-a");
+        var d = SpellCasting.EndEffect(Snapshot("closed", casts: [compel]), Round, "p-a", Holding(Detox), effect, Target(effect));
+        AssertFinishesCompelled(d.Writes, compel.Id);
+    }
+
+    /// <summary>_rr_finish_compelled_cast's port (#664): the placeholders fan out, then the cast is stamped compelled_by.</summary>
+    private static void AssertFinishesCompelled(IReadOnlyList<Write> writes, Guid brewmageddon)
+    {
+        Assert.Equal(new Bridge("_fan_out_table_placeholder_casts", Round, Instance).Args, Assert.IsType<Bridge>(writes[^2]).Args);
+        Assert.Equal(new MergeCastInputs(Round, Instance, "p-a", $$"""{"compelled_by":"{{brewmageddon}}"}"""), writes[^1]);
     }
 
     [Fact]

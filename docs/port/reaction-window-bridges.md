@@ -44,7 +44,9 @@ These SQL helpers now have C# copies:
 
 It was already a bridge from stall exclusion (#550). This slice adds the auto-pass as a second caller.
 
-**Kept on purpose (a deliberate carry-over, not dead SQL):** `open_reaction_window(uuid, integer)` (grant `0164`) stays a bridge from `AdvanceRound`. Its only live caller is the C# advance, which has no flag since slice 2b retired. C# has no `port_flags` reader, so porting the open there would leave no flag rollback. The bridge calls `count_eligible_reaction_holders` → `_is_reaction_source` in SQL, so its open-and-maybe-close-at-once check reads the same rows as the C# predicate. **The drop slice (#560) must not count it as dead.** Port it at #560 or at the #570 end-state sweep, together with `attach_pre_roll_forced_reroll_casts` and `attach_pre_roll_roll_pair_transform_casts`, which it calls.
+**Ported at #664:** `open_reaction_window` is now C#. `AdvanceRound` writes `OpenReactionWindow` (the insert, plus at Layer 0 the attach of targeted, unattached, unnegated `forced_reroll` and `roll_pair_transform` casts), reloads, and closes the window at once when `ReactionWindows.EligibleCount` is 0, then reloads again and finalizes. That is one more decide pass, so `RoomStore` allows four (a stall action that advances runs one before them). The history below is how it stood before.
+
+**Kept on purpose until #664 (a deliberate carry-over, not dead SQL):** `open_reaction_window(uuid, integer)` (grant `0164`) stayed a bridge from `AdvanceRound`. Its only live caller is the C# advance, which has no flag since slice 2b retired. C# has no `port_flags` reader, so porting the open there would leave no flag rollback. The bridge calls `count_eligible_reaction_holders` → `_is_reaction_source` in SQL, so its open-and-maybe-close-at-once check reads the same rows as the C# predicate. **The drop slice (#560) must not count it as dead.** Port it at #560 or at the #570 end-state sweep, together with `attach_pre_roll_forced_reroll_casts` and `attach_pre_roll_roll_pair_transform_casts`, which it calls.
 
 **Removed:**
 

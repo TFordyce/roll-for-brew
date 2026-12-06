@@ -127,7 +127,7 @@ public static class SpellCasting
         if (isGenie)
             c.Writes.Add(new MergeCastInputs(roundId, held.InstanceId, player,
                 new JsonObject { ["invoked_card"] = req.InvokedCardName }.ToJsonString()));
-        c.FinishCompelled(castId);
+        c.FinishCompelled();
         return new Decision<Guid?>(c.Writes, Changed, castId);
     }
 
@@ -153,7 +153,7 @@ public static class SpellCasting
 
         var writes = new List<Write> { new SetCastTarget(castId, targetPlayerId) };
         if (s.Windows.FirstOrDefault(w => w.RoundId == roundId && w.Layer == 0 && w.Status == "open") is { } window)
-            writes.Add(new Bridge("attach_pre_roll_forced_reroll_casts", roundId, window.Id));
+            writes.Add(new AttachPreRollForcedRerolls(roundId, window.Id));
         writes.Add(new Bridge("record_active_effect_if_persistent",
             round.RoomId, cast.CasterId, targetPlayerId, cardId, cast.EffectKind, cast.EffectParams, castId));
         return new Decision<bool>(writes, Changed, true);
@@ -199,8 +199,8 @@ public static class SpellCasting
                 Guid.NewGuid(), roundId, player, held.InstanceId, effect.TargetPlayerId, false, "dispel",
                 Json(new JsonObject { ["ended_effect_id"] = effectId.ToString() }), null, s.DbNow, null, false, 0,
                 null, null, null, null, null, 0, null)),
-            new Bridge("_rr_finish_compelled_cast", roundId, player, held.InstanceId, null),
         };
+        writes.AddRange(LayerReadiness.FinishCompelledCast(s, writes, roundId, player, held.InstanceId));
         return new Decision<bool>(writes, Changed, true);
     }
 
@@ -267,8 +267,8 @@ public static class SpellCasting
         private void Persist(string target, Guid cardId, string kind, JsonElement? effectParams, Guid castId) =>
             Writes.Add(new Bridge("record_active_effect_if_persistent", RoomId, player, target, cardId, kind, effectParams, castId));
 
-        public void FinishCompelled(Guid? castId) =>
-            Writes.Add(new Bridge("_rr_finish_compelled_cast", round.Id, player, Instance, castId));
+        public void FinishCompelled() =>
+            Writes.AddRange(LayerReadiness.FinishCompelledCast(s, Writes, round.Id, player, Instance));
 
         /// <summary>#318: Stir the Pot swaps two other players' d20s; Steaming Mug Bond (min) and
         /// Tea for Two (max) link the caster with an explicit target.</summary>

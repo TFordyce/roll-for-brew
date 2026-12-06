@@ -60,6 +60,13 @@ public static class ModAdjReads
     public static async Task<ModifierBreakdown> Breakdown(StoreSession s, Guid roomId, string playerId, CancellationToken ct)
     {
         await s.CurrentPlayerId(ct: ct);
+        return await Sums(s, roomId, playerId, ct);
+    }
+
+    /// <summary>The three parts of a player's room modifier, with no caller check. Their total is what
+    /// <c>room_players.modifier</c> caches (<c>_rr_base_modifier</c> + <c>_rr_spell_modifier_delta</c>).</summary>
+    public static async Task<ModifierBreakdown> Sums(StoreSession s, Guid roomId, string playerId, CancellationToken ct)
+    {
         await using var cmd = new NpgsqlCommand("""
             select
               coalesce((select sum(r.brewer_modifier_gain) from public.rounds r

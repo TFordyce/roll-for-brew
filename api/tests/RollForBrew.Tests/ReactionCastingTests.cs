@@ -116,9 +116,8 @@ public class ReactionCastingTests
         // The caster was the only Reaction Source, so the poll bumps and the window closes.
         Assert.Contains(new BumpReactionPoll(Window), d.Writes);
         Assert.Contains(new CloseReactionWindow(Window), d.Writes);
-        var finish = Assert.IsType<Bridge>(d.Writes[^1]);
-        Assert.Equal("_rr_finish_compelled_cast", finish.Function);
-        Assert.Equal<object?>([Round, "p-a", Instance, row.Id], finish.Args);
+        // Nobody compelled it, so _rr_finish_compelled_cast's port adds nothing.
+        Assert.Equal(new CloseReactionWindow(Window), d.Writes[^1]);
         Assert.Equal("room-changed", Assert.Single(d.Events).Name);
     }
 

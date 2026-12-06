@@ -23,7 +23,7 @@ An exception rolls the whole call back and the API returns an error: a resolver 
 | Function | Grant | Called from | Goes when |
 |---|---|---|---|
 | `_forfeit_untargetable_compelled_reactions(uuid)` | migration `0164` | `AdvanceRound`, before opening the window | slice 6 |
-| `open_reaction_window(uuid, integer)` | migration `0164` | `AdvanceRound` | slice 6 |
+| `open_reaction_window(uuid, integer)` | migration `0164` | `AdvanceRound` | **ported at #664**: the `OpenReactionWindow` write, then a close on the reloaded snapshot when `ReactionWindows.EligibleCount` is 0 |
 | `rfb_broadcast(text, text, jsonb)` | migration `0164` | `RoomStore.Command` | never: it is plumbing (ADR 0011) |
 
 ## SQL deleted at #549 (migration 0168)

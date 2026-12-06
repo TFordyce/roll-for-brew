@@ -235,6 +235,27 @@ public class SpellCastingHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(bm.ToString(), await api.Db.Scalar<string>($"select cast_inputs ->> 'compelled_by' from public.spell_casts where id = '{CastIdOf(await Json(res))}'"));
     }
 
+    [Fact]
+    public async Task A_negated_Brewmageddon_compels_nothing_so_the_cast_is_not_stamped()
+    {
+        // _rr_finish_compelled_cast (ported at #664) skips a negated Brewmageddon, as _compelled_outstanding did.
+        var t = await Round();
+        var instance = await Give("Yorkshire Terror", t.Guest);
+        await api.Db.Execute($$"""
+            insert into public.spell_casts (round_id, caster_id, card_instance_id, effect_kind, effect_params, target_role, negated, cast_inputs)
+            select '{{t.Round}}', '{{t.Starter.PlayerId}}', sdi.id, 'compel_cast', '{}', 'TABLE', true,
+                   jsonb_build_object('compelled', jsonb_build_array(jsonb_build_object(
+                     'player_id', '{{t.Guest.PlayerId}}', 'card_instance_id', '{{instance}}', 'casting_time', 'A')))
+              from public.spell_deck_instances sdi join public.spell_cards sc on sc.id = sdi.card_id
+             where sc.name = 'Brewmageddon' limit 1;
+            """);
+
+        var res = await Cast(t.Guest, t.Round, new { targetPlayerId = t.Starter.PlayerId });
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Null(await api.Db.Scalar<string>($"select cast_inputs ->> 'compelled_by' from public.spell_casts where id = '{CastIdOf(await Json(res))}'"));
+    }
+
     // ---- end_active_effect
 
     /// <summary>A live active effect of <paramref name="card"/> on the starter, cast by the starter in this round's room.</summary>
