@@ -33,6 +33,11 @@ accepted — 2026-10-08. Decided on the C# port map ([#476](https://github.com/T
 - **`Advance` is a temporary fourth entry point.** While the `advanceRoundAuthoritative` flag can still pick the shadow, it takes the round lock and hands over. Under that lock the call reads the flag, then runs either the shadow or the same steps as `Command`. It goes with the shadow at #549.
 - **Round Backfill is a `Filler` that writes core tables with raw SQL.** It is the exception to Filler meaning Filler tables. It has no existing round to lock or evaluate, so `Command` doesn't fit: the round is created in the same transaction. Its statements stay in `RoundBackfillRules` beside its checks, in statement order with `admin_backfill_round`, and it uses `WritePersister` for the writes `AdvanceRound` shares. It takes its version bump and `room-changed` through `StoreSession.BumpAndAnnounce`, so both stay behind `RoomStore`. It goes through Npgsql, as `RoomStore` does, not Dapper. The exception ends when the port's data access is consolidated.
 
+### As built in the consolidation slice (#569)
+
+- **Dapper was never added.** Every slice wrote `RoomStore`'s core-table SQL with plain Npgsql commands and batches, which is also the provider EF runs on. So the "package gone" check was met before the slice began. Tom decided (2026-12-04) to keep raw Npgsql inside `RoomStore` and its loaders, persister and rules. Moving those statements onto `DbContext.Database.SqlQuery` would change no behaviour and would put the one-trip snapshot batch at risk.
+- **The round-trip count is asserted per command.** `RoundTripCountTests` counts what Npgsql's ActivitySource sees for each request: every command or batch, including the claims GUC, but not connection opens or commit. It pins the Filler endpoints (orders, both ratings, modifier adjustments, Acting As), one rules command (auto roll) and the room view. The numbers were recorded before the Filler code moved onto the scaffolded model.
+
 ## Considered
 
 - **EF Core for everything from slice 0.** Rejected: plpgsql still reads the core tables, so EF would become a second DDL author beside hand-written SQL. The rules core is also bridge-heavy and writes from a pure write list with no change tracking.
