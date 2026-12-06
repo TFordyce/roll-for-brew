@@ -18,7 +18,9 @@ public sealed record ViewExtras(
     IReadOnlyList<MenuRow> Menu,
     RateableRoundRow? Rateable,
     string? RollInputMode,
-    PendingReplayRow? PendingReplay);
+    PendingReplayRow? PendingReplay,
+    bool ViewerIsAdmin = false,
+    PendingSpellDrawRow? MyPendingSpellDraw = null);
 
 
 public sealed record HeldCard(Guid InstanceId, string Location, string CardName, string CastingTime, string Target,

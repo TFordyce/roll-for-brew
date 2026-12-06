@@ -8,17 +8,26 @@ public static class RoundSnapshotLoader
     public static async Task<RoundSnapshot> Load(this StoreSession session, Guid roomId, CancellationToken ct = default) =>
         RoundSnapshot.Parse(await session.LoadJson(roomId, ct));
 
-    public static async Task<string> LoadJson(this StoreSession session, Guid roomId, CancellationToken ct = default)
+    /// <summary>The snapshot the room view reads (#665): the room's players and the viewer count as the room's
+    /// players too, so their hands and the effects carried onto them load even before they declare. The
+    /// viewer's reads (hand, badges, Courage Tokens) need them; every rule reads round participants only.</summary>
+    public static async Task<RoundSnapshot> LoadForViewer(this StoreSession session, Guid roomId, string viewer, CancellationToken ct = default) =>
+        RoundSnapshot.Parse(await session.LoadJson(roomId, ct, viewer));
+
+    public static async Task<string> LoadJson(this StoreSession session, Guid roomId, CancellationToken ct = default, string? viewer = null)
     {
         await using var cmd = new NpgsqlCommand(Sql, session.Connection, session.Transaction);
         cmd.Parameters.Add(new NpgsqlParameter("room", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = roomId });
+        cmd.Parameters.Add(new NpgsqlParameter("viewer", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)viewer ?? DBNull.Value });
         return (string)(await cmd.ExecuteScalarAsync(ct))!;
     }
 
     private const string Sql = """
         with room_rounds as (select id from public.rounds where room_id = @room),
         participants as (
-          select distinct player_id from public.round_participants where round_id in (select id from room_rounds)
+          select player_id from public.round_participants where round_id in (select id from room_rounds)
+          union select player_id from public.room_players where room_id = @room and @viewer is not null
+          union select @viewer where @viewer is not null
         ),
         eff as (
           select e.* from public.spell_active_effects e

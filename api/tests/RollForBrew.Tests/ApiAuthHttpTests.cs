@@ -83,17 +83,15 @@ public class ApiAuthHttpTests(ApiHost api) : IClassFixture<ApiHost>
             "select count(*) from public.admin_acting_as where admin_player_id = 'g-admin-other'"));
     }
 
+    /// <summary>Since #665 the caller comes from the validated token, not <c>auth.users</c>: a valid
+    /// token whose auth row is gone is a player the API does not know, not a server error.</summary>
     [Fact]
-    public async Task User_with_no_auth_row_gets_a_problem_not_raw_sqlstate()
+    public async Task A_valid_token_with_no_auth_row_is_an_unknown_player()
     {
         var ghost = new TestUser(Guid.NewGuid(), "ghost");
         var res = await api.Client(api.Token(ghost)).GetAsync(Probe);
-        var body = await res.Content.ReadAsStringAsync();
-        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
-        Assert.Equal("application/problem+json", res.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("internal_error", body);
-        Assert.DoesNotContain("P0001", body);
-        Assert.DoesNotContain("current_player_id", body);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal(0, (await res.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength());
     }
 
     [Fact]

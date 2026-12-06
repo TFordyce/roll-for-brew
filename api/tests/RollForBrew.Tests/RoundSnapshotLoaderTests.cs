@@ -28,7 +28,7 @@ public class RoundSnapshotLoaderTests : IAsyncLifetime
         await _db.DisposeAsync();
     }
 
-    private Caller Caller => new(_user.AuthId.ToString(), $$"""{"sub":"{{_user.AuthId}}","role":"authenticated"}""");
+    private Caller Caller => _user.Caller;
 
     private const string RoomA = "00000000-0000-4000-8000-00000000000a";
     private const string RoomB = "00000000-0000-4000-8000-00000000000b";

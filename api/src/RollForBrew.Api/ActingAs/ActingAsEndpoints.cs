@@ -19,7 +19,7 @@ public static class ActingAsEndpoints
         return app;
     }
 
-    // SQL set_acting_as (0026). The Test-Room-only half of ADR 0001 lives in current_player_id, which ignores the pointer
+    // SQL set_acting_as (0026). The Test-Room-only half of ADR 0001 lives in StoreSession.CurrentPlayerId, which ignores the pointer
     // outside a Test Room; with no room argument here the caller is always the real admin.
     private static async Task Set(StoreSession s, string? target, CancellationToken ct)
     {

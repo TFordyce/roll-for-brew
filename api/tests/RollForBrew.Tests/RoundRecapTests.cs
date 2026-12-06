@@ -307,7 +307,6 @@ public class RoundRecapTests
         return await RoundRecapReader.Read(new RoomStore(ds), CallerOf(viewer), roundId);
     }
 
-    internal static Caller CallerOf(TestUser u) =>
-        new(u.AuthId.ToString(), $$"""{"sub":"{{u.AuthId}}","role":"authenticated"}""");
+    internal static Caller CallerOf(TestUser u) => u.Caller;
 
 }

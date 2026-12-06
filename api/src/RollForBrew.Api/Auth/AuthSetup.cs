@@ -6,7 +6,28 @@ using RollForBrew.Api.Problems;
 
 namespace RollForBrew.Api.Auth;
 
-public sealed record Caller(string Subject, string ClaimsJson);
+public sealed record Caller(string Subject, string ClaimsJson)
+{
+    private string? _playerId;
+
+    /// <summary>The real caller's player id: <c>user_metadata.sub</c> (the Google sub) when the token
+    /// carries one, otherwise the auth user id. It is the rule <c>upsert_player_from_auth_user</c>
+    /// keys <c>players.id</c> on, read from the validated JWT instead of <c>auth.users</c>, which the
+    /// API's role cannot read (ADR 0013). The token's user_metadata is copied from
+    /// <c>raw_user_meta_data</c> when it is issued, and the Google sub never changes.</summary>
+    public string PlayerId => _playerId ??= ReadPlayerId(Subject, ClaimsJson);
+
+    private static string ReadPlayerId(string subject, string claimsJson)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(claimsJson);
+        return doc.RootElement.TryGetProperty("user_metadata", out var meta)
+            && meta.ValueKind == System.Text.Json.JsonValueKind.Object
+            && meta.TryGetProperty("sub", out var sub)
+            && sub.ValueKind == System.Text.Json.JsonValueKind.String
+                ? sub.GetString()!
+                : subject;
+    }
+}
 
 public static class AuthSetup
 {

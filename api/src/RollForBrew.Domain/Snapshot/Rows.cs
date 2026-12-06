@@ -35,7 +35,7 @@ public sealed record DeckInstanceRow(Guid Id, Guid CardId, string Location, stri
 
 public sealed record SpellCardRow(
     Guid Id, string Name, string CastingTime, string Target, string Tier, string EffectText,
-    int? DurationRounds, string? Polarity);
+    int? DurationRounds, string? Polarity, string? Edition = null);
 
 public sealed record SpellCardEffectRow(Guid Id, Guid CardId, string TargetRole, string EffectKind, JsonElement EffectParams, int Ordinal);
 

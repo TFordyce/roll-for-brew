@@ -199,14 +199,14 @@ public class SetActingAsHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(1, await PointerRows("sa-race"));
     }
 
+    /// <summary>Since #665 a valid token whose auth row is gone is a player the API does not know,
+    /// so not an admin.</summary>
     [Fact]
-    public async Task User_with_no_auth_row_gets_a_problem_not_raw_sqlstate()
+    public async Task A_valid_token_with_no_auth_row_is_not_an_admin()
     {
         var res = await Set(new TestUser(Guid.NewGuid(), "sa-ghost"), null);
-        var body = await res.Content.ReadAsStringAsync();
 
-        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
-        Assert.Contains("internal_error", body);
-        Assert.DoesNotContain("current_player_id", body);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Contains("admin_required_set_acting_as", await res.Content.ReadAsStringAsync());
     }
 }

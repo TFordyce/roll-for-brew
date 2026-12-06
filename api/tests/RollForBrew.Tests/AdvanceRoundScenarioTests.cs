@@ -355,7 +355,7 @@ public partial class AdvanceRoundScenarioTests
             """);
         await using var ds = RoomStore.BuildDataSource(db.ApiConnectionString);
         var store = new RoomStore(ds);
-        var caller = new Caller("00000000-0000-4000-8000-00000000abcd", """{"sub":"00000000-0000-4000-8000-00000000abcd","role":"authenticated"}""");
+        var caller = new Caller("00000000-0000-4000-8000-00000000abcd", """{"sub":"00000000-0000-4000-8000-00000000abcd","role":"authenticated","user_metadata":{"sub":"g-runner"}}""");
         var advance = new AdvanceRound(dice);
         var outcome = await store.Command(roundId, caller, s => advance.Decide(s, roundId, entry));
         return (outcome.Result, outcome.Version);
