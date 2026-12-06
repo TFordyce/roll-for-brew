@@ -155,7 +155,7 @@ A room-scoped readout (`get_modifier_breakdown`) splitting a player's live modif
 _Avoid_: modifier history, modifier audit (implies a per-event ledger it doesn't keep).
 
 **Spell Modifier Delta**:
-The rest-of-day spell half of a player's `room_players.modifier` (issue #311, spec §9): the per-player sum of every non-negated `persistent_modifier_transfer` / `persistent_modifier_spend` Cast Log delta in the room, re-derived by `resolve_round` each run (`_rr_spell_modifier_delta`) and surfaced as the Modifier Breakdown's `spell_effects` column. Round-scoped modifier effects (Bes-Tea, Tea Leaf, Spillage) are **not** in it — they revert at round end via `composeModifier`.
+The rest-of-day spell half of a player's `room_players.modifier` (issue #311, spec §9): the per-player sum of every non-negated `persistent_modifier_transfer` / `persistent_modifier_spend` Cast Log delta in the room, re-derived by the resolver each run (`Rules.SpellModifierDelta`, C# since #672 dropped `_rr_spell_modifier_delta`) and surfaced as the Modifier Breakdown's `spell_effects` column. Round-scoped modifier effects (Bes-Tea, Tea Leaf, Spillage) are **not** in it — they revert at round end via `composeModifier`.
 _Avoid_: spell modifier (ambiguous with a round-scoped effect), modifier bonus.
 
 **Pending Spell Draw**:
@@ -231,7 +231,7 @@ The ordered internal phases `resolve_round` runs to produce a layer-0 outcome (A
 _Avoid_: phase (bare — qualify as "resolver phase" or "Recap phase"), resolver stage, resolution phase (ambiguous with Tie-break resolution).
 
 **Round replay** / **generation** / **scrapped attempt**:
-Time for Brew (`effect_kind = 'round_replay'`, spec #302 §11, ADR 0005) scraps a just-resolved round and replays it as a fresh round from Layer 0 — not a recompute. `rounds.replay_generation` counts the passes: generation 0 is the original attempt, generation 1 the replay. `_rr_scrap_round` snapshots each scrapped generation's Recap payload (its Resolution Trace, brewer, rolls, tie-break layers) into `rounds.scrapped_generations` before deleting its rows. The **canonical view is generation 1**, headlined normally; each **scrapped attempt** hangs above it in a collapsed disclosure holding that generation's own Round Recap and its own nested reroll rows, kept separate from generation 1's Layers. The scrap is a labelled boundary between two Recaps, not a Trace step.
+Time for Brew (`effect_kind = 'round_replay'`, spec #302 §11, ADR 0005) scraps a just-resolved round and replays it as a fresh round from Layer 0 — not a recompute. `rounds.replay_generation` counts the passes: generation 0 is the original attempt, generation 1 the replay. `ReplayScrap.Scrap` (C#; SQL `_rr_scrap_round` until #672) snapshots each scrapped generation's Recap payload (its Resolution Trace, brewer, rolls, tie-break layers) into `rounds.scrapped_generations` before deleting its rows. The **canonical view is generation 1**, headlined normally; each **scrapped attempt** hangs above it in a collapsed disclosure holding that generation's own Round Recap and its own nested reroll rows, kept separate from generation 1's Layers. The scrap is a labelled boundary between two Recaps, not a Trace step.
 _Avoid_: pass (say "generation"), redo/rerun, do-over, replay layer (Layer is tie-break depth, not a generation).
 
 **Effect Invocation**:

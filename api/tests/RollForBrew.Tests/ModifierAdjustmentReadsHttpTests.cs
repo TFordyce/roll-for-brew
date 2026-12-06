@@ -152,8 +152,6 @@ public class ModifierAdjustmentReadsHttpTests(ApiHost api) : IClassFixture<ApiHo
         Assert.Equal(3, b.GetProperty("cupsMade").GetInt32());
         Assert.Equal(-1, b.GetProperty("adjustments").GetInt32());
         Assert.Equal(2, b.GetProperty("spellEffects").GetInt32());
-        Assert.Equal(await api.Db.Scalar<int>($"select public._rr_spell_modifier_delta('{room}', '{player.PlayerId}', null)"),
-            b.GetProperty("spellEffects").GetInt32());
     }
 
     [Fact]

@@ -3,12 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createTestAdminClient,
   createTestCleanup,
-  forceHold,
   hasAnonTestEnv,
-  signUpSignInAndEnterRoom,
-  declareInAs,
-  startRoundAs,
-  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Covers issue #321 -- Tier A primitive 5,
@@ -18,8 +13,8 @@ import {
 // lowest beneficiary set) and Phase 5 (tea_maker_override mode
 // `highest_modifier`); the next eligible player is used. The flag never
 // changes the holder's own composed modifier or the default brewer pick.
-// Assertions are on externally observable outcomes only: the picked brewer,
-// the emitted Resolution Trace, and the recorded active-effect row.
+// What is left here is the catalog row. Recording the active effect is C#
+// since #672 (ActiveEffectPersistence.Record).
 
 describe.skipIf(!hasAnonTestEnv)("targeting skip -- Cloud of Cream (#321)", () => {
   let admin: SupabaseClient;
@@ -31,41 +26,6 @@ describe.skipIf(!hasAnonTestEnv)("targeting skip -- Cloud of Cream (#321)", () =
   });
 
   afterEach(() => cleanup.run());
-
-  function signUp(label: string) {
-    return signUpSignInAndEnterRoom(admin, cleanup, label);
-  }
-
-  // ----------------------------------------------------------------------
-  // Real cast path + catalog
-  // ----------------------------------------------------------------------
-
-  it("casting Cloud of Cream on SELF records a targeting_skip active effect with rounds_remaining 2", async () => {
-    const p1 = await signUp("ts-cast-1");
-    const p2 = await signUp("ts-cast-2");
-
-    const { data: roundId, error: startErr } = await startRoundAs(p1.client);
-    expect(startErr).toBeNull();
-    cleanup.trackRound(roundId as string);
-    await declareInAs(p2.client, roundId);
-
-    await forceHold(admin, p1.googleSub, "Cloud of Cream");
-    const { error: castErr } = await castCardAs(p1.client, roundId);
-    expect(castErr).toBeNull();
-
-    const { data: effect, error } = await admin
-      .from("spell_active_effects")
-      .select("effect_kind, rounds_remaining, target_player_id")
-      .eq("room_id", p1.roomId)
-      .eq("effect_kind", "targeting_skip")
-      .single();
-    expect(error).toBeNull();
-    expect(effect).toMatchObject({
-      effect_kind: "targeting_skip",
-      rounds_remaining: 2,
-      target_player_id: p1.googleSub,
-    });
-  });
 
   it("the Cloud of Cream catalog row maps to one CASTER targeting_skip effect with duration 2", async () => {
     const { data: card } = await admin

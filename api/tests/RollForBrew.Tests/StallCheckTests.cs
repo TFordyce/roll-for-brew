@@ -338,7 +338,6 @@ public class StallCheckTests
         public int GetHashCode(Write obj) => Show(obj).GetHashCode();
         private static string Show(Write? w) => w switch
         {
-            Bridge b => $"{b.Function}({string.Join(",", b.Args)})",
             AbandonHeldCasts a => $"abandon {string.Join(",", a.CastIds)} {a.Flag} {a.ClearTargetPending}",
             _ => w?.ToString() ?? "null",
         };

@@ -109,6 +109,6 @@ wire shape, plus `expected.live_effect_ids` (what SQL `_rr_active_effects_as_of`
 The C# rules tests load these instead of a database. They are NOT goldens: they live in a subfolder so
 `tests/snapshots/*.json` globs still mean goldens only.
 
-Regenerate (needs a local Supabase stack, never the shared one): `EMIT_INPUT_FIXTURES=1 npx vitest run
-tests/integration/trace-snapshot.test.ts`. Output is deterministic (`inputFixture.ts` normalises ids, player ids,
-timestamps and `seq`; see its header), so a clean regeneration produces no diff. A normal run emits nothing.
+The fixtures are frozen. Their runner (`trace-snapshot.test.ts`) went at #549, and #672 dropped the SQL oracle
+(`_rr_active_effects_as_of`, migration `0188`) along with the capture code. Only `normaliseInput` is left, pinned by
+`corpus/inputFixture.test.ts`.

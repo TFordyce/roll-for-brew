@@ -21,10 +21,6 @@ public sealed record EndEarlTitles(Guid RoundId, IReadOnlyList<Guid> EffectIds) 
 public sealed record SetRollValue(Guid RoundId, int Layer, string PlayerId, int Value) : Write;
 public sealed record SetCastRollTransform(Guid CastId, string RollTransformJson) : Write;
 
-/// <summary>A still-SQL write, run in order with the rest (ADR 0012: bridges are data). A null
-/// argument goes as an untyped SQL null; a <see cref="System.Text.Json.JsonElement"/> as jsonb.</summary>
-public sealed record Bridge(string Function, params object?[] Args) : Write;
-
 // Round lifecycle (#550). One statement each in WritePersister.
 public sealed record InsertRoundParticipant(Guid RoundId, string PlayerId) : Write;
 public sealed record DeleteRoundParticipant(Guid RoundId, string PlayerId) : Write;

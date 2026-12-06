@@ -96,6 +96,13 @@ public class RfbApiRoleTests : IAsyncLifetime
             "get_last_drip_preview", "get_held_card_effect", "count_expected_layer_rollers", "_brew_debt_due",
             "_rr_roll_exemptions", "_last_drip_target", "_revolt_picker", "_revolt_pick_outstanding",
             "_revolt_outstanding_casts", "_unspent_courage_tokens",
+            "_rr_scrap_round", "_rr_recompute_modifier_cache", "_rr_mark_replay_cast_scrapped", "_rr_free_hand_slot",
+            "_rr_base_modifier", "_rr_spell_modifier_delta", "_rr_cast_log_resolution", "_apply_crit_redirect",
+            "_land_drawn_instance", "_lock_next_draw_mark", "_rr_active_effects_as_of", "_rr_participated_rounds_elapsed",
+            "record_active_effect_if_persistent", "_rr_ward_wards_ward", "_rr_tier_default_dc",
+            "_fan_out_table_placeholder_casts", "_fix_compelled_set", "_forfeit_compelled_card",
+            "_forfeit_untargetable_compelled_reactions", "_compelled_outstanding", "_compelled_card_has_legal_target",
+            "_rr_brewmageddon_negated",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
@@ -108,50 +115,16 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Role_has_execute_on_the_round_lifecycle_bridges()
+    public async Task No_rules_SQL_is_left()
     {
-        foreach (var bridge in new[]
-        {
-            "_fan_out_table_placeholder_casts(uuid, uuid)", "_fix_compelled_set(uuid)",
-            "_forfeit_compelled_card(uuid, text, text)", "_rr_scrap_round(uuid)",
-        })
-            Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-    }
-
-    [Fact]
-    public async Task Role_has_execute_on_the_crit_redirect_bridge()
-    {
-        foreach (var bridge in new[]
-        {
-            "_apply_crit_redirect(uuid, text)", "_rr_active_effects_as_of(uuid, uuid)",
-            "_rr_participated_rounds_elapsed(uuid, text, timestamptz, timestamptz)",
-        })
-            Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-    }
-
-    [Fact]
-    public async Task Role_has_execute_on_the_card_landing_bridge()
-    {
-        foreach (var bridge in new[] { "_land_drawn_instance(text, uuid, text)", "_lock_next_draw_mark(text)", "_rr_free_hand_slot(text)" })
-            Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-    }
-
-    [Fact]
-    public async Task Role_has_execute_on_the_casting_bridges()
-    {
-        foreach (var bridge in new[]
-        {
-            "record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)",
-        })
-            Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
-    }
-
-    [Fact]
-    public async Task Role_has_execute_on_the_admin_bridges()
-    {
-        Assert.True(await Flag("select has_function_privilege('rfb_api', 'public._lock_next_draw_mark(text)', 'execute')"));
-        // #664: Round Deletion recomputes in C#; the SQL stays only for _rr_scrap_round.
-        Assert.False(await Flag("select has_function_privilege('rfb_api', 'public._rr_recompute_modifier_cache(uuid, text)', 'execute')"));
+        // #672: the last write bridges are C#. What stays is the Auth hooks, the broadcast wrapper and the
+        // trigger that parks a spent Test Room card copy.
+        var names = await _db.Scalar<string>("""
+            select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace
+            """);
+        Assert.Equal(
+            "_park_test_copy_out_of_deck,check_whitelist_before_user_created,enforce_whitelist_on_access_token,rfb_broadcast,upsert_player_from_auth_user",
+            names);
     }
 
     [Fact]
