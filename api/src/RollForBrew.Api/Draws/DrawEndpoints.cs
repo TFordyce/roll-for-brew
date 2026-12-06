@@ -9,10 +9,10 @@ using RollForBrew.Domain.Resolver;
 namespace RollForBrew.Api.Draws;
 
 /// <summary>Spell draws (spec #533, slice 4). Each runs under the round-row lock. C# owns the
-/// checks and the deck claim, which keeps <c>for update skip locked</c>. The Draw Redirect rules
-/// stay in SQL as two bridges: <c>_apply_crit_redirect</c> (Marked for Brew) picks a crit's
-/// recipient, and <c>_land_drawn_instance</c> (Stale Biscuit, and where the card lands) places the
-/// claimed card. Every successful call bumps <c>rooms.version</c> and sends <c>room-changed</c>.</summary>
+/// checks and the deck claim, which keeps <c>for update skip locked</c>. The Draw Redirect rules are
+/// <see cref="DrawRedirects"/> (SQL bridges until #672): Marked for Brew picks a crit's recipient, and
+/// Stale Biscuit decides where the claimed card lands. Every successful call bumps <c>rooms.version</c>
+/// and sends <c>room-changed</c>.</summary>
 public static class DrawEndpoints
 {
     public sealed record RecordDrawRequest(string Trigger);
@@ -72,7 +72,7 @@ public static class DrawEndpoints
     }
 
     /// <summary>The Test Room puppet path's crit: an admin draws now for another player, with no
-    /// pending row. The crit's recipient is the redirect hook's, and a null recipient draws nothing.</summary>
+    /// pending row. The crit's recipient is the redirect hook's.</summary>
     private static async Task<DrawResponse> DrawAs(StoreSession s, RoundLock round, DrawAsRequest body, CancellationToken ct)
     {
         await RollEndpoints.RequireAdmin(s, ct);
@@ -82,9 +82,7 @@ public static class DrawEndpoints
         if (await Scalar(s, ct, "select exists (select 1 from public.players where id = @id)", ("id", body.PlayerId)) is not true)
             throw new CommandRefusal("target_player_not_found", "target player not found");
 
-        var recipient = await Scalar(s, ct, "select public._apply_crit_redirect(@round, @player)",
-            ("round", round.RoundId), ("player", body.PlayerId)) as string;
-        if (recipient is null) return new DrawResponse(null, false, await s.BumpAndAnnounce(round.RoomId, Announce.Required, ct));
+        var recipient = await DrawRedirects.ApplyCritRedirect(s, round.RoundId, body.PlayerId, ct);
         await RequireNoSwapDecision(s, recipient, ct);
 
         var instance = await Claim(s, body.CardId, ct);
@@ -115,9 +113,7 @@ public static class DrawEndpoints
     private static async Task<DrawResponse> Land(
         StoreSession s, RoundLock round, string player, Guid? instance, string trigger, CancellationToken ct)
     {
-        var needsSwap = instance is not null && await Scalar(s, ct,
-            "select public._land_drawn_instance(@player, @instance, @trigger)",
-            ("player", player), ("instance", instance.Value), ("trigger", trigger)) is true;
+        var needsSwap = instance is not null && await DrawRedirects.LandDrawnInstance(s, player, instance.Value, trigger, ct);
         return new DrawResponse(instance, needsSwap, await s.BumpAndAnnounce(round.RoomId, Announce.Required, ct));
     }
 

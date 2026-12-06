@@ -1,5 +1,7 @@
 # Round advance: the C# path and its bridges (slice 2b-1, #547)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 `POST /rounds/{id}/advance` and `/finalize` run `AdvanceRound` through `RoomStore.Command`. C# decides and broadcasts; the TS wrappers (`advanceLayer`, `finalizeLayer`) only call the API and reshape its payload.
 
 **Retired flags (#549).** The `advanceRound` and `advanceRoundAuthoritative` rows, the evaluator shadow (`ShadowAdvance`, #546) and the `.rpc` branch in the wrappers are gone. The shadow existed to compare C# with `advance_layer` and `finalize_layer`, and those are deleted with it. There is no rollback flag: to roll back, revert the retirement PRs. The soak (7 to 13 Nov 2026, five play-days, no rollback) is recorded on #547 and #549.
@@ -22,7 +24,7 @@ An exception rolls the whole call back and the API returns an error: a resolver 
 
 | Function | Grant | Called from | Goes when |
 |---|---|---|---|
-| `_forfeit_untargetable_compelled_reactions(uuid)` | migration `0164` | `AdvanceRound`, before opening the window | slice 6 |
+| `_forfeit_untargetable_compelled_reactions(uuid)` | migration `0164` | `AdvanceRound`, before opening the window | slice 6. **Ported at #672** (`_forfeit_untargetable_compelled_reactions` → `Compelled.ForfeitUntargetableReactions`); dropped in `0188` |
 | `open_reaction_window(uuid, integer)` | migration `0164` | `AdvanceRound` | **ported at #664**: the `OpenReactionWindow` write, then a close on the reloaded snapshot when `ReactionWindows.EligibleCount` is 0 |
 | `rfb_broadcast(text, text, jsonb)` | migration `0164` | `RoomStore.Command` | never: it is plumbing (ADR 0011) |
 

@@ -1,5 +1,6 @@
 using Npgsql;
 using NpgsqlTypes;
+using RollForBrew.Api.Draws;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -110,13 +111,8 @@ internal static class WritePersister
         EnsureRoomPlayer w => Run(s,
             "insert into public.room_players (room_id, player_id) values (@room, @player) on conflict (room_id, player_id) do nothing",
             ct, ("room", w.RoomId), ("player", w.PlayerId)),
-        // One statement so the recipient is chosen once: the hook spends a Marked for Brew mark when it fires.
-        RecordCritDraw w => Run(s, """
-            with recipient as (select public._apply_crit_redirect(@round, @player) as id)
-            insert into public.pending_spell_draws (round_id, player_id, trigger)
-            select @round, id, @trigger from recipient where id is not null
-            on conflict (round_id, player_id) do nothing
-            """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("trigger", w.Trigger)),
+        // The recipient is chosen once: the hook spends a Marked for Brew mark when it fires (#672: C#, was SQL).
+        RecordCritDraw w => DrawRedirects.RecordCritDraw(s, w.RoundId, w.PlayerId, w.Trigger, ct),
         // Casting (#555).
         ReturnCardToDeck w => Run(s,
             // A test copy (#644) never goes back to the deck: it is parked at test_spent.
@@ -125,11 +121,13 @@ internal static class WritePersister
         ResetRoomModifiers w => Run(s, "update public.room_players set modifier = 0 where room_id = @room", ct, ("room", w.RoomId)),
         InsertActiveEffect w => RunJson(s, """
             insert into public.spell_active_effects (
-              room_id, target_player_id, caster_id, source_cast_id, card_id, effect_kind, effect_params, rounds_remaining
+              room_id, target_player_id, caster_id, source_cast_id, card_id, effect_kind, effect_params, rounds_remaining,
+              is_undispellable
             )
-            values (@room, @target, @caster, @cast, @card, @kind, @params, @remaining)
+            values (@room, @target, @caster, @cast, @card, @kind, @params, @remaining, @undispellable)
             """, ct, [("params", w.EffectParamsJson)], ("room", w.RoomId), ("target", w.TargetPlayerId), ("caster", w.CasterId),
-            ("cast", w.SourceCastId), ("card", w.CardId), ("kind", w.EffectKind), ("remaining", w.RoundsRemaining)),
+            ("cast", w.SourceCastId), ("card", w.CardId), ("kind", w.EffectKind), ("remaining", w.RoundsRemaining),
+            ("undispellable", w.IsUndispellable)),
         MergeCastInputs w => RunJson(s, """
             update public.spell_casts
                set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || @patch
@@ -178,6 +176,98 @@ internal static class WritePersister
             "update public.spell_deck_instances set location = 'held' where id = @instance", ct, ("instance", w.InstanceId)),
         // Stall recovery (#561).
         AbandonHeldCasts w => AbandonCasts(s, w, ct),
+        // Brewmageddon's compelled casts (#672): the statements _fix_compelled_set and _forfeit_compelled_card ran.
+        SetCompelledSet w => RunJson(s, """
+            update public.spell_casts
+               set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || @patch
+             where round_id = @round and effect_kind = 'compel_cast' and not negated
+            """, ct, [("patch", w.CompelledJson)], ("round", w.RoundId)),
+        ForfeitCompelledCard w => Run(s, """
+            with back as (
+              update public.spell_deck_instances
+                 set location = 'in_deck', held_by_player = null
+               where id = @instance and held_by_player = @player and location = 'held'
+            )
+            insert into public.spell_casts (
+              round_id, caster_id, card_instance_id, target_player_id, effect_kind, effect_params, cast_inputs
+            )
+            values (
+              @round, @player, @instance, @player, 'forfeit', '{}'::jsonb,
+              jsonb_build_object('compelled_by', @by, 'casting_time', @casting::text, 'reason', @reason::text)
+            )
+            """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("instance", w.InstanceId), ("by", w.CompelledBy),
+            ("casting", w.CastingTime), ("reason", w.Reason)),
+        // Round Replay scrap (#672): the statements _rr_scrap_round ran, in its order.
+        AppendScrappedGeneration w => Run(s, """
+            update public.rounds r
+               set scrapped_generations = r.scrapped_generations || jsonb_build_array(jsonb_build_object(
+                     'generation', r.replay_generation,
+                     'brewer_id', r.brewer_id,
+                     'cups_made', r.cups_made,
+                     'brewer_modifier_gain', r.brewer_modifier_gain,
+                     'resolved_at', r.resolved_at,
+                     'resolution_trace', coalesce(r.resolution_trace, '[]'::jsonb),
+                     'players', r.resolution_summary,
+                     'rolls', coalesce((
+                       select jsonb_agg(jsonb_build_object(
+                                'player_id', x.player_id, 'layer', x.layer, 'value', x.value,
+                                'modifier_snapshot', x.modifier_snapshot,
+                                'discarded_value', x.discarded_value,
+                                'entered_by_admin', x.entered_by_admin)
+                              order by x.layer, x.player_id)
+                         from public.rolls x
+                        where x.round_id = r.id
+                     ), '[]'::jsonb),
+                     'layer_participants', coalesce((
+                       select jsonb_agg(jsonb_build_object('layer', rlp.layer, 'player_id', rlp.player_id)
+                              order by rlp.layer, rlp.player_id)
+                         from public.round_layer_participants rlp
+                        where rlp.round_id = r.id
+                     ), '[]'::jsonb)))
+             where r.id = @round
+            """, ct, ("round", w.RoundId)),
+        MarkReplayScrapped w => Run(s, """
+            update public.spell_casts
+               set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || '{"scrapped": true}'::jsonb
+             where round_id = @round and effect_kind = 'round_replay'
+            """, ct, ("round", w.RoundId)),
+        ReturnHeistedCard w => Run(s, """
+            update public.spell_deck_instances
+               set location = @slot, held_by_player = @victim
+             where id = @instance and held_by_player = @thief and location in ('held', 'pending_swap')
+            """, ct, ("instance", w.InstanceId), ("slot", w.Slot), ("victim", w.VictimPlayerId), ("thief", w.ThiefPlayerId)),
+        UnendEffects w => Run(s,
+            "update public.spell_active_effects set ended_in_round_id = null where ended_in_round_id = @round", ct, ("round", w.RoundId)),
+        DeleteScrappedCasts w => Run(s,
+            "delete from public.spell_casts where round_id = @round and effect_kind <> 'round_replay'", ct, ("round", w.RoundId)),
+        DetachReplayCastWindow w => Run(s,
+            "update public.spell_casts set reaction_window_id = null where round_id = @round and effect_kind = 'round_replay'",
+            ct, ("round", w.RoundId)),
+        DeleteScrappedRolls w => Run(s,
+            "delete from public.rolls where round_id = @round and not (layer = 0 and player_id = any (@frozen))",
+            ct, ("round", w.RoundId), ("frozen", w.FrozenRollers.ToArray())),
+        DeleteRoundLayerParticipants w => Run(s,
+            "delete from public.round_layer_participants where round_id = @round", ct, ("round", w.RoundId)),
+        DeleteReactionWindows w => Run(s,
+            "delete from public.spell_reaction_windows where round_id = @round", ct, ("round", w.RoundId)),
+        DeleteBrewRatings w => Run(s, "delete from public.brew_ratings where round_id = @round", ct, ("round", w.RoundId)),
+        ResetRoundForReplay w => Run(s, """
+            update public.rounds
+               set status = 'closed',
+                   current_layer = 0,
+                   brewer_id = null,
+                   cups_made = null,
+                   brewer_modifier_gain = 0,
+                   brewer_source = null,
+                   brewer_source_cast_id = null,
+                   resolved_at = null,
+                   resolution_trace = null,
+                   resolution_summary = null,
+                   replay_generation = replay_generation + 1,
+                   replay_frozen_rollers = @frozen,
+                   closed_at = now()
+             where id = @round
+            """, ct, ("round", w.RoundId), ("frozen", w.FrozenRollers.ToArray())),
         _ => throw new NotSupportedException($"no statement for write {write.GetType().Name}"),
     };
 

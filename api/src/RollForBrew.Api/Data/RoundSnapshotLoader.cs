@@ -95,7 +95,9 @@ public static class RoundSnapshotLoader
           'modifier_adjustments', (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]')
               from public.modifier_adjustments t where t.room_id = @room),
           'pending_round_replays', (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.round_id), '[]')
-              from public.pending_round_replay t where t.room_id = @room)
+              from public.pending_round_replay t where t.room_id = @room),
+          'in_deck_card_ids', (select coalesce(jsonb_agg(distinct t.card_id), '[]')
+              from public.spell_deck_instances t where t.location = 'in_deck')
         )::text
         """;
 }

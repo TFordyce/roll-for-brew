@@ -1,6 +1,7 @@
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Api.Draws;
 using RollForBrew.Api.ModifierAdjustments;
 using RollForBrew.Api.RoundCommands;
 using RollForBrew.Domain.Commands;
@@ -10,10 +11,8 @@ namespace RollForBrew.Api.Admin;
 /// <summary>Admin commands (spec #533, slice 8, #563): spell card allocation and unassign, the
 /// card assignments list, Admin Round Deletion and End Test Session. Each checks in C# that the
 /// caller is an admin. The caller is <c>CurrentPlayerId()</c> with no round or room, so Acting As
-/// never applies: the admin is always the real one, as in SQL. Two write helpers stay in SQL as
-/// bridges because unported SQL still calls them: <c>_lock_next_draw_mark</c> (also under the
-/// <c>_land_drawn_instance</c> bridge) and <c>_rr_recompute_modifier_cache</c> (also under
-/// <c>_rr_scrap_round</c>).</summary>
+/// never applies: the admin is always the real one, as in SQL. The live Stale Biscuit mark is
+/// <see cref="DrawRedirects.LockNextDrawMark"/>, which locks the mark's cast row.</summary>
 public static class AdminEndpoints
 {
     public sealed record AllocateRequest(string PlayerId, string? MarkChoice);
@@ -129,10 +128,10 @@ public static class AdminEndpoints
         // A real target stops at RFB07; a Test Player goes on to the mark and hand checks.
         if (instance is not null && (location == "in_deck" || targetIsTest is true))
         {
-            mark = await LockNextDrawMark(s, target, ct);
+            mark = await DrawRedirects.LockNextDrawMark(s, target, ct);
             if (mark is not null)
             {
-                freeSlot = await FreeHandSlot(s, mark.BeneficiaryId, ct);
+                freeSlot = await DrawRedirects.FreeHandSlot(s, mark.BeneficiaryId, ct);
                 beneficiaryIsTest = await Scalar(s, ct, "select is_test from public.players where id = @id", ("id", mark.BeneficiaryId)) is true;
             }
             heldCard = await Scalar(s, ct, """
@@ -305,27 +304,6 @@ public static class AdminEndpoints
         await RetireTestCopies(s, ct);
         return await s.BumpAndAnnounce(room, Announce.BestEffort, ct);
     }
-
-    /// <summary>Bridge: <c>_lock_next_draw_mark</c>, the one live-mark read (it locks the mark's
-    /// cast row). Kept in SQL because the bridged <c>_land_drawn_instance</c> still calls it.</summary>
-    private static async Task<LiveDrawMark?> LockNextDrawMark(StoreSession s, string player, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand(
-            "select beneficiary_id, source_cast_id from public._lock_next_draw_mark(@player)", s.Connection, s.Transaction);
-        cmd.Parameters.AddWithValue("player", player);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct) ? new LiveDrawMark(r.GetString(0), r.GetGuid(1)) : null;
-    }
-
-    /// <summary>A C# copy of the read <c>_rr_free_hand_slot</c>: held for an empty hand,
-    /// pending_swap when holding one, null when both slots are taken.</summary>
-    private static async Task<string?> FreeHandSlot(StoreSession s, string player, CancellationToken ct) =>
-        await Scalar(s, ct, """
-            select case
-              when not exists (select 1 from public.spell_deck_instances where held_by_player = @player and location = 'held') then 'held'
-              when not exists (select 1 from public.spell_deck_instances where held_by_player = @player and location = 'pending_swap') then 'pending_swap'
-            end
-            """, ("player", player)) as string;
 
     private static async Task<string?> NameOf(StoreSession s, string? player, CancellationToken ct) =>
         player is null ? null

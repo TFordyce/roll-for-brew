@@ -10,7 +10,7 @@ namespace RollForBrew.Api.Casting;
 /// <summary>Casting (spec #533, slice 5a). Each runs under the round-row lock: cast the held
 /// Action card, name a deferred target, or dispel an active effect. The actor is the JWT's
 /// player resolved with the round (Acting As included). C# decides (<see cref="SpellCasting"/>);
-/// three SQL write helpers stay as bridges. Every successful call bumps <c>rooms.version</c> and
+/// since #672 no SQL write helper is left. Every successful call bumps <c>rooms.version</c> and
 /// sends <c>room-changed</c>.</summary>
 public static class CastingEndpoints
 {
@@ -52,7 +52,7 @@ public static class CastingEndpoints
                 var held = await Held(s, player, ct);
                 var effect = await Effect(s, effectId, ct);
                 var outcome = await RoomStore.CommandUnderLock(s, round,
-                    snap => SpellCasting.EndEffect(snap, roundId, player, held, effectId, effect), ct);
+                    snap => SpellCasting.EndEffect(snap, roundId, player, held, effectId, effect, new RandomDieRoller()), ct);
                 return new RoundCommandEndpoints.CommandResponse(outcome.Version);
             }, ct))
             .Produces<RoundCommandEndpoints.CommandResponse>().WithName("endActiveEffect");

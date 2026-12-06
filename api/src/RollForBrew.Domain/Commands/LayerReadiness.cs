@@ -123,12 +123,13 @@ public static class LayerReadiness
 
     /// <summary>_rr_finish_compelled_cast (ported at #664): when <paramref name="player"/>'s cast of
     /// <paramref name="instance"/> answers an outstanding Brewmageddon compulsion, the card's TABLE and
-    /// ALL_OTHER_PLAYERS placeholders fan out (still SQL), then every row of the cast is stamped
-    /// <c>compelled_by</c>. <paramref name="writes"/> are the cast's writes so far: the outstanding set is
-    /// judged with its new rows in place, as SQL judged it after the insert.</summary>
+    /// ALL_OTHER_PLAYERS placeholders fan out (<see cref="ActiveEffectPersistence.FanOut"/>), then every row of
+    /// the cast is stamped <c>compelled_by</c>. <paramref name="writes"/> are the cast's writes so far: the
+    /// outstanding set is judged with its new rows in place, as SQL judged it after the insert.</summary>
     public static IReadOnlyList<Write> FinishCompelledCast(
-        RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance)
+        RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance, IDieRoller dice)
     {
+        writes = writes.ToList();
         var seq = s.SpellCasts.Select(c => c.Seq).DefaultIfEmpty(0).Max();
         var after = s with { SpellCasts = [.. s.SpellCasts, .. writes.OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq })] };
         var ctx = new EvalContext(after, after.Rounds.First(r => r.Id == roundId), new NoDiceRoller());
@@ -136,7 +137,7 @@ public static class LayerReadiness
             return [];
         return
         [
-            new Bridge("_fan_out_table_placeholder_casts", roundId, instance),
+            .. ActiveEffectPersistence.FanOut(s, writes, roundId, instance, dice),
             new MergeCastInputs(roundId, instance, player,
                 new System.Text.Json.Nodes.JsonObject { ["compelled_by"] = owed.CompelledBy.ToString() }.ToJsonString()),
         ];

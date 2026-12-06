@@ -11,7 +11,7 @@ namespace RollForBrew.Domain.Commands;
 /// C# deciding layer advancement and round resolution (ADR 0010): what advance_layer and
 /// finalize_layer decide, with the same outcome payload, the writes as data and the
 /// broadcasts as events. Opening the Layer-0 reaction window takes passes: open it (after the
-/// still-SQL untargetable-compelled forfeit), then on the reloaded snapshot close it at once if
+/// untargetable-compelled forfeit), then on the reloaded snapshot close it at once if
 /// nobody has a Reaction Source (open_reaction_window, ported at #664), reload, and finalize if
 /// closed. One instance per call, because the later passes need the raw rolls the first one saw.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed class AdvanceRound(IDieRoller dice)
 
         _openedWindow = true;
         return new Decision<JsonObject>(
-            [new Bridge("_forfeit_untargetable_compelled_reactions", round.Id), new OpenReactionWindow(round.Id, 0)],
+            [.. Compelled.ForfeitUntargetableReactions(s, round.Id), new OpenReactionWindow(round.Id, 0)],
             [], Noop("window_open"), ReloadAfterWrite: true);
     }
 

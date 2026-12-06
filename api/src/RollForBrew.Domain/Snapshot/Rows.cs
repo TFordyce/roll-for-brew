@@ -31,7 +31,8 @@ public sealed record ActiveEffectRow(
     string EffectKind, JsonElement EffectParams, int? RoundsRemaining, DateTimeOffset CreatedAt,
     bool IsUndispellable, Guid? EndedInRoundId);
 
-public sealed record DeckInstanceRow(Guid Id, Guid CardId, string Location, string? HeldByPlayer);
+/// <summary><paramref name="IsTestCopy"/>: a Test Room copy (#644), which goes to test_spent rather than the deck.</summary>
+public sealed record DeckInstanceRow(Guid Id, Guid CardId, string Location, string? HeldByPlayer, bool IsTestCopy = false);
 
 public sealed record SpellCardRow(
     Guid Id, string Name, string CastingTime, string Target, string Tier, string EffectText,

@@ -250,8 +250,9 @@ public class StallCheckTests
 
         Assert.Equal<Write>(
         [
-            new ExcludeParticipant(Round, "p-b", 0), new Bridge("_forfeit_compelled_card", Round, "p-b", "excluded"),
-            new ExcludeParticipant(Round, "p-c", 0), new Bridge("_forfeit_compelled_card", Round, "p-c", "excluded"),
+            // Neither owes Brewmageddon a card, so neither exclusion forfeits one.
+            new ExcludeParticipant(Round, "p-b", 0),
+            new ExcludeParticipant(Round, "p-c", 0),
             new CancelRound(Round),
         ], d.Writes, new WriteComparer());
         Assert.False(d.ReloadAfterWrite);
@@ -287,8 +288,10 @@ public class StallCheckTests
     [Fact]
     public void A_stalled_compelled_step_forfeits_each_owed_player_with_the_stall_reason()
     {
-        var d = new StallEnforcement(Round, null, new NoDiceRoller()).Decide(Snapshot(casts: [Compel("p-b", Guid.NewGuid())]));
-        Assert.Equal<Write>([new Bridge("_forfeit_compelled_card", Round, "p-b", "stall")], d.Writes, new WriteComparer());
+        var instance = Guid.NewGuid();
+        var compel = Compel("p-b", instance);
+        var d = new StallEnforcement(Round, null, new NoDiceRoller()).Decide(Snapshot(casts: [compel]));
+        Assert.Equal<Write>([new ForfeitCompelledCard(Round, "p-b", instance, "A", compel.Id, "stall")], d.Writes, new WriteComparer());
         Assert.True(d.ReloadAfterWrite);
     }
 

@@ -1,5 +1,7 @@
 # Reaction Window lifecycle: flags and bridges (slice 6a, #558)
 
+> **#672:** every write bridge still listed below was ported to C# at #672, and the #672 drop PR (migration `0188`) drops it, with every helper only it reached. The tables are kept as history; see the #672 section of `slice-2b-parity-audit.md`.
+
 Four Reaction Window commands run through the C# API: pass, Skip vote, the stall backstop's time-out, and stall recovery's close. Since #560 the wrappers call the API only and read no flag. The #560 drop (migration 0179) deleted the SQL functions below. The flag rows stayed for one release as a race guard; `0180` (the #557 drop) deletes them. The room view's window reads moved to C# unflagged, like every other read in `GET /rooms/{id}/view`.
 
 | Flag (`port_flags.slice`) | Wrapper (`reactionWindow.ts`) | Endpoint | SQL it replaces |
@@ -40,7 +42,7 @@ These SQL helpers now have C# copies:
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `_forfeit_compelled_card(uuid, text, text)` | `0166` | an auto-pass (Skip vote, time-out), once per waited-on player | `_forfeit_untargetable_compelled_reactions` (`forfeit_stalled_compelled_casts`, the stall caller, was dropped at #562) | slice 7 ports stall |
+| `_forfeit_compelled_card(uuid, text, text)` | `0166` | an auto-pass (Skip vote, time-out), once per waited-on player | `_forfeit_untargetable_compelled_reactions` (`forfeit_stalled_compelled_casts`, the stall caller, was dropped at #562) | slice 7 ports stall. **Ported at #672** (`_forfeit_compelled_card` → `Compelled.Forfeit`); dropped in `0188` |
 
 It was already a bridge from stall exclusion (#550). This slice adds the auto-pass as a second caller.
 
