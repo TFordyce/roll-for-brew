@@ -11,7 +11,7 @@ import {
 // this round and make tea automatically. You gain double the usual modifier."
 //
 //   * The card's catalog row carries `exempt_from_rolling: true`. Its caster
-//     has no layer-0 roll: get_expected_layer_roller_ids leaves them out, so
+//     has no layer-0 roll: the expected rollers leave them out, so
 //     the roll gate, Layer completeness and stall all follow.
 //   * Loaf itself is a `chosen` self-override whose gain is 2 * cups_made.
 //   * Countered: once the layer-0 Reaction Window has CLOSED with the cast

@@ -3,13 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createTestAdminClient,
   createTestCleanup,
-  forceHold,
   hasAnonTestEnv,
-  signUpSignInAndEnterRoom,
-  closeRoundAs,
-  declareInAs,
-  startRoundAs,
-  castCardAs,
 } from "./setup";
 
 // Runs against a real local Supabase stack. Exercises Tea Party Revolt (issue
@@ -38,67 +32,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
 
   afterEach(() => cleanup.run());
 
-  function signUp(label: string) {
-    return signUpSignInAndEnterRoom(admin, cleanup, label);
-  }
-
-  type Player = Awaited<ReturnType<typeof signUp>>;
-
-  /** Three players, sorted by player id so a test can pick the tie-break winner. */
-  async function threePlayers() {
-    const players = [await signUp("a"), await signUp("b"), await signUp("c")];
-    return players.sort((x, y) => (x.googleSub < y.googleSub ? -1 : 1)) as [Player, Player, Player];
-  }
-
-  async function startRound(starter: Player, others: Player[]) {
-    const { data: roundId, error } = await startRoundAs(starter.client);
-    expect(error).toBeNull();
-    cleanup.trackRound(roundId as string);
-    for (const o of others) {
-      const { error: dErr } = await declareInAs(o.client, roundId);
-      expect(dErr).toBeNull();
-    }
-    return roundId as string;
-  }
-
-  /** `caster` plays Tea Party Revolt through the real RPC, before close. */
-  async function castRevolt(roundId: string, caster: Player) {
-    await forceHold(admin, caster.googleSub, "Tea Party Revolt");
-    const { data, error } = await castCardAs(caster.client, roundId);
-    expect(error).toBeNull();
-    return data as string;
-  }
-
-  async function closeRound(starter: Player, roundId: string) {
-    const { error } = await closeRoundAs(roundId);
-    expect(error).toBeNull();
-  }
-
-  async function seedRoll(roundId: string, playerId: string, value: number) {
-    const { error } = await admin.from("rolls").insert({
-      round_id: roundId,
-      player_id: playerId,
-      layer: 0,
-      value,
-      input_mode: "manual",
-      modifier_snapshot: 0,
-    });
-    expect(error).toBeNull();
-  }
-
-  /** The Revolt pick as the API writes it (#557 dropped set_tea_party_revolt_target): every outstanding cast gets the target. */
-  async function seedPick(picker: Player, roundId: string, target: Player) {
-    const { data: ids, error } = await admin.rpc("_revolt_outstanding_casts", { p_round_id: roundId });
-    expect(error).toBeNull();
-    for (const id of ids as string[]) {
-      const { error: upErr } = await admin
-        .from("spell_casts")
-        .update({ target_player_id: target.googleSub, cast_inputs: { revolt_picked_by: picker.googleSub } })
-        .eq("id", id);
-      expect(upErr).toBeNull();
-    }
-  }
-
   it("is live: no longer benched, and casting it needs no target", async () => {
     const { data, error } = await admin
       .from("spell_deck_instances")
@@ -107,27 +40,5 @@ describe.skipIf(!hasAnonTestEnv)("Tea Party Revolt (issue #430)", () => {
     expect(error).toBeNull();
     expect(data!.length).toBeGreaterThan(0);
     expect(data!.some((r) => r.location === "benched")).toBe(false);
-  });
-
-  it("get_tea_party_revolt_picker names the lowest roller only once layer 0 is rolled", async () => {
-    const [p0, p1, p2] = await threePlayers();
-    const roundId = await startRound(p0, [p1, p2]);
-    await castRevolt(roundId, p0);
-    await closeRound(p0, roundId);
-    await seedRoll(roundId, p0.googleSub, 9);
-    await seedRoll(roundId, p1.googleSub, 2);
-
-    const before = await p0.client.rpc("get_tea_party_revolt_picker", { p_round_id: roundId });
-    expect(before.error).toBeNull();
-    expect(before.data).toBeNull();
-
-    await seedRoll(roundId, p2.googleSub, 14);
-    const after = await p0.client.rpc("get_tea_party_revolt_picker", { p_round_id: roundId });
-    expect(after.error).toBeNull();
-    expect(after.data).toBe(p1.googleSub);
-
-    await seedPick(p1, roundId, p2);
-    const picked = await p0.client.rpc("get_tea_party_revolt_picker", { p_round_id: roundId });
-    expect(picked.data).toBeNull();
   });
 });

@@ -38,10 +38,20 @@ public class RfbApiRoleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Role_has_dml_on_public_and_execute_on_current_player_id_only_where_bridged()
+    public async Task Role_has_dml_on_public()
     {
         Assert.True(await Flag("select has_table_privilege('rfb_api', 'public.admin_acting_as', 'select,insert,update,delete')"));
-        Assert.True(await Flag("select has_function_privilege('rfb_api', 'public.current_player_id(uuid, uuid)', 'execute')"));
+    }
+
+    /// <summary>#665: the policies that called current_player_id went with it. RLS stays enabled with no
+    /// policy on those tables, so anon and authenticated are denied by default (ADR 0013).</summary>
+    [Fact]
+    public async Task The_current_player_id_policies_are_gone_and_rls_stays_on()
+    {
+        Assert.Equal(0L, await _db.Scalar<long>(
+            "select count(*) from pg_policies where schemaname = 'public' and (qual ~ 'current_player_id' or with_check ~ 'current_player_id')"));
+        foreach (var table in new[] { "pending_spell_draws", "spell_deck_instances", "usual_drinks", "player_settings", "rolls", "brew_ratings", "spell_card_ratings" })
+            Assert.True(await Flag($"select relrowsecurity from pg_class where oid = 'public.{table}'::regclass"), table);
     }
 
     [Fact]
@@ -79,6 +89,13 @@ public class RfbApiRoleTests : IAsyncLifetime
             "open_reaction_window", "attach_pre_roll_forced_reroll_casts", "attach_pre_roll_roll_pair_transform_casts",
             "close_reaction_window", "count_eligible_reaction_holders", "_is_reaction_source",
             "holds_usable_reaction_card", "_rr_finish_compelled_cast",
+            "current_player_id", "get_my_spell_cards", "get_my_pending_spell_draw", "get_room_active_effects",
+            "get_my_pending_spell_dice", "get_dispellable_active_effects", "get_heist_targets", "get_my_pending_casts",
+            "get_my_compelled_cast", "get_compelled_cast_step", "get_reaction_stack", "get_my_courage_tokens",
+            "get_expected_layer_roller_ids", "get_tea_party_revolt_picker", "get_layer_zero_window_closed_at",
+            "get_last_drip_preview", "get_held_card_effect", "count_expected_layer_rollers", "_brew_debt_due",
+            "_rr_roll_exemptions", "_last_drip_target", "_revolt_picker", "_revolt_pick_outstanding",
+            "_revolt_outstanding_casts", "_unspent_courage_tokens",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }

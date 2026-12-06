@@ -557,6 +557,56 @@ The same PR ports three of the four named bridges to C#: `open_reaction_window` 
 |---|---|---|
 | `liquid-courage.test.ts` | a token is not a Reaction Source in a tie-break window | `ReactionWindowsTests.An_unspent_Courage_Token_counts_only_at_Layer_0_with_a_Layer_0_roll` |
 
+## Retired at #665 (migration 0187)
+
+The previous PR ported `current_player_id` and the room view's 15 SQL reads to C#: `Caller.PlayerId` (the JWT's `user_metadata.sub`, else `sub`) and `StoreSession.CurrentPlayerId` (Acting As, Test Room only) replace the SQL actor, and `ViewerReadsBuilder` replaces the reads over the view's `RoundSnapshot`. `ActorResolverSqlParityTests` (48 cases) and `ViewerReadsSqlParityTests` (21 cases) compared each against the live SQL until the drop. They are deleted with it, and `ActorResolverTests` and `ViewerReadsTests` pin the same values.
+
+Migration `0187` (EF-scripted) drops the ten RLS policies that called `current_player_id` (RLS stays enabled, so `anon` and `authenticated` are denied by default; grant revokes are #666), then 25 functions. The drop set is the same reachability check as #664, rooted at the C# string literals (the ten write bridges #672 ports, plus `rfb_broadcast`), the two triggers and the two Auth hooks. With the policies gone, the views and cron reach nothing. 27 of the 52 live functions stay reachable.
+
+| Function | Last caller |
+|---|---|
+| `current_player_id` | the ten policies, and the reads below |
+| `get_my_spell_cards`, `get_my_pending_spell_draw`, `get_room_active_effects`, `get_my_pending_spell_dice`, `get_dispellable_active_effects`, `get_heist_targets`, `get_my_pending_casts`, `get_my_compelled_cast`, `get_compelled_cast_step`, `get_reaction_stack`, `get_my_courage_tokens`, `get_expected_layer_roller_ids`, `get_tea_party_revolt_picker`, `get_layer_zero_window_closed_at`, `get_last_drip_preview` | `RoomViewLoader`'s bridge SQL, moved to C# at #665 |
+| `get_held_card_effect` | `get_dispellable_active_effects` |
+| `_brew_debt_due` | `get_expected_layer_roller_ids` |
+| `_rr_roll_exemptions` | `get_expected_layer_roller_ids`, `_last_drip_target` |
+| `_last_drip_target` | `get_last_drip_preview` |
+| `_revolt_picker`, `_revolt_pick_outstanding` | `get_tea_party_revolt_picker` |
+| `count_expected_layer_rollers` | `_revolt_picker` |
+| `_revolt_outstanding_casts` | `_revolt_pick_outstanding` |
+| `_unspent_courage_tokens` | `get_my_courage_tokens` |
+
+`_compelled_outstanding`, `_rr_active_effects_as_of`, `_rr_brewmageddon_negated`, `_rr_cast_log_resolution`, `_rr_participated_rounds_elapsed` and `_rr_tier_default_dc` stay: the #672 write bridges still reach them. `RfbApiRoleTests.The_SQL_functions_the_API_replaced_are_gone` lists the 25, and `The_current_player_id_policies_are_gone_and_rls_stays_on` checks the policies.
+
+`tests/integration/setup.ts` now resolves the acting player in TS (the same reads the C# makes) and ports `_brew_debt_due` for `closeRoundAs`. `liveCourageTokens` reads tokens through `_rr_active_effects_as_of`. Tests that read their tables as a player now read or write them as the service role.
+
+### TS tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `brew-ratings.test.ts` | RLS: a rater can read back their own row; a different player (including the brewer) cannot | `RatingsHttpTests.Brew_rating_secrecy_the_brewer_and_others_never_see_a_score`, `RoomViewHttpTests.Ratings_are_rater_only_and_rateable_is_the_latest_non_brewer_round` |
+| `spell-card-ratings.test.ts` | RLS: a rater reads back their own row; a different player cannot | `RatingsHttpTests.Spell_card_secrecy_other_players_see_null` |
+| `manual-roll-and-settings.test.ts` | defaults a player's roll_input_mode to in_app_only when they have no settings row yet | `PlayerReadsHttpTests.Settings_are_null_until_set_then_read_back` |
+| `manual-roll-and-settings.test.ts` | lets a player set and read back their own roll_input_mode preference | `PlayerReadsHttpTests.Settings_are_null_until_set_then_read_back` |
+| `manual-roll-and-settings.test.ts` | rejects writing another player's roll_input_mode row | `PlayerReadsHttpTests.Settings_are_null_until_set_then_read_back` (the API writes only the caller's row) |
+| `manual-roll-and-settings.test.ts` | hides a manual roll from other players until they've personally rolled, same as an in-app roll | `RoomViewHttpTests.Closed_round_hides_other_players_roll_values` |
+| `usual-order-menu.test.ts` | upserts and reads back the caller's own Usual row directly under RLS | `PlayerReadsHttpTests.Usual_drinks_are_world_readable_and_written_only_to_the_callers_own_row` |
+| `usual-order-menu.test.ts` | is world-readable: a different player can read the row, but not write it (RLS) | `PlayerReadsHttpTests.Usual_drinks_are_world_readable_and_written_only_to_the_callers_own_row` |
+| `pending-spell-draw-gate.test.ts` | all 8 (null with no draw, null while open or closed, appears once resolved or cancelled, oldest first with a count of the rest, an open round's draw not counted, never another player's) | `ViewerReadsTests.Pending_draw_is_the_oldest_of_a_resolved_round_with_the_rest_counted` |
+| `brewer-immunity.test.ts` | a dispellable immunity row (no undispellable marker) can still be offered to Detox | `ViewerReadsTests.Dispel_holder_sees_the_dispellable_tiers_but_never_an_undispellable_effect` |
+| `carried-effects.test.ts` | Lesser Detox held on day 2 is offered a day-1 carried effect | `ViewerReadsTests.Dispel_holder_sees_the_dispellable_tiers_but_never_an_undispellable_effect` |
+| `liquid-courage.test.ts` | Greater Detox is offered an unspent token | `ViewerReadsTests.Dispel_holder_sees_the_dispellable_tiers_but_never_an_undispellable_effect` |
+| `carried-effects.test.ts` | the room badge reader lists a carried effect with Participation Clock rounds-left that reaches 0 as it stops being live | `ViewerReadsTests.Badges_carry_in_with_the_rounds_each_target_has_left` |
+| `marked-for-brew.test.ts` | the roster badge counts down the target's participated rounds after the cast (issue #464) | `ViewerReadsTests.Badges_carry_in_with_the_rounds_each_target_has_left` |
+| `spell-active-effects.test.ts` | roster badges (get_room_active_effects) show a positive-polarity badge for the caster's own Cloud of Cream | `ViewerReadsTests.Badges_carry_in_with_the_rounds_each_target_has_left`, `RoomViewProjector` polarity |
+| `tea-heist.test.ts` | get_heist_targets lists only other participants holding a card, and only for the Tea Heist holder | `ViewerReadsTests.Heist_targets_are_the_other_players_holding_a_card` |
+| `last-drip.test.ts` | get_last_drip_preview: names the substitute, and who was passed over, while the previous winner is currently exempt | `ViewerReadsTests.Last_drip_passes_over_the_absent_and_the_exempt` |
+| `last-drip.test.ts` | get_last_drip_preview: names the previous winner plainly when they qualify | `ViewerReadsTests.Last_drip_passes_over_the_absent_and_the_exempt` |
+| `last-drip.test.ts` | get_last_drip_preview: is null for a player not holding Last Drip | `ViewerReadsTests.Last_drip_passes_over_the_absent_and_the_exempt` |
+| `tea-party-revolt.test.ts` | get_tea_party_revolt_picker names the lowest roller only once layer 0 is rolled | `ViewerReadsTests.Pending_casts_compulsions_and_the_revolt_picker`, `SpellDiceTests.The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt` |
+
+- **Trimmed:** `liquid-courage` lost its badge assertion, `tea-cosy` its `get_dispellable_active_effects` assertion and `brew-rating-stats` its RLS lines. `spell-cards`, `brewmageddon` and `tea-party-revolt` read the tables directly where they called a dropped read.
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.

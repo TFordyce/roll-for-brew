@@ -99,10 +99,26 @@ describe.skipIf(!hasAnonTestEnv)("Brewmageddon: Compelled Cast and Forfeit (issu
     return (data as { location: string }[]).map((r) => r.location);
   }
 
-  async function step(p: Player, roundId: string) {
-    const { data, error } = await p.client.rpc("get_compelled_cast_step", { p_round_id: roundId });
+  /** The Compelled Cast step as get_compelled_cast_step read it (dropped at #665; the C# room view reads it now). */
+  async function step(_p: Player, roundId: string) {
+    const { data, error } = await admin.rpc("_compelled_outstanding", { p_round_id: roundId });
     expect(error).toBeNull();
-    return (data as { waiting_on: string[]; ended_at: string | null }[])[0]!;
+    const waiting_on = (data as { player_id: string; casting_time: string }[])
+      .filter((o) => o.casting_time === "A")
+      .map((o) => o.player_id)
+      .sort();
+    const { data: casts, error: castErr } = await admin
+      .from("spell_casts")
+      .select("cast_at, effect_kind, cast_inputs")
+      .eq("round_id", roundId)
+      .is("reaction_window_id", null)
+      .not("cast_inputs->compelled_by", "is", null);
+    expect(castErr).toBeNull();
+    const ended = (casts as { cast_at: string; effect_kind: string | null; cast_inputs: Record<string, unknown> }[])
+      .filter((c) => c.effect_kind !== "forfeit" || c.cast_inputs.casting_time === "A")
+      .map((c) => c.cast_at)
+      .sort();
+    return { waiting_on, ended_at: ended.at(-1) ?? null };
   }
 
   // ------------------------------------------------------------------------

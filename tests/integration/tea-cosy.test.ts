@@ -117,10 +117,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Cosy (#434)", () => {
       rounds_remaining: 1,
       is_undispellable: false,
     });
-
-    await forceHold(admin, ben.googleSub, "Greater Detox");
-    const { data: offered, error } = await ben.client.rpc("get_dispellable_active_effects", { p_round_id: roundId });
-    expect(error).toBeNull();
-    expect((offered as { effect_id: string }[]).map((x) => x.effect_id)).toContain(rows![0]!.id);
+    // Detox being offered the row is the C# room view's read now (ViewerReadsTests, #665).
   });
 });

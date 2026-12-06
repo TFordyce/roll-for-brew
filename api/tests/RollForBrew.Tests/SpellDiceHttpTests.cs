@@ -134,6 +134,12 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
 
     // ---- Tea Party Revolt pick
 
+    /// <summary>What _revolt_pick_outstanding read (dropped at #665).</summary>
+    private static string RevoltPickOutstanding(Table t) =>
+        $"exists (select 1 from public.spell_casts where round_id = '{t.Round}' and effect_kind = 'tea_maker_override'"
+        + " and effect_params ->> 'picker' = 'lowest_roller' and not negated and target_player_id is null"
+        + " and not (cast_inputs ? 'revolt_pick_abandoned'))";
+
     private Task<Guid> Revolt(Table t, TestUser caster) =>
         CastRow(t, "Tea Party Revolt", caster, null, "tea_maker_override", """{"mode": "chosen", "picker": "lowest_roller"}""", role: "TABLE");
 
@@ -144,7 +150,7 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         await Rolled(t, 15, 3);
         var one = await Revolt(t, t.Starter);
         var two = await Revolt(t, t.Starter);
-        Assert.True(await api.Db.Scalar<bool>($"select public._revolt_pick_outstanding('{t.Round}')"));
+        Assert.True(await api.Db.Scalar<bool>($"select {RevoltPickOutstanding(t)}"));
         var held = await Json(await Advance(t));
         Assert.Equal(("noop", "revolt_pick_pending"), (held.GetProperty("outcome").GetString(), held.GetProperty("reason").GetString()));
 
@@ -160,7 +166,7 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         foreach (var cast in new[] { one, two })
             Assert.Equal(1, await api.Db.Scalar<long>(
                 $"select count(*) from public.spell_casts where id = '{cast}' and target_player_id = '{t.Starter.PlayerId}' and cast_inputs ->> 'revolt_picked_by' = '{t.Guest.PlayerId}'"));
-        Assert.False(await api.Db.Scalar<bool>($"select public._revolt_pick_outstanding('{t.Round}')"));
+        Assert.False(await api.Db.Scalar<bool>($"select {RevoltPickOutstanding(t)}"));
         Assert.Equal(new[] { (await Json(res)).GetProperty("version").GetInt64() }, await api.Db.RoomChangedVersions(t.Room));
 
         Assert.Equal((HttpStatusCode.Conflict, "no_revolt_pick_outstanding"), await Refusal(await Pick(t.Guest, t.Starter.PlayerId)));
@@ -232,7 +238,13 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         // The poll moved on (C# since #558), and with nobody left holding a Reaction the window closed.
         Assert.Equal(poll + 1, await api.Db.Scalar<int>($"select poll_round from public.spell_reaction_windows where id = '{window}'"));
         Assert.Equal("closed", await api.Db.Scalar<string>($"select status from public.spell_reaction_windows where id = '{window}'"));
-        Assert.Equal(0, await api.Db.Scalar<long>($"select count(*) from public._unspent_courage_tokens('{t.Round}', '{t.Guest.PlayerId}')"));
+        // The gift is spent: no live token is left (_unspent_courage_tokens, dropped at #665).
+        Assert.Equal(0, await api.Db.Scalar<long>($"""
+            select count(*) from public.spell_active_effects e
+             where e.effect_kind = 'courage_token' and e.target_player_id = '{t.Guest.PlayerId}'
+               and not exists (select 1 from public.spell_casts sp
+                                where sp.cast_inputs ->> 'courage_token_cast_id' = e.source_cast_id::text and not sp.negated)
+            """));
         Assert.Equal(body.GetProperty("version").GetInt64(), (await api.Db.RoomChangedVersions(t.Room))[^1]);
 
         // The spend is a Pending Spell Die the spender rolls through the same endpoint.

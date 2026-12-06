@@ -5,7 +5,6 @@ import {
   createTestCleanup,
   forceHold,
   hasAnonTestEnv,
-  seedActiveEffect,
   seedDedicatedRoom,
   signUpSignInAndEnterRoom,
   declareInAs,
@@ -71,19 +70,6 @@ describe.skipIf(!hasAnonTestEnv)("brewer immunity -- The Last Cuppa (#428)", () 
     return data as string;
   }
 
-  /** A live Last Cuppa immunity row on `holder`, projected from an earlier (resolved) round. */
-  async function seedImmunity(holder: Player) {
-    return seedActiveEffect(admin, cleanup, {
-      roomId: holder.roomId,
-      targetPlayerId: holder.googleSub,
-      casterId: holder.googleSub,
-      cardName: "The Last Cuppa",
-      effectKind: "brewer_immunity",
-      effectParams: { mode: "last_cuppa", persist: true, undispellable: true, override_proof: true },
-      roundsRemaining: null,
-    });
-  }
-
   // -----------------------------------------------------------------------
   // The card: un-benched, and casting it projects the immunity row.
   // -----------------------------------------------------------------------
@@ -123,15 +109,4 @@ describe.skipIf(!hasAnonTestEnv)("brewer immunity -- The Last Cuppa (#428)", () 
   // -----------------------------------------------------------------------
   // Undispellable.
   // -----------------------------------------------------------------------
-
-  it("a dispellable immunity row (no undispellable marker) can still be offered to Detox", async () => {
-    // Control for the filter: the flag, not the kind, is what blocks dispel.
-    const [holder, detoxer] = await players("dsp-ctl-a", "dsp-ctl-b");
-    const { effectId } = await seedImmunity(holder); // seeded row: is_undispellable defaults false
-    const r = await openRound(holder, [detoxer]);
-    await forceHold(admin, detoxer.googleSub, "Greater Detox");
-    const { data: offered, error } = await detoxer.client.rpc("get_dispellable_active_effects", { p_round_id: r });
-    expect(error).toBeNull();
-    expect((offered as { effect_id: string }[]).map((x) => x.effect_id)).toContain(effectId);
-  });
 });

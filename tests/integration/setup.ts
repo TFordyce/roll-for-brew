@@ -151,11 +151,103 @@ async function seeded<T>(write: () => Promise<T>): Promise<SeedResult<T>> {
   }
 }
 
-/** Who `client` acts as: `current_player_id`, so an admin's Acting As applies as it did in the SQL. */
+/**
+ * Who `client` acts as, as the API resolves it (#665 dropped SQL `current_player_id`): the token's
+ * `user_metadata.sub`, else the auth id, replaced by an admin's Acting As pointer only in the Test Room.
+ */
 async function actingPlayer(client: SupabaseClient, args: { p_round_id?: string; p_room_id?: string }) {
-  const { data, error } = await client.rpc("current_player_id", args);
+  const { data: auth, error: authErr } = await client.auth.getUser();
+  if (authErr) throw authErr;
+  const real = (auth.user.user_metadata.sub as string | undefined) ?? auth.user.id;
+  const admin = seeder();
+  let roomId = args.p_room_id ?? null;
+  if (!roomId && args.p_round_id) {
+    const { data, error } = await admin.from("rounds").select("room_id").eq("id", args.p_round_id).maybeSingle();
+    if (error) throw error;
+    roomId = (data?.room_id as string | undefined) ?? null;
+  }
+  if (!roomId) return real;
+  const [{ data: player, error: pErr }, { data: pointer, error: aErr }, { data: room, error: rErr }] = await Promise.all([
+    admin.from("players").select("is_admin").eq("id", real).maybeSingle(),
+    admin.from("admin_acting_as").select("acting_as_player_id").eq("admin_player_id", real).maybeSingle(),
+    admin.from("rooms").select("is_test").eq("id", roomId).maybeSingle(),
+  ]);
+  if (pErr ?? aErr ?? rErr) throw pErr ?? aErr ?? rErr;
+  const actingAs = pointer?.acting_as_player_id as string | null | undefined;
+  return player?.is_admin && actingAs && room?.is_test ? actingAs : real;
+}
+
+/**
+ * Whether `roundId` is a Brew Debt round: a participant owes a Brew IOU from an earlier resolved round of the same
+ * kind, not yet paid, and has no Brewer Immunity live. The API decides this in C# (`Rules.BrewDebtDue`); #665 dropped
+ * the SQL `_brew_debt_due` this helper used to call.
+ */
+async function brewDebtDue(roundId: string): Promise<boolean> {
+  const admin = seeder();
+  const { data: round, error } = await admin.from("rounds").select("room_id, closed_at, rooms(is_test)").eq("id", roundId).single();
   if (error) throw error;
-  return data as string;
+  const { count, error: rollErr } = await admin
+    .from("rolls").select("*", { count: "exact", head: true }).eq("round_id", roundId).eq("layer", 0);
+  if (rollErr) throw rollErr;
+  if ((count ?? 0) > 0) return false;
+
+  const { data: parts, error: partErr } = await admin
+    .from("round_participants").select("player_id").eq("round_id", roundId).is("excluded_at", null);
+  if (partErr) throw partErr;
+  const players = (parts ?? []).map((p) => p.player_id as string);
+  if (players.length === 0) return false;
+
+  const { data: live, error: liveErr } = await admin.rpc("_rr_active_effects_as_of", {
+    p_room_id: round.room_id,
+    p_as_of_round_id: roundId,
+  });
+  if (liveErr) throw liveErr;
+  const immune = new Set(
+    (live as { effect_kind: string; target_player_id: string }[])
+      .filter((e) => e.effect_kind === "brewer_immunity")
+      .map((e) => e.target_player_id),
+  );
+
+  const { data: casts, error: castErr } = await admin.from("spell_casts").select("id, caster_id").in("caster_id", players);
+  if (castErr) throw castErr;
+  const castIds = (casts ?? []).filter((c) => !immune.has(c.caster_id as string)).map((c) => c.id as string);
+  if (castIds.length === 0) return false;
+
+  const { data: sourced, error: srcErr } = await admin
+    .from("rounds")
+    .select("id, status, resolved_at, brewer_source, brewer_source_cast_id, rooms(is_test)")
+    .in("brewer_source_cast_id", castIds)
+    .neq("id", roundId);
+  if (srcErr) throw srcErr;
+  const isTest = (round.rooms as unknown as { is_test: boolean }).is_test;
+  const cutoff = round.closed_at ? new Date(round.closed_at as string) : new Date();
+  const paid = new Set(
+    (sourced ?? []).filter((r) => r.brewer_source === "brew_debt").map((r) => r.brewer_source_cast_id as string),
+  );
+  return (sourced ?? []).some(
+    (r) =>
+      r.brewer_source === "brew_iou" &&
+      r.status === "resolved" &&
+      new Date(r.resolved_at as string) < cutoff &&
+      (r.rooms as unknown as { is_test: boolean }).is_test === isTest &&
+      !paid.has(r.brewer_source_cast_id as string),
+  );
+}
+
+/** A player's live Courage Tokens as of `roundId`, oldest first: what `_unspent_courage_tokens` read (dropped at #665). */
+export async function liveCourageTokens(roundId: string, playerId: string) {
+  const admin = seeder();
+  const { data: round, error } = await admin.from("rounds").select("room_id").eq("id", roundId).single();
+  if (error) throw error;
+  const { data, error: liveErr } = await admin.rpc("_rr_active_effects_as_of", {
+    p_room_id: round.room_id,
+    p_as_of_round_id: roundId,
+  });
+  if (liveErr) throw liveErr;
+  return (data as { id: string; source_cast_id: string; effect_kind: string; target_player_id: string; created_at: string }[])
+    .filter((e) => e.effect_kind === "courage_token" && e.target_player_id === playerId)
+    .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1))
+    .map((e) => ({ effect_id: e.id, source_cast_id: e.source_cast_id }));
 }
 
 /**
@@ -212,9 +304,7 @@ export function closeRoundAs(roundId: string): Promise<SeedResult<null>> {
     if (error) throw error;
     const { error: fanErr } = await admin.rpc("_fan_out_table_placeholder_casts", { p_round_id: roundId });
     if (fanErr) throw fanErr;
-    const { data: debt, error: debtErr } = await admin.rpc("_brew_debt_due", { p_round_id: roundId });
-    if (debtErr) throw debtErr;
-    if (debt === null) {
+    if (!(await brewDebtDue(roundId))) {
       const { error: fixErr } = await admin.rpc("_fix_compelled_set", { p_round_id: roundId });
       if (fixErr) throw fixErr;
     }
@@ -941,9 +1031,9 @@ export async function roundModifierEffects(
 }
 
 /**
- * Narrows a room-scoped result (roundModifierEffects,
- * get_room_active_effects, get_dispellable_active_effects — all shaped with
- * a target_player_id column) down to the row(s) for one or more player ids.
+ * Narrows a room-scoped result (roundModifierEffects, and anything else
+ * shaped with a target_player_id column) down to the row(s) for one or more
+ * player ids.
  *
  * These RPCs are intentionally room-wide, not test-wide (persistent effects
  * must keep composing across every round in the room, and roster badges

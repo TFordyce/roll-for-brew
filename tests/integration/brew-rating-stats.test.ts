@@ -171,11 +171,7 @@ describe.skipIf(!hasAnonTestEnv)("brew rating stats views", () => {
       createdAt: now,
     });
 
-    // The brewer can't see the rater's row directly (0058's RLS)...
-    const { data: rawRow } = await brewer.client.from("brew_ratings").select("id").eq("round_id", roundId).maybeSingle();
-    expect(rawRow).toBeNull();
-
-    // ...but the aggregate view still reflects it when the brewer queries it.
+    // The aggregate view reflects the rating when the brewer queries it.
     const { data, error } = await brewer.client
       .from("stats_brew_rating_all_time")
       .select("average_score")
