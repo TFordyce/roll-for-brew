@@ -6,8 +6,8 @@
 // red until a corpus scenario provokes it.
 
 import { describe, expect, it } from "vitest";
-import { CORPUS } from "../snapshots/corpus";
-import { PHASE_TAGS, type WildBranch } from "../snapshots/corpus/framework";
+import { CORPUS } from ".";
+import { PHASE_TAGS, type WildBranch } from "./framework";
 
 describe("issue #366 — Trace-snapshot corpus coverage", () => {
   it("every resolver-pipeline phase header is provoked by at least one scenario", () => {

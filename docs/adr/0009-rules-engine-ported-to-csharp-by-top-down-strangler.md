@@ -4,7 +4,7 @@
 
 accepted — 2026-10-08. Decided on the C# port map ([#476](https://github.com/TFordyce/roll-for-brew/issues/476)): [Decide the strangler seam and slice order](https://github.com/TFordyce/roll-for-brew/issues/484), [Decide the end state of rules logic in Postgres](https://github.com/TFordyce/roll-for-brew/issues/492), [Decide how much new SQL feature work is allowed during the port](https://github.com/TFordyce/roll-for-brew/issues/479).
 **Amended 2026-10-08:** Acting As (`get_acting_as` / `set_acting_as`) ports to EF endpoints and `current_player_id` stays SQL only until its last SQL caller is gone, matching [Decide Supabase JWT auth and Acting As in the API](https://github.com/TFordyce/roll-for-brew/issues/481), [Decide the strangler seam and slice order](https://github.com/TFordyce/roll-for-brew/issues/484), [Decide the C# data access layer and batching](https://github.com/TFordyce/roll-for-brew/issues/491) and ADR 0013. The end-state decision had wrongly grouped them with the Auth-flow hooks.
-**Supersedes ADR 0006** once port slice 8 reaches exit 4 (its SQL is deleted). Until then 0006 governs the functions still in `db/sql`.
+**Supersedes ADR 0006** (marked superseded 2026-12-06, #666). `db/sql` went at #664 and the last rules function at #672.
 
 ## Decision
 

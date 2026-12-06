@@ -13,7 +13,7 @@
 // coverage test only fails on a *missing* phase or branch.
 
 import type { Scenario, ScenarioContext } from "./framework";
-import { recordPendingDrawAs } from "../../integration/setup";
+import { recordPendingDrawAs } from "./seed";
 
 // tier-derived contested_negate DC: common 2 / rare 5 / epic 10 (migration
 // 0080 _rr_tier_default_dc). Lucky Sip is common, so dc_d20 >= 2 succeeds.

@@ -34,6 +34,8 @@ EF Core authors every schema change. Supabase still runs every migration: each E
   - A Testcontainers database built from all migrations has every EF migration applied in `rfb_ef`, and `anon`, `authenticated`, `service_role` and `rfb_api` cannot use that schema.
   - The drift check: a database built from the EF model alone has the same `public` tables as the one the migrations build, column for column (type, nullability, default, identity), with the same primary keys, in-schema foreign keys and indexes. EF doesn't model the things in step 3, so they are not compared, and a unique constraint is compared as its unique index.
 
+- The `dotnet` job runs `PublicSchemaClosedTests` (#666, ADR 0013) on a database built from all migrations. The harness grants new `public` objects to the API key roles, as Supabase does. The job fails if `anon` or `authenticated` hold any privilege on a `public` table, view, sequence or function. It also fails if any policy exists in `public`, if a table has RLS off, or if a new object `postgres` creates would be exposed by default. A new table therefore needs no revokes of its own. A new function needs an explicit `grant execute` to whoever calls it (`rfb_api`, or `supabase_auth_admin` for an Auth hook), because nobody gets execute by default.
+
 ## Data access
 
 `RoomStore` is still the only way in (ADR 0012). The Filler rules use the scaffolded entities through `StoreSession.Db`. The core-table commands, loaders and persister keep their raw Npgsql statements; Tom decided this at #569. `RoundTripCountTests` pins the round trips per request.

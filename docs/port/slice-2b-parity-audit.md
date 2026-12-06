@@ -718,6 +718,79 @@ The corpus input fixtures' capture code (`captureRawInput`, which called `_rr_ac
 - **Trimmed:** `tea-cosy`, `targeting-skip` and `ward-phase` keep only their catalog tests. `spell-cards`, `spell-draws-read-policy` and `tea-maker-override-modifier-gain` run unchanged on the rule-free seeds.
 - **C# tests that read SQL:** `ReactionCastHttpTests.A_countered_Earl_cast_takes_nothing_from_the_sitting_Earl` now checks the live Earl with `ActiveEffects.AsOf` over a loaded snapshot. `ModifierAdjustmentReadsHttpTests` drops its `_rr_spell_modifier_delta` cross-check; the expected value was already asserted literally.
 
+## Retired at #666 (migration 0189)
+
+Migration `0189` (EF-scripted) closes `public` to the browser's roles (ADR 0013). It drops the last 13 policies, all of them `select` policies for `authenticated`. It revokes every `anon`, `authenticated` and PUBLIC grant on `public` tables, views, sequences and functions. That was 84 table and view grant rows, `spell_casts_seq_seq`, and PUBLIC execute on `upsert_player_from_auth_user`. It also closes the default privileges `postgres` applies to new objects in `public`, plus the built-in PUBLIC execute on new functions. The migration fails if either role can still use anything in `public` or if a policy is left. RLS stays enabled on every table. `rfb_api`, `service_role` and `supabase_auth_admin` keep their grants. `PublicSchemaClosedTests` is the CI guard. The harness stubs now grant new `public` objects to `anon`, `authenticated` and `service_role` the way Supabase does, so the guard sees the grants hosted makes on its own as well as the ones the migrations make.
+
+The TS integration suite is cut to the smoke set, which is what only a real Supabase stack can show:
+
+| File | What it shows |
+|---|---|
+| `whitelist-gate.test.ts` | The two Auth hooks on GoTrue's real sign-up and sign-in paths |
+| `players-upsert.test.ts` | The `auth.users` trigger upserts `players`, with no execute grant on its function |
+| `postgrest-closed.test.ts` (new) | A signed-in player and the anon key get `42501` from PostgREST on a table, `players`, `whitelist`, a stats view and `round_menu`, for a write, and for `rfb_broadcast` and an Auth hook |
+| `realtime-broadcast.test.ts` (new) | A room-changed hint sent with the app's `broadcastRoomChanged` reaches another player's `subscribeToRoomChannel` |
+
+The service-role client still seeds and cleans up the whitelist and players through PostgREST. That needs revisiting when the Data API goes off (#667). `trace-snapshot-coverage.test.ts` is no integration test (no database), so it moved to `tests/snapshots/corpus/coverage.test.ts`. The old `setup.ts` helpers moved to `tests/snapshots/corpus/seed.ts`, because the corpus still imports them. Nothing has run them since the corpus runner went at #549.
+
+### TS tests deleted here
+
+Every test below read or wrote `public` through PostgREST. The ones that read as a signed-in player fail after `0189`. The rest went with the cut. The catalog, constraint and view tests were ported to C# as they stood.
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `bench-nonworking-spell-cards.test.ts` | benches only cards from the documented non-working list | `SeededCatalogAndConstraintTests.The_catalog_is_71_cards_in_the_documented_tier_split_with_one_deck_instance_each_and_none_benched` |
+| `bench-nonworking-spell-cards.test.ts` | leaves the deck + bench partitioning all 71 instances | the same |
+| `bench-nonworking-spell-cards.test.ts` | keeps all 71 cards visible in the catalog | the same, and `SpellCardReadsHttpTests.Catalog_is_every_card_by_tier_then_name` |
+| `bench-nonworking-spell-cards.test.ts` | rejects an unknown location value now that the check constraint is rewritten | `SeededCatalogAndConstraintTests.A_deck_instance_location_outside_the_set_is_a_check_violation` |
+| `spell-cards.test.ts` | seeds the catalog with all 71 cards across the documented tier split | `SeededCatalogAndConstraintTests.The_catalog_is_71_cards_…` |
+| `spell-cards.test.ts` | seeds exactly one deck instance per catalog card | the same |
+| `spell-cards.test.ts` | an opponent-targeted card can be armed with no target while the round is still open, then targeted after close | `SpellCastingHttpTests.A_deferred_target_named_after_the_layer_0_window_opens_is_still_attached`, `Naming_a_target_refuses_another_caster_an_open_round_and_a_missing_cast` |
+| `brew-iou.test.ts` | is un-benched, with a `chosen` override row flagged as creating a Brew Debt | `SeededCatalogAndConstraintTests.The_card_carries_exactly_its_catalog_effect_rows("Brew IOU")`, none benched as above |
+| `last-drip.test.ts` | is un-benched: the card is in the deck and carries a prev_round_highest override with no gain | `The_card_carries_exactly_its_catalog_effect_rows("Last Drip")` |
+| `loaf-of-lipton.test.ts` | is un-benched, with one `chosen` self-override row: double gain, exempt from rolling | `The_card_carries_exactly_its_catalog_effect_rows("Loaf of Lipton")` |
+| `loose-leaf.test.ts` | is un-benched: no Loose Leaf instance is left on the bench | `The_catalog_is_71_cards_…` (none benched) |
+| `pg-tipped.test.ts` | is un-benched with a conditional_chosen effect row | `The_card_carries_exactly_its_catalog_effect_rows("PG Tipped")` |
+| `tea-cosy.test.ts` | is un-benched, with one CASTER brewer_immunity row (tea_cosy, exempt from rolling) lasting one round | `The_card_carries_exactly_its_catalog_effect_rows("Tea Cosy")`, `The_card_lasts_its_catalog_duration("Tea Cosy", 1)` |
+| `tea-party-revolt.test.ts` | is live: no longer benched, and casting it needs no target | `The_catalog_is_71_cards_…` (none benched); the target comes from the Revolt Pick, not the cast: `SpellDiceTests.The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt` |
+| `targeting-skip.test.ts` | the Cloud of Cream catalog row maps to one CASTER targeting_skip effect with duration 2 | `The_card_carries_exactly_its_catalog_effect_rows("Cloud of Cream")`, `The_card_lasts_its_catalog_duration("Cloud of Cream", 2)` |
+| `ward-phase.test.ts` | the four ward cards map to their spec §7 effect_params | `SeededCatalogAndConstraintTests.The_ward_card_carries_its_polarity_and_domain`, `The_card_lasts_its_catalog_duration` |
+| `resolve-round.test.ts` | Saving Steep is a live catalog card with a contested_negate {dc:10, backfire} effect and a deck instance | `SeededCatalogAndConstraintTests.Saving_Steep_is_one_contested_negate_with_a_backfire` |
+| `yorkshire-terror.test.ts` | has exactly one forced_reroll / TARGET effect row | `The_card_carries_exactly_its_catalog_effect_rows("Yorkshire Terror")` |
+| `yorkshire-terror.test.ts` | its deck instance is drawable (location = 'in_deck', unheld) | `SeededCatalogAndConstraintTests.The_card_is_drawable_in_the_deck_and_unheld("Yorkshire Terror")` |
+| `round-scoped-modifier-cards.test.ts` | Bes-Tea's / Tea Leaf's / Spillage's deck instance is drawable (location = 'in_deck', unheld) (3) | `The_card_is_drawable_in_the_deck_and_unheld` (one case each) |
+| `tea-maker-override-modifier-gain.test.ts` | rejects a tea_maker_override cast with an unknown or missing mode | `SeededCatalogAndConstraintTests.A_tea_maker_override_mode_must_be_in_the_closed_set_on_a_cast_and_in_the_catalog` |
+| `tea-maker-override-modifier-gain.test.ts` | accepts every mode in the closed set on a cast | the same |
+| `tea-maker-override-modifier-gain.test.ts` | rejects a catalog tea_maker_override effect with an unknown mode | the same |
+| `manual-roll-and-settings.test.ts` | rejects an out-of-range roll_input_mode value | `SeededCatalogAndConstraintTests.Player_settings_and_usual_drinks_reject_values_outside_their_sets`, `PlayerReadsHttpTests.Settings_mode_is_checked` |
+| `room-auto-creation.test.ts` | keeps modifiers scoped to their own room, independent of other days | `SeededCatalogAndConstraintTests.Rooms_are_one_per_date_and_a_room_keeps_its_own_modifiers` |
+| `room-auto-creation.test.ts` | enforces one room per date | the same, and `RoomEntryHttpTests.Concurrent_first_entries_all_land_in_one_room` |
+| `rounds-one-active-per-room.test.ts` | allows only one open-or-closed round per room at a time | `SeededCatalogAndConstraintTests.A_room_has_at_most_one_open_or_closed_round` |
+| `usual-order-menu.test.ts` | tea and coffee Usuals are independent rows for the same player, including decaf | `RoundMenuViewTests.Tea_and_coffee_usuals_are_independent_rows_for_one_player` |
+| `usual-order-menu.test.ts` | rejects an invalid milk/sugar enum value | `SeededCatalogAndConstraintTests.Player_settings_and_usual_drinks_reject_values_outside_their_sets`, `PlayerReadsHttpTests.Usual_drink_values_are_checked` |
+| `usual-order-menu.test.ts` | returns each participant's Order with their current Usual's milk/sugar/decaf | `RoundMenuViewTests.Each_participants_order_carries_their_current_usual` |
+| `usual-order-menu.test.ts` | excludes players who ordered without declaring into the round | `RoundMenuViewTests.Only_declared_participants_who_ordered_are_on_the_menu` |
+| `usual-order-menu.test.ts` | excludes declared participants who never placed an Order | the same |
+| `usual-order-menu.test.ts` | surfaces no_preference_set when the ordering player has no matching Usual | `RoundMenuViewTests.No_usual_for_the_ordered_drink_is_no_preference_set` |
+| `usual-order-menu.test.ts` | only matches a Usual for the same drink_type the player ordered | the same |
+| `usual-order-menu.test.ts` | live-joins Usual: editing it after the round resolves changes the Menu (ADR 0003) | `RoundMenuViewTests.The_usual_is_a_live_join_so_editing_it_after_resolve_changes_the_menu`, `OrderTests.Milk_and_sugar_stay_a_live_join_not_stored_on_the_order` |
+| `stats.test.ts` | stats_cups_made_{all_time,last_30_days} sum a brewer's cups_made, filtered by resolved_at | `StatsViewTests.Cups_made_sums_a_brewers_cups_filtered_by_resolved_at` |
+| `stats.test.ts` | stats_rounds_lost_{all_time,last_30_days} counts brewer occurrences, includes zero-loss participants, and filters by resolved_at | `StatsViewTests.Rounds_lost_counts_brewer_occurrences_keeps_zero_loss_participants_and_filters_by_resolved_at` |
+| `stats.test.ts` | stats_loss_percentage_{all_time,last_30_days} divides rounds_lost by rounds_played per player, filtered by resolved_at | `StatsViewTests.Loss_percentage_divides_rounds_lost_by_rounds_played_filtered_by_resolved_at` |
+| `stats.test.ts` | stats_modifier_peak_{all_time,last_30_days} is the running sum of a brewer's cups_made within one room, filtered by resolved_at | `StatsViewTests.Modifier_peak_is_the_running_sum_of_cups_made_in_one_room_filtered_by_resolved_at` |
+| `stats.test.ts` | stats_modifier_peak_{all_time,last_30_days} interleaves round losses and adjustments chronologically, not adjustments-on-top (issue #185) | `StatsViewTests.Modifier_peak_interleaves_losses_and_adjustments_in_time_order` |
+| `stats.test.ts` | stats_modifier_peak_last_30_days filters round losses and adjustments independently by their own timestamp | `StatsViewTests.Modifier_peak_filters_losses_and_adjustments_each_by_its_own_timestamp` |
+| `stats.test.ts` | stats_room_adjustments exposes a room's adjustments (actor, target, delta, reason, timestamp) | `StatsViewTests.Room_adjustments_lists_actor_target_delta_and_reason`, `StatsHttpTests.Room_history_rounds_and_adjustments` |
+| `stats.test.ts` | stats_room_history and stats_room_rounds expose per-room resolved-round drill-down | `StatsViewTests.Room_history_and_rounds_drill_down_into_a_rooms_resolved_rounds`, `StatsHttpTests.Room_history_rounds_and_adjustments` |
+| `brew-rating-stats.test.ts` | stats_brew_rating_{all_time,last_30_days} average a brewer's scores across multiple raters | `StatsViewTests.Brew_rating_averages_every_raters_score` |
+| `brew-rating-stats.test.ts` | aggregates across raters despite RLS hiding individual rows from the brewer (view runs unrestricted, not security_invoker) | None needed: no player reads the view any more. The API reads it as `rfb_api`, which bypasses RLS (`StatsHttpTests.Brew_rating_average_or_null`) |
+| `brew-rating-stats.test.ts` | excludes ratings from a test room | `StatsViewTests.Brew_rating_leaves_out_test_rooms_and_old_ratings_and_has_no_row_without_ratings` |
+| `brew-rating-stats.test.ts` | stats_brew_rating_last_30_days excludes a rating backdated past the 30-day window | the same |
+| `brew-rating-stats.test.ts` | returns no row (not a zero) for a brewer with no ratings | the same, and `StatsHttpTests.Brew_rating_average_or_null` |
+| `brew-rating-stats.test.ts` | exposes no count column at all | `StatsViewTests.Brew_rating_exposes_no_count_column` |
+| `spell-draws-read-policy.test.ts` | a second signed-in player can read a player's spell_draws rows | None needed: the policy is dropped here, and players read draws only through the API's collection (`SpellCardReadsHttpTests.Collection_hides_undrawn_details_and_skips_test_players`) |
+| `spell-draws-read-policy.test.ts` | excludes a Test Player's spell_draws rows from what any caller sees | `SpellCardReadsHttpTests.Collection_hides_undrawn_details_and_skips_test_players` |
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.
