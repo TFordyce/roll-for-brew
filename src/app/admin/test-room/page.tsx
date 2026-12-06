@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
+import { getCurrentPlayer, getIsAdmin, getPlayer } from "@/lib/supabase/players";
 import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
 import { getHoldOwnDieUntilReveal } from "@/lib/supabase/diceLanding";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
@@ -46,15 +46,11 @@ export default async function TestRoomPage() {
   }
 
   const initialView = await loadInitialRoomView(supabase, roomId);
-  const { data: viewRealPlayer } = await supabase
-    .from("players")
-    .select("display_name, email")
-    .eq("id", realPlayerId)
-    .maybeSingle();
+  const viewRealPlayer = await getPlayer(supabase, realPlayerId);
   const viewOptions: ActingAsOption[] = [
     {
       playerId: realPlayerId,
-      displayName: viewRealPlayer?.display_name ?? null,
+      displayName: viewRealPlayer?.displayName ?? null,
       email: viewRealPlayer?.email ?? user.email ?? "",
       isSelf: true,
     },

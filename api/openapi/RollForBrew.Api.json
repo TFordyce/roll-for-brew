@@ -1906,6 +1906,791 @@
           }
         }
       }
+    },
+    "/players/{playerId}": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getPlayer",
+        "parameters": [
+          {
+            "name": "playerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/players": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "listPlayers",
+        "parameters": [
+          {
+            "name": "isTest",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlayerResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/players/{playerId}/usual-drinks": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getUsualDrinks",
+        "parameters": [
+          {
+            "name": "playerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UsualDrinkResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/usual-drinks/{drinkType}": {
+      "put": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "setMyUsualDrink",
+        "parameters": [
+          {
+            "name": "drinkType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUsualDrinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/me/settings": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getMySettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "setMySettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/rooms/{roomId}/roster": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoomRoster",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RosterEntryResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/test": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getTestRoom",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestRoomResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/{roomId}/active-round": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getActiveRound",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveRoundResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/today/modifiers": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getTodaysModifiers",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlayerModifierResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rounds/{roundId}": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRound",
+        "parameters": [
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rounds/{roundId}/has-rolls": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoundHasAnyRolls",
+        "parameters": [
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HasRollsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rounds/{roundId}/layers/{layer}/rollers": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getLayerRollers",
+        "parameters": [
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "layer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayerRollersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rounds/recent": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "listRecentRounds",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecentRoundResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/spell-cards": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getSpellCardCatalog",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogCardResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rooms/{roomId}/in-deck-spell-cards": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getInDeckSpellCards",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InDeckCardResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/players/{playerId}/spell-collection": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getPlayerSpellCollection",
+        "parameters": [
+          {
+            "name": "playerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionCardResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/cups-made": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getCupsMadeLeaderboard",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CupsMadeEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/rounds-lost": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoundsLostLeaderboard",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoundsLostEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/loss-percentage": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getLossPercentageLeaderboard",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LossPercentageEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/modifier-peak": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getModifierPeakLeaderboard",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModifierPeakEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/rooms": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoomHistory",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoomHistoryEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/rooms/{roomId}/rounds": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoomRounds",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoomRoundEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/rooms/{roomId}/adjustments": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getRoomAdjustments",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoomAdjustmentEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/brew-rating/{playerId}": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "getBrewRatingAverage",
+        "parameters": [
+          {
+            "name": "playerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrewRatingAverageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1920,6 +2705,24 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "ActiveRoundResponse": {
+        "required": [
+          "round"
+        ],
+        "type": "object",
+        "properties": {
+          "round": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RoundSummaryResponse"
+              }
             ]
           }
         }
@@ -2128,6 +2931,23 @@
           }
         }
       },
+      "BrewRatingAverageResponse": {
+        "required": [
+          "averageScore"
+        ],
+        "type": "object",
+        "properties": {
+          "averageScore": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "CardAssignment": {
         "required": [
           "cardId",
@@ -2283,6 +3103,94 @@
           }
         }
       },
+      "CatalogCardResponse": {
+        "required": [
+          "cardId",
+          "name",
+          "tier",
+          "edition"
+        ],
+        "type": "object",
+        "properties": {
+          "cardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "edition": {
+            "type": "string"
+          }
+        }
+      },
+      "CollectionCardResponse": {
+        "required": [
+          "cardId",
+          "name",
+          "castingTime",
+          "target",
+          "tier",
+          "effectText",
+          "drawCount",
+          "myRating",
+          "isCastEligible"
+        ],
+        "type": "object",
+        "properties": {
+          "cardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "castingTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "target": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tier": {
+            "type": "string"
+          },
+          "effectText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "drawCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "myRating": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isCastEligible": {
+            "type": "boolean"
+          }
+        }
+      },
       "CommandResponse": {
         "required": [
           "version"
@@ -2378,6 +3286,37 @@
           },
           "dice": {
             "type": "string"
+          }
+        }
+      },
+      "CupsMadeEntry": {
+        "required": [
+          "playerId",
+          "displayName",
+          "email",
+          "cupsMade"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "cupsMade": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -2583,6 +3522,17 @@
           }
         }
       },
+      "HasRollsResponse": {
+        "required": [
+          "hasAnyRolls"
+        ],
+        "type": "object",
+        "properties": {
+          "hasAnyRolls": {
+            "type": "boolean"
+          }
+        }
+      },
       "HeldCard": {
         "required": [
           "instanceId",
@@ -2674,6 +3624,38 @@
           }
         }
       },
+      "InDeckCardResponse": {
+        "required": [
+          "cardId",
+          "name",
+          "tier",
+          "target",
+          "castingTime",
+          "edition"
+        ],
+        "type": "object",
+        "properties": {
+          "cardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "castingTime": {
+            "type": "string"
+          },
+          "edition": {
+            "type": "string"
+          }
+        }
+      },
       "JsonObject": {
         "type": "object"
       },
@@ -2708,6 +3690,36 @@
           }
         }
       },
+      "LayerRollersResponse": {
+        "required": [
+          "layer",
+          "expectedRollerIds",
+          "rolledIds"
+        ],
+        "type": "object",
+        "properties": {
+          "layer": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expectedRollerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rolledIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "LogRequest": {
         "required": [
           "targetPlayerId",
@@ -2732,6 +3744,55 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LossPercentageEntry": {
+        "required": [
+          "playerId",
+          "displayName",
+          "email",
+          "roundsPlayed",
+          "roundsLost",
+          "lossPercentage"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "roundsPlayed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "roundsLost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "lossPercentage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -2817,6 +3878,37 @@
           },
           "noPreferenceSet": {
             "type": "boolean"
+          }
+        }
+      },
+      "ModifierPeakEntry": {
+        "required": [
+          "playerId",
+          "displayName",
+          "email",
+          "peakModifier"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "peakModifier": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -3110,6 +4202,63 @@
           }
         }
       },
+      "PlayerModifierResponse": {
+        "required": [
+          "playerId",
+          "modifier"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "modifier": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PlayerResponse": {
+        "required": [
+          "id",
+          "displayName",
+          "email",
+          "avatarUrl",
+          "isAdmin",
+          "isTest"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isAdmin": {
+            "type": "boolean"
+          },
+          "isTest": {
+            "type": "boolean"
+          }
+        }
+      },
       "ProxyRollRequest": {
         "required": [
           "playerId",
@@ -3370,6 +4519,75 @@
           }
         }
       },
+      "RecentRoundResponse": {
+        "required": [
+          "id",
+          "roomId",
+          "roomDate",
+          "status",
+          "startedAt",
+          "startedByDisplayName",
+          "startedByEmail",
+          "brewerDisplayName",
+          "brewerEmail",
+          "cupsMade"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedByEmail": {
+            "type": "string"
+          },
+          "brewerDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "brewerEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cupsMade": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "RecordDrawRequest": {
         "required": [
           "trigger"
@@ -3422,6 +4640,98 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "RoomAdjustmentEntry": {
+        "required": [
+          "adjustmentId",
+          "createdAt",
+          "delta",
+          "reason",
+          "actorId",
+          "actorDisplayName",
+          "actorEmail",
+          "targetId",
+          "targetDisplayName",
+          "targetEmail"
+        ],
+        "type": "object",
+        "properties": {
+          "adjustmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "actorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorEmail": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetEmail": {
+            "type": "string"
+          }
+        }
+      },
+      "RoomHistoryEntry": {
+        "required": [
+          "roomId",
+          "date",
+          "resolvedRoundCount"
+        ],
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "resolvedRoundCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
               "integer",
               "string"
             ],
@@ -3487,6 +4797,73 @@
             "additionalProperties": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RoomRoundEntry": {
+        "required": [
+          "roundId",
+          "resolvedAt",
+          "cupsMade",
+          "starterId",
+          "starterDisplayName",
+          "starterEmail",
+          "brewerId",
+          "brewerDisplayName",
+          "brewerEmail",
+          "hasProxyRoll",
+          "backfilled"
+        ],
+        "type": "object",
+        "properties": {
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "cupsMade": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "starterId": {
+            "type": "string"
+          },
+          "starterDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "starterEmail": {
+            "type": "string"
+          },
+          "brewerId": {
+            "type": "string"
+          },
+          "brewerDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "brewerEmail": {
+            "type": "string"
+          },
+          "hasProxyRoll": {
+            "type": "boolean"
+          },
+          "backfilled": {
+            "type": "boolean"
           }
         }
       },
@@ -3570,6 +4947,126 @@
           }
         }
       },
+      "RosterEntryResponse": {
+        "required": [
+          "playerId",
+          "displayName",
+          "email",
+          "avatarUrl",
+          "modifier",
+          "isTest"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifier": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isTest": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RoundsLostEntry": {
+        "required": [
+          "playerId",
+          "displayName",
+          "email",
+          "roundsLost"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "roundsLost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "RoundSummaryResponse": {
+        "required": [
+          "id",
+          "roomId",
+          "startedBy",
+          "status",
+          "startedAt",
+          "closedAt",
+          "currentLayer"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedBy": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "currentLayer": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ScoreRequest": {
         "required": [
           "score"
@@ -3601,6 +5098,20 @@
           }
         }
       },
+      "SetSettingsRequest": {
+        "required": [
+          "rollInputMode"
+        ],
+        "type": "object",
+        "properties": {
+          "rollInputMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SetTargetRequest": {
         "required": [
           "targetPlayerId"
@@ -3609,6 +5120,48 @@
         "properties": {
           "targetPlayerId": {
             "type": "string"
+          }
+        }
+      },
+      "SettingsResponse": {
+        "required": [
+          "rollInputMode"
+        ],
+        "type": "object",
+        "properties": {
+          "rollInputMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SetUsualDrinkRequest": {
+        "required": [
+          "milk",
+          "sugar",
+          "decaf"
+        ],
+        "type": "object",
+        "properties": {
+          "milk": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sugar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decaf": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -3726,6 +5279,21 @@
           }
         }
       },
+      "TestRoomResponse": {
+        "required": [
+          "roomId"
+        ],
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "TiedParticipantView": {
         "required": [
           "playerId",
@@ -3800,6 +5368,29 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "UsualDrinkResponse": {
+        "required": [
+          "drinkType",
+          "milk",
+          "sugar",
+          "decaf"
+        ],
+        "type": "object",
+        "properties": {
+          "drinkType": {
+            "type": "string"
+          },
+          "milk": {
+            "type": "string"
+          },
+          "sugar": {
+            "type": "string"
+          },
+          "decaf": {
+            "type": "boolean"
           }
         }
       },

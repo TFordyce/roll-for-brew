@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiClientFor, type ApiClient } from "@/lib/api/client";
 
 export type DrinkType = "tea" | "coffee";
 
@@ -14,39 +15,30 @@ export const SUGAR_OPTIONS: Sugar[] = ["None", "Sprinkle", "Half Tsp", "1 Tsp", 
 
 export type UsualDrink = { milk: Milk; sugar: Sugar; decaf: boolean };
 
+type ApiFactory = () => Pick<ApiClient, "getUsualDrinks" | "setMyUsualDrink">;
+const defaultApi = (supabase: SupabaseClient): ApiFactory => () => apiClientFor(supabase);
+
+/** Any player's Usuals: they are readable by everyone, like the round menu that shows them. */
 export async function getUsualDrinks(
   supabase: SupabaseClient,
   playerId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<Record<DrinkType, UsualDrink | null>> {
-  const { data, error } = await supabase
-    .from("usual_drinks")
-    .select("drink_type, milk, sugar, decaf")
-    .eq("player_id", playerId);
-
-  if (error) throw error;
-
   const result: Record<DrinkType, UsualDrink | null> = { tea: null, coffee: null };
-  for (const row of data ?? []) {
-    const drinkType = row.drink_type as DrinkType;
-    result[drinkType] = { milk: row.milk as Milk, sugar: row.sugar as Sugar, decaf: row.decaf as boolean };
+  for (const row of await api().getUsualDrinks(playerId)) {
+    result[row.drinkType as DrinkType] = { milk: row.milk as Milk, sugar: row.sugar as Sugar, decaf: row.decaf };
   }
   return result;
 }
 
+/** Sets the signed-in player's own Usual for one drink type. */
 export async function setUsualDrink(
   supabase: SupabaseClient,
-  playerId: string,
   drinkType: DrinkType,
   milk: Milk,
   sugar: Sugar,
   decaf: boolean,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<void> {
-  const { error } = await supabase
-    .from("usual_drinks")
-    .upsert(
-      { player_id: playerId, drink_type: drinkType, milk, sugar, decaf, updated_at: new Date().toISOString() },
-      { onConflict: "player_id,drink_type" },
-    );
-
-  if (error) throw error;
+  await api().setMyUsualDrink(drinkType, { milk, sugar, decaf });
 }

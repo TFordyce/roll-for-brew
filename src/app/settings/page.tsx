@@ -25,7 +25,7 @@ export default async function SettingsPage() {
     redirect("/login");
   }
 
-  const rollInputMode = await getRollInputMode(supabase, current.playerId);
+  const rollInputMode = await getRollInputMode(supabase);
   const usualDrinks = await getUsualDrinks(supabase, current.playerId);
   const isAdmin = await getIsAdmin(supabase, current.playerId);
   const adminModeEnabled = isAdmin ? await getAdminModeEnabled() : false;

@@ -62,17 +62,11 @@ export async function drawPendingSpellCardManual(
 
 export async function getSpellCardCatalog(
   supabase: SupabaseClient,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<{ cardId: string; name: string; tier: "common" | "rare" | "epic"; edition: "4th" }[]> {
-  const { data, error } = await supabase
-    .from("spell_cards")
-    .select("id, name, tier, edition")
-    .order("tier")
-    .order("name");
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    cardId: row.id as string,
-    name: row.name as string,
+  return (await api().getSpellCardCatalog()).map((row) => ({
+    cardId: row.cardId,
+    name: row.name,
     tier: row.tier as "common" | "rare" | "epic",
     edition: row.edition as "4th",
   }));
@@ -87,24 +81,18 @@ export type InDeckSpellCard = {
   edition: "4th";
 };
 
-export async function getInDeckSpellCards(supabase: SupabaseClient, roomId: string): Promise<InDeckSpellCard[]> {
-  const { data, error } = await supabase.rpc("get_in_deck_spell_cards", { p_room_id: roomId });
-  if (error) throw error;
-
-  return ((data ?? []) as {
-    card_id: string;
-    name: string;
-    tier: "common" | "rare" | "epic";
-    target: "SELF" | "OPPONENT" | "PLAYER" | "TABLE" | "CARD" | "WILD";
-    casting_time: "A" | "R";
-    edition: "4th";
-  }[]).map((row) => ({
-    cardId: row.card_id,
+export async function getInDeckSpellCards(
+  supabase: SupabaseClient,
+  roomId: string,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<InDeckSpellCard[]> {
+  return (await api().getInDeckSpellCards(roomId)).map((row) => ({
+    cardId: row.cardId,
     name: row.name,
-    tier: row.tier,
-    target: row.target,
-    castingTime: row.casting_time,
-    edition: row.edition,
+    tier: row.tier as InDeckSpellCard["tier"],
+    target: row.target as InDeckSpellCard["target"],
+    castingTime: row.castingTime as InDeckSpellCard["castingTime"],
+    edition: row.edition as InDeckSpellCard["edition"],
   }));
 }
 
@@ -134,31 +122,17 @@ export type SpellCollectionCard = {
 export async function getPlayerSpellCollection(
   supabase: SupabaseClient,
   playerId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<SpellCollectionCard[]> {
-  const { data, error } = await supabase.rpc("get_player_spell_collection", {
-    p_player_id: playerId,
-  });
-  if (error) throw error;
-
-  return ((data ?? []) as {
-    card_id: string;
-    name: string;
-    casting_time: "A" | "R" | null;
-    target: "SELF" | "OPPONENT" | "PLAYER" | "TABLE" | "CARD" | "WILD" | "CHOSEN_PLAYERS" | null;
-    tier: "common" | "rare" | "epic";
-    effect_text: string | null;
-    draw_count: number;
-    my_rating: number | null;
-    is_cast_eligible: boolean;
-  }[]).map((row) => ({
-    cardId: row.card_id,
+  return (await api().getPlayerSpellCollection(playerId)).map((row) => ({
+    cardId: row.cardId,
     name: row.name,
-    castingTime: row.casting_time,
-    target: row.target,
-    tier: row.tier,
-    effectText: row.effect_text,
-    drawCount: row.draw_count,
-    myRating: row.my_rating,
-    isCastEligible: row.is_cast_eligible,
+    castingTime: row.castingTime as SpellCollectionCard["castingTime"],
+    target: row.target as SpellCollectionCard["target"],
+    tier: row.tier as SpellCollectionCard["tier"],
+    effectText: row.effectText,
+    drawCount: Number(row.drawCount),
+    myRating: row.myRating === null ? null : Number(row.myRating),
+    isCastEligible: row.isCastEligible,
   }));
 }

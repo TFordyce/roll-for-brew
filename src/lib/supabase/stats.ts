@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apiClientFor, type ApiClient } from "@/lib/api/client";
 
 export type StatsWindow = "all_time" | "last_30_days";
 
@@ -54,83 +55,61 @@ export type RoomAdjustmentEntry = {
   targetEmail: string;
 };
 
+type ApiFactory = () => ApiClient;
+const defaultApi = (supabase: SupabaseClient): ApiFactory => () => apiClientFor(supabase);
+
+// The stats_* views stay in Postgres; the API reads them (#663).
 export async function getCupsMadeLeaderboard(
   supabase: SupabaseClient,
   window: StatsWindow,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<CupsMadeEntry[]> {
-  const { data, error } = await supabase
-    .from(window === "all_time" ? "stats_cups_made_all_time" : "stats_cups_made_last_30_days")
-    .select("player_id, display_name, email, cups_made")
-    .order("cups_made", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    playerId: row.player_id as string,
-    displayName: row.display_name as string | null,
-    email: row.email as string,
-    cupsMade: row.cups_made as number,
+  return (await api().getCupsMadeLeaderboard(window)).map((row) => ({
+    playerId: row.playerId,
+    displayName: row.displayName,
+    email: row.email,
+    cupsMade: Number(row.cupsMade),
   }));
 }
 
 export async function getRoundsLostLeaderboard(
   supabase: SupabaseClient,
   window: StatsWindow,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<RoundsLostEntry[]> {
-  const { data, error } = await supabase
-    .from(window === "all_time" ? "stats_rounds_lost_all_time" : "stats_rounds_lost_last_30_days")
-    .select("player_id, display_name, email, rounds_lost")
-    .order("rounds_lost", { ascending: true });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    playerId: row.player_id as string,
-    displayName: row.display_name as string | null,
-    email: row.email as string,
-    roundsLost: row.rounds_lost as number,
+  return (await api().getRoundsLostLeaderboard(window)).map((row) => ({
+    playerId: row.playerId,
+    displayName: row.displayName,
+    email: row.email,
+    roundsLost: Number(row.roundsLost),
   }));
 }
 
 export async function getLossPercentageLeaderboard(
   supabase: SupabaseClient,
   window: StatsWindow,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<LossPercentageEntry[]> {
-  const { data, error } = await supabase
-    .from(
-      window === "all_time" ? "stats_loss_percentage_all_time" : "stats_loss_percentage_last_30_days",
-    )
-    .select("player_id, display_name, email, rounds_played, rounds_lost, loss_percentage")
-    .order("loss_percentage", { ascending: true });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    playerId: row.player_id as string,
-    displayName: row.display_name as string | null,
-    email: row.email as string,
-    roundsPlayed: row.rounds_played as number,
-    roundsLost: row.rounds_lost as number,
-    lossPercentage: Number(row.loss_percentage),
+  return (await api().getLossPercentageLeaderboard(window)).map((row) => ({
+    playerId: row.playerId,
+    displayName: row.displayName,
+    email: row.email,
+    roundsPlayed: Number(row.roundsPlayed),
+    roundsLost: Number(row.roundsLost),
+    lossPercentage: Number(row.lossPercentage),
   }));
 }
 
 export async function getModifierPeakLeaderboard(
   supabase: SupabaseClient,
   window: StatsWindow,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<ModifierPeakEntry[]> {
-  const { data, error } = await supabase
-    .from(window === "all_time" ? "stats_modifier_peak_all_time" : "stats_modifier_peak_last_30_days")
-    .select("player_id, display_name, email, peak_modifier")
-    .order("peak_modifier", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    playerId: row.player_id as string,
-    displayName: row.display_name as string | null,
-    email: row.email as string,
-    peakModifier: row.peak_modifier as number,
+  return (await api().getModifierPeakLeaderboard(window)).map((row) => ({
+    playerId: row.playerId,
+    displayName: row.displayName,
+    email: row.email,
+    peakModifier: Number(row.peakModifier),
   }));
 }
 
@@ -165,75 +144,53 @@ export async function getPlayerStatsSnapshot(
   };
 }
 
-export async function getRoomHistory(supabase: SupabaseClient): Promise<RoomHistoryEntry[]> {
-  const { data, error } = await supabase
-    .from("stats_room_history")
-    .select("room_id, date, resolved_round_count")
-    .order("date", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    roomId: row.room_id as string,
-    date: row.date as string,
-    resolvedRoundCount: row.resolved_round_count as number,
+export async function getRoomHistory(
+  supabase: SupabaseClient,
+  api: ApiFactory = defaultApi(supabase),
+): Promise<RoomHistoryEntry[]> {
+  return (await api().getRoomHistory()).map((row) => ({
+    roomId: row.roomId,
+    date: row.date ?? "",
+    resolvedRoundCount: Number(row.resolvedRoundCount),
   }));
 }
 
 export async function getRoomRounds(
   supabase: SupabaseClient,
   roomId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<RoomRoundEntry[]> {
-  const { data, error } = await supabase
-    .from("stats_room_rounds")
-    .select(
-      "round_id, resolved_at, cups_made, starter_id, starter_display_name, starter_email, brewer_id, brewer_display_name, brewer_email, has_proxy_roll, backfilled",
-    )
-    .eq("room_id", roomId)
-    .order("resolved_at", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    roundId: row.round_id as string,
-    resolvedAt: row.resolved_at as string,
-    cupsMade: row.cups_made as number,
-    starterId: row.starter_id as string,
-    starterDisplayName: row.starter_display_name as string | null,
-    starterEmail: row.starter_email as string,
-    brewerId: row.brewer_id as string,
-    brewerDisplayName: row.brewer_display_name as string | null,
-    brewerEmail: row.brewer_email as string,
-    hasProxyRoll: row.has_proxy_roll as boolean,
-    backfilled: row.backfilled as boolean,
+  return (await api().getRoomRounds(roomId)).map((row) => ({
+    roundId: row.roundId,
+    resolvedAt: row.resolvedAt ?? "",
+    cupsMade: Number(row.cupsMade),
+    starterId: row.starterId,
+    starterDisplayName: row.starterDisplayName,
+    starterEmail: row.starterEmail,
+    brewerId: row.brewerId,
+    brewerDisplayName: row.brewerDisplayName,
+    brewerEmail: row.brewerEmail,
+    hasProxyRoll: row.hasProxyRoll,
+    backfilled: row.backfilled,
   }));
 }
 
 export async function getRoomAdjustments(
   supabase: SupabaseClient,
   roomId: string,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<RoomAdjustmentEntry[]> {
-  const { data, error } = await supabase
-    .from("stats_room_adjustments")
-    .select(
-      "adjustment_id, created_at, delta, reason, actor_id, actor_display_name, actor_email, target_id, target_display_name, target_email",
-    )
-    .eq("room_id", roomId)
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    adjustmentId: row.adjustment_id as string,
-    createdAt: row.created_at as string,
-    delta: row.delta as number,
-    reason: row.reason as string,
-    actorId: row.actor_id as string,
-    actorDisplayName: row.actor_display_name as string | null,
-    actorEmail: row.actor_email as string,
-    targetId: row.target_id as string,
-    targetDisplayName: row.target_display_name as string | null,
-    targetEmail: row.target_email as string,
+  return (await api().getRoomAdjustments(roomId)).map((row) => ({
+    adjustmentId: row.adjustmentId,
+    createdAt: row.createdAt ?? "",
+    delta: Number(row.delta),
+    reason: row.reason,
+    actorId: row.actorId,
+    actorDisplayName: row.actorDisplayName,
+    actorEmail: row.actorEmail,
+    targetId: row.targetId,
+    targetDisplayName: row.targetDisplayName,
+    targetEmail: row.targetEmail,
   }));
 }
 
@@ -241,28 +198,20 @@ export async function getBrewRatingAverage(
   supabase: SupabaseClient,
   playerId: string,
   window: StatsWindow,
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<number | null> {
-  const { data, error } = await supabase
-    .from(window === "all_time" ? "stats_brew_rating_all_time" : "stats_brew_rating_last_30_days")
-    .select("average_score")
-    .eq("player_id", playerId)
-    .maybeSingle();
-
-  if (error) throw error;
-
-  return data ? Number(data.average_score) : null;
+  const { averageScore } = await api().getBrewRatingAverage(playerId, window);
+  return averageScore === null ? null : Number(averageScore);
 }
 
 export async function getPlayerAvatars(
   supabase: SupabaseClient,
   playerIds: string[],
+  api: ApiFactory = defaultApi(supabase),
 ): Promise<Map<string, string | null>> {
   const uniqueIds = [...new Set(playerIds)];
   if (uniqueIds.length === 0) return new Map();
 
-  const { data, error } = await supabase.from("players").select("id, avatar_url").in("id", uniqueIds);
-
-  if (error) throw error;
-
-  return new Map((data ?? []).map((row) => [row.id as string, row.avatar_url as string | null]));
+  const rows = await api().listPlayers({ ids: uniqueIds });
+  return new Map(rows.map((row) => [row.id, row.avatarUrl]));
 }

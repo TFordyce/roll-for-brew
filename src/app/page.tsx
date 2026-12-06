@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
+import { getCurrentPlayer, getPlayer } from "@/lib/supabase/players";
 import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
 import { getHoldOwnDieUntilReveal } from "@/lib/supabase/diceLanding";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
@@ -23,25 +23,20 @@ export default async function HomePage() {
 
   const { playerId, user } = current;
 
-  const { data: player } = await supabase
-    .from("players")
-    .select("display_name, email, avatar_url")
-    .eq("id", playerId)
-    .maybeSingle();
-
-  const isAdmin = await getIsAdmin(supabase, playerId);
+  const player = await getPlayer(supabase, playerId);
+  const isAdmin = player?.isAdmin === true;
   const adminModeEnabled = isAdmin ? await getAdminModeEnabled() : false;
   const showAdminMenu = canAccessTestRoom({ isAdmin, adminModeEnabled });
   const holdOwnDieUntilReveal = await getHoldOwnDieUntilReveal();
 
   const { roomId, initialView } = await enterTodaysRoomAndLoadView(supabase);
-  const signOutName = player?.display_name ?? player?.email ?? user.email ?? "";
+  const signOutName = player?.displayName ?? player?.email ?? user.email ?? "";
   return (
     <RoomViewProvider roomId={roomId} initialView={initialView}>
       <RoomScreen
         variant="home"
         holdOwnDieUntilReveal={holdOwnDieUntilReveal}
-        raterInitials={initialsFrom(player?.display_name ?? null, player?.email ?? user.email ?? "")}
+        raterInitials={initialsFrom(player?.displayName ?? null, player?.email ?? user.email ?? "")}
         top={
           <>
             <ParallaxBackdrop playerId={playerId} />

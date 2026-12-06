@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiClientFor, type ApiClient } from "@/lib/api/client";
-import { unwrapJoinedPlayer } from "./playerRow";
 import { getRealPlayers, type RealPlayer } from "./players";
 
 export type RosterEntry = {
@@ -22,26 +21,16 @@ export async function enterTodaysRoom(
 export async function getRoomRoster(
   supabase: SupabaseClient,
   roomId: string,
+  api: () => Pick<ApiClient, "getRoomRoster"> = () => apiClientFor(supabase),
 ): Promise<RosterEntry[]> {
-  const { data, error } = await supabase
-    .from("room_players")
-    .select("player_id, modifier, players(display_name, email, avatar_url, is_test)")
-    .eq("room_id", roomId)
-    .order("modifier", { ascending: false });
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => {
-    const player = unwrapJoinedPlayer(row.players);
-    return {
-      playerId: row.player_id as string,
-      displayName: player?.display_name ?? null,
-      email: player?.email ?? "",
-      avatarUrl: player?.avatar_url ?? null,
-      modifier: row.modifier as number,
-      isTest: player?.is_test === true,
-    };
-  });
+  return (await api().getRoomRoster(roomId)).map((row) => ({
+    playerId: row.playerId,
+    displayName: row.displayName,
+    email: row.email,
+    avatarUrl: row.avatarUrl,
+    modifier: Number(row.modifier),
+    isTest: row.isTest,
+  }));
 }
 
 export async function getAbsentRealPlayers(
@@ -53,8 +42,9 @@ export async function getAbsentRealPlayers(
   return players.filter((p) => !presentIds.has(p.id));
 }
 
-export async function getTestRoomId(supabase: SupabaseClient): Promise<string | null> {
-  const { data, error } = await supabase.from("rooms").select("id").eq("is_test", true).maybeSingle();
-  if (error) throw error;
-  return (data?.id as string | undefined) ?? null;
+export async function getTestRoomId(
+  supabase: SupabaseClient,
+  api: () => Pick<ApiClient, "getTestRoom"> = () => apiClientFor(supabase),
+): Promise<string | null> {
+  return (await api().getTestRoom()).roomId;
 }
