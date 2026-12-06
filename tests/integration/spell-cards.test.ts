@@ -78,10 +78,8 @@ describe.skipIf(!hasAnonTestEnv)("spell cards: catalog, draw/hold/swap, pre-roll
     const { data: castId, error: castError } = await castCardAs(casterClient, roundId);
     expect(castError).toBeNull();
 
-    const { data: pending } = await casterClient.rpc("get_my_pending_casts", {
-      p_round_id: roundId,
-    });
-    expect(pending).toEqual([{ cast_id: castId, card_name: "Milky Brew", target: "OPPONENT" }]);
+    const { data: pending } = await admin.from("spell_casts").select("id").eq("id", castId).eq("target_pending", true);
+    expect(pending).toEqual([{ id: castId }]);
 
     await declareInAs(casterClient, roundId);
     const { error: closeError } = await closeRoundAs(roundId);

@@ -5,9 +5,9 @@ import {
   createTestCleanup,
   forceHold,
   hasAnonTestEnv,
+  liveCourageTokens,
   seedDedicatedRoom,
   signUpSignInAndEnterRoom,
-  closeRoundAs,
   declareInAs,
   startRoundAs,
   castCardAs,
@@ -119,24 +119,7 @@ describe.skipIf(!hasAnonTestEnv)("Liquid Courage (issue #439)", () => {
     return { giver: giver!, recipient: recipient!, others, giftRound, castId };
   }
 
-  async function seedRoll(roundId: string, playerId: string, value: number, discarded: number | null = null) {
-    const { error } = await admin.from("rolls").insert({
-      round_id: roundId,
-      player_id: playerId,
-      layer: 0,
-      value,
-      discarded_value: discarded,
-      input_mode: "manual",
-      modifier_snapshot: 0,
-    });
-    expect(error).toBeNull();
-  }
-
-  async function unspent(roundId: string, playerId: string) {
-    const { data, error } = await admin.rpc("_unspent_courage_tokens", { p_round_id: roundId, p_player_id: playerId });
-    expect(error).toBeNull();
-    return data as { effect_id: string; source_cast_id: string }[];
-  }
+  const unspent = liveCourageTokens;
 
   // ==========================================================================
   // The gift
@@ -186,12 +169,7 @@ describe.skipIf(!hasAnonTestEnv)("Liquid Courage (issue #439)", () => {
     // The live round is the 3rd they take part in.
     const roundId = await startRound(giver, [recipient]);
     expect(await unspent(roundId, recipient.googleSub)).toHaveLength(1);
-
-    const { data: badges, error } = await recipient.client.rpc("get_room_active_effects", { p_room_id: room });
-    expect(error).toBeNull();
-    expect(badges).toContainEqual(
-      expect.objectContaining({ target_player_id: recipient.googleSub, card_name: "Liquid Courage", rounds_remaining: 1 }),
-    );
+    // The badge's rounds-left (1) is the C# room view's now: ViewerReadsTests (#665).
   });
 
   it("expires after the recipient's 3rd round of taking part", async () => {
@@ -228,17 +206,6 @@ describe.skipIf(!hasAnonTestEnv)("Liquid Courage (issue #439)", () => {
   // ==========================================================================
   // Detox
   // ==========================================================================
-
-  it("Greater Detox is offered an unspent token", async () => {
-    const { giver, recipient, others } = await gift("detox", ["detoxer"]);
-    const detoxer = others[0]!;
-    const roundId = await startRound(giver, [recipient, detoxer]);
-    const [token] = await unspent(roundId, recipient.googleSub);
-
-    await forceHold(admin, detoxer.googleSub, "Greater Detox");
-    const { data: offered } = await detoxer.client.rpc("get_dispellable_active_effects", { p_round_id: roundId });
-    expect((offered as { effect_id: string }[]).map((r) => r.effect_id)).toContain(token!.effect_id);
-  });
 
   // ==========================================================================
   // Replay, stacking

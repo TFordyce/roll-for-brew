@@ -29,51 +29,17 @@ describe.skipIf(!hasAnonTestEnv)("usual_drinks", () => {
     return signUpSignInAndEnterRoom(admin, cleanup, label);
   }
 
-  it("upserts and reads back the caller's own Usual row directly under RLS", async () => {
-    const player = await signUp("usual-own-row");
-
-    const { error: insertError } = await player.client
-      .from("usual_drinks")
-      .insert({ player_id: player.googleSub, drink_type: "tea", milk: "Oat", sugar: "1 Tsp" });
-    expect(insertError).toBeNull();
-
-    const { data: row, error: readError } = await player.client
-      .from("usual_drinks")
-      .select("milk, sugar, decaf")
-      .eq("player_id", player.googleSub)
-      .eq("drink_type", "tea")
-      .single();
-    expect(readError).toBeNull();
-    // decaf defaults false when omitted from the insert (0063_usual_drinks_decaf.sql).
-    expect(row).toEqual({ milk: "Oat", sugar: "1 Tsp", decaf: false });
-
-    const { error: updateError } = await player.client
-      .from("usual_drinks")
-      .update({ milk: "Dairy", sugar: "None", decaf: true })
-      .eq("player_id", player.googleSub)
-      .eq("drink_type", "tea");
-    expect(updateError).toBeNull();
-
-    const { data: updatedRow } = await player.client
-      .from("usual_drinks")
-      .select("milk, sugar, decaf")
-      .eq("player_id", player.googleSub)
-      .eq("drink_type", "tea")
-      .single();
-    expect(updatedRow).toEqual({ milk: "Dairy", sugar: "None", decaf: true });
-  });
-
   it("tea and coffee Usuals are independent rows for the same player, including decaf", async () => {
     const player = await signUp("usual-independent");
 
-    await player.client
+    await admin
       .from("usual_drinks")
       .insert({ player_id: player.googleSub, drink_type: "tea", milk: "Dairy", sugar: "1 Tsp", decaf: true });
-    await player.client
+    await admin
       .from("usual_drinks")
       .insert({ player_id: player.googleSub, drink_type: "coffee", milk: "Soy", sugar: "None", decaf: false });
 
-    const { data: rows } = await player.client
+    const { data: rows } = await admin
       .from("usual_drinks")
       .select("drink_type, milk, sugar, decaf")
       .eq("player_id", player.googleSub)
@@ -84,62 +50,20 @@ describe.skipIf(!hasAnonTestEnv)("usual_drinks", () => {
     ]);
   });
 
-  it("is world-readable: a different player can read the row, but not write it (RLS)", async () => {
-    const [owner, other] = await Promise.all([
-      signUp("usual-rls-owner"),
-      signUp("usual-rls-other"),
-    ]);
-
-    await owner.client
-      .from("usual_drinks")
-      .insert({ player_id: owner.googleSub, drink_type: "tea", milk: "Oat", sugar: "Sprinkle" });
-
-    const { data: readRow, error: readError } = await other.client
-      .from("usual_drinks")
-      .select("milk, sugar")
-      .eq("player_id", owner.googleSub)
-      .eq("drink_type", "tea")
-      .single();
-    expect(readError).toBeNull();
-    expect(readRow).toEqual({ milk: "Oat", sugar: "Sprinkle" });
-
-    const { error: writeError } = await other.client
-      .from("usual_drinks")
-      .update({ milk: "None", sugar: "None" })
-      .eq("player_id", owner.googleSub)
-      .eq("drink_type", "tea");
-    // RLS silently matches zero rows rather than raising -- confirm the
-    // owner's row is untouched instead of asserting on writeError alone.
-    expect(writeError).toBeNull();
-
-    const { data: unchangedRow } = await admin
-      .from("usual_drinks")
-      .select("milk, sugar")
-      .eq("player_id", owner.googleSub)
-      .eq("drink_type", "tea")
-      .single();
-    expect(unchangedRow).toEqual({ milk: "Oat", sugar: "Sprinkle" });
-
-    const { error: insertAsOtherError } = await other.client
-      .from("usual_drinks")
-      .insert({ player_id: owner.googleSub, drink_type: "coffee", milk: "Dairy", sugar: "None" });
-    expect(insertAsOtherError).not.toBeNull();
-  });
-
   it("rejects an invalid milk/sugar enum value", async () => {
     const player = await signUp("usual-invalid-enum");
 
-    const { error: milkError } = await player.client
+    const { error: milkError } = await admin
       .from("usual_drinks")
       .insert({ player_id: player.googleSub, drink_type: "tea", milk: "Almond", sugar: "None" });
     expect(milkError).not.toBeNull();
 
-    const { error: sugarError } = await player.client
+    const { error: sugarError } = await admin
       .from("usual_drinks")
       .insert({ player_id: player.googleSub, drink_type: "tea", milk: "Dairy", sugar: "Extra Sweet" });
     expect(sugarError).not.toBeNull();
 
-    const { error: drinkTypeError } = await player.client
+    const { error: drinkTypeError } = await admin
       .from("usual_drinks")
       .insert({ player_id: player.googleSub, drink_type: "juice", milk: "Dairy", sugar: "None" });
     expect(drinkTypeError).not.toBeNull();
@@ -161,6 +85,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     return signUpSignInAndEnterRoom(admin, cleanup, label);
   }
 
+  // Seeded as the service role: the API writes Usuals now, and #665 dropped the own-row RLS policies.
   async function setUsual(
     player: { client: SupabaseClient; googleSub: string },
     drinkType: "tea" | "coffee",
@@ -168,7 +93,7 @@ describe.skipIf(!hasAnonTestEnv)("round_menu", () => {
     sugar: string,
     decaf = false,
   ) {
-    const { error } = await player.client
+    const { error } = await admin
       .from("usual_drinks")
       .insert({ player_id: player.googleSub, drink_type: drinkType, milk, sugar, decaf });
     if (error) throw error;

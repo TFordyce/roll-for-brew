@@ -3,14 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createTestAdminClient,
   createTestCleanup,
-  forceHold,
   hasAnonTestEnv,
-  seedDedicatedRoom,
-  seedPastRound,
-  signUpSignInAndEnterRoom,
-  declareInAs,
-  startRoundAs,
-  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #426 (spec #401, design #380):
@@ -34,30 +27,6 @@ describe.skipIf(!hasAnonTestEnv)("Last Drip: previous round's highest roller bre
 
   afterEach(() => cleanup.run());
 
-  type Player = Awaited<ReturnType<typeof signUpSignInAndEnterRoom>>;
-
-  /** Signs up the players into their own room, so no other test's rounds count as "previous". */
-  async function players<const L extends readonly string[]>(...labels: L): Promise<{ [K in keyof L]: Player }> {
-    const ps = await Promise.all(labels.map((l) => signUpSignInAndEnterRoom(admin, cleanup, `ld-${l}`)));
-    const roomId = await seedDedicatedRoom(
-      admin,
-      cleanup,
-      ps.map((p) => p.googleSub),
-    );
-    return ps.map((p) => ({ ...p, roomId })) as { [K in keyof L]: Player };
-  }
-
-  async function openRound(starter: Player, others: Player[]): Promise<string> {
-    const { data: roundId, error } = await startRoundAs(starter.client, starter.roomId);
-    expect(error).toBeNull();
-    cleanup.trackRound(roundId as string);
-    for (const o of others) {
-      const { error: dErr } = await declareInAs(o.client, roundId);
-      expect(dErr).toBeNull();
-    }
-    return roundId as string;
-  }
-
   it("is un-benched: the card is in the deck and carries a prev_round_highest override with no gain", async () => {
     const { data: card, error } = await admin
       .from("spell_cards")
@@ -80,55 +49,4 @@ describe.skipIf(!hasAnonTestEnv)("Last Drip: previous round's highest roller bre
   });
 
   // Issue #470: the cast-time notice reads _last_drip_target for the open round.
-  describe("get_last_drip_preview", () => {
-    async function preview(p: Player, roundId: string) {
-      const { data, error } = await p.client.rpc("get_last_drip_preview", { p_round_id: roundId });
-      expect(error).toBeNull();
-      return data as { target_player_id: string | null; reason: string | null; passed_over: unknown[] } | null;
-    }
-
-    it("names the substitute, and who was passed over, while the previous winner is currently exempt", async () => {
-      const [caster, exempt, second] = await players("pv-caster", "pv-exempt", "pv-second");
-      await seedPastRound(admin, cleanup, caster.roomId, [
-        { playerId: exempt.googleSub, value: 19 },
-        { playerId: second.googleSub, value: 12 },
-        { playerId: caster.googleSub, value: 5 },
-      ]);
-      const roundId = await openRound(caster, [exempt, second]);
-      await forceHold(admin, exempt.googleSub, "Tea Cosy");
-      const { error } = await castCardAs(exempt.client, roundId);
-      expect(error).toBeNull();
-      await forceHold(admin, caster.googleSub, "Last Drip");
-
-      expect(await preview(caster, roundId)).toEqual({
-        target_player_id: second.googleSub,
-        reason: null,
-        passed_over: [{ player_id: exempt.googleSub, reason: "roll_exempt" }],
-      });
-    });
-
-    it("names the previous winner plainly when they qualify", async () => {
-      const [caster, winner] = await players("pq-caster", "pq-winner");
-      await seedPastRound(admin, cleanup, caster.roomId, [
-        { playerId: winner.googleSub, value: 19 },
-        { playerId: caster.googleSub, value: 5 },
-      ]);
-      const roundId = await openRound(caster, [winner]);
-      await forceHold(admin, caster.googleSub, "Last Drip");
-
-      expect(await preview(caster, roundId)).toEqual({
-        target_player_id: winner.googleSub,
-        reason: null,
-        passed_over: [],
-      });
-    });
-
-    it("is null for a player not holding Last Drip", async () => {
-      const [caster, other] = await players("pn-caster", "pn-other");
-      const roundId = await openRound(caster, [other]);
-      await forceHold(admin, caster.googleSub, "Last Drip");
-
-      expect(await preview(other, roundId)).toBeNull();
-    });
-  });
 });

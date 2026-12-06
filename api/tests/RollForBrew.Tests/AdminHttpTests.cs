@@ -124,7 +124,7 @@ public class AdminHttpTests(ApiHost api) : IClassFixture<ApiHost>
     [Fact]
     public async Task Acting_As_never_makes_a_puppet_the_admin_check()
     {
-        // current_player_id() with no round or room ignores the pointer, so the admin stays the
+        // CurrentPlayerId() with no round or room ignores the pointer, so the admin stays the
         // real caller: an admin acting as a non-admin still passes.
         var admin = await User("admin", admin: true);
         var puppet = await User("puppet");

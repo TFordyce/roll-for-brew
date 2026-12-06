@@ -7,7 +7,6 @@ import {
   forceHold,
   hasAnonTestEnv,
   roundModifierEffects,
-  seedActiveEffect,
   signUpSignInAndEnterRoom,
   declareInAs,
   startRoundAs,
@@ -36,52 +35,6 @@ describe.skipIf(!hasAnonTestEnv)("spell active effects: persistence, expiry, and
   function signUp(label: string) {
     return signUpSignInAndEnterRoom(admin, cleanup, label);
   }
-
-  /**
-   * Seeds a Common-tier, positive-polarity persistent active effect. #312
-   * retired `hidden_modifier` and deleted Cloud of Cream's effect row (its
-   * surviving mechanic — targeting skip — is Tier A primitive 5, a later
-   * ticket), so no castable Common-tier persistent card remains. The tests
-   * below only exercise the spell_active_effects reader / dispel RPCs, not a
-   * card's cast->record path (covered by the Caffeine Crash test above), so
-   * seedActiveEffect stands the row up directly — card_id still points at
-   * Cloud of Cream for a stable card_name / tier / polarity, and the source
-   * cast it now requires (#310) lands in its own prior resolved round.
-   */
-  async function seedCommonActiveEffect(roomId: string, playerId: string) {
-    const { effectId } = await seedActiveEffect(admin, cleanup, {
-      roomId,
-      targetPlayerId: playerId,
-      casterId: playerId,
-      cardName: "Cloud of Cream",
-      effectKind: "flat_modifier",
-      effectParams: {},
-      roundsRemaining: 2,
-    });
-    return effectId;
-  }
-
-  it("roster badges (get_room_active_effects) show a positive-polarity badge for the caster's own Cloud of Cream", async () => {
-    const caster = await signUp("cloud-caster");
-    await seedCommonActiveEffect(caster.roomId, caster.googleSub);
-
-    const { data: badges, error: badgesError } = await caster.client.rpc("get_room_active_effects", {
-      p_room_id: caster.roomId,
-    });
-    expect(badgesError).toBeNull();
-    // Room-wide RPC (get_room_active_effects): filter to this test's own
-    // target before asserting exact contents (issue #147).
-    expect(byTarget(badges as { target_player_id: string }[], caster.googleSub)).toEqual([
-      {
-        effect_id: expect.any(String),
-        target_player_id: caster.googleSub,
-        card_name: "Cloud of Cream",
-        tier: "common",
-        polarity: "positive",
-        rounds_remaining: 2,
-      },
-    ]);
-  });
 
   it("negating the originating cast re-projects a persistent effect away (#310)", async () => {
     const [caster, target] = await Promise.all([signUp("negate-caster"), signUp("negate-target")]);
