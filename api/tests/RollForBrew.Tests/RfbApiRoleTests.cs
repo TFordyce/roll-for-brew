@@ -76,6 +76,9 @@ public class RfbApiRoleTests : IAsyncLifetime
             "get_pending_spell_draw", "get_player_spell_collection", "get_round_layer_history",
             "get_tea_maker_override", "get_todays_modifiers", "player_has_eligible_spell_cast",
             "rebuild_active_effects_projection", "round_has_any_rolls", "round_layer_zero_reaction_window_exists",
+            "open_reaction_window", "attach_pre_roll_forced_reroll_casts", "attach_pre_roll_roll_pair_transform_casts",
+            "close_reaction_window", "count_eligible_reaction_holders", "_is_reaction_source",
+            "holds_usable_reaction_card", "_rr_finish_compelled_cast",
         })
             Assert.False(await Flag($"select exists (select 1 from pg_proc where proname = '{name}' and pronamespace = 'public'::regnamespace)"), name);
     }
@@ -122,7 +125,6 @@ public class RfbApiRoleTests : IAsyncLifetime
         foreach (var bridge in new[]
         {
             "record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)",
-            "_rr_finish_compelled_cast(uuid, text, uuid, uuid)", "attach_pre_roll_forced_reroll_casts(uuid, uuid)",
         })
             Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
     }
@@ -130,8 +132,9 @@ public class RfbApiRoleTests : IAsyncLifetime
     [Fact]
     public async Task Role_has_execute_on_the_admin_bridges()
     {
-        foreach (var bridge in new[] { "_rr_recompute_modifier_cache(uuid, text)", "_lock_next_draw_mark(text)" })
-            Assert.True(await Flag($"select has_function_privilege('rfb_api', 'public.{bridge}', 'execute')"), bridge);
+        Assert.True(await Flag("select has_function_privilege('rfb_api', 'public._lock_next_draw_mark(text)', 'execute')"));
+        // #664: Round Deletion recomputes in C#; the SQL stays only for _rr_scrap_round.
+        Assert.False(await Flag("select has_function_privilege('rfb_api', 'public._rr_recompute_modifier_cache(uuid, text)', 'execute')"));
     }
 
     [Fact]

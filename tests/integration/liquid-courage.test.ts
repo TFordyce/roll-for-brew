@@ -165,23 +165,6 @@ describe.skipIf(!hasAnonTestEnv)("Liquid Courage (issue #439)", () => {
   // Prompted with no Reaction card; spend once; the d6 lands
   // ==========================================================================
 
-  it("a token is not a Reaction Source in a tie-break window", async () => {
-    const { giver, recipient } = await gift("tiebreak");
-    const roundId = await startRound(giver, [recipient]);
-    const { error } = await closeRoundAs(roundId);
-    expect(error).toBeNull();
-    await seedRoll(roundId, recipient.googleSub, 10);
-    await seedRoll(roundId, giver.googleSub, 13);
-    await admin.from("rounds").update({ current_layer: 1 }).eq("id", roundId);
-
-    const { data: count, error: cErr } = await admin.rpc("_is_reaction_source", {
-      p_round_id: roundId,
-      p_player_id: recipient.googleSub,
-    });
-    expect(cErr).toBeNull();
-    expect(count).toBe(false);
-  });
-
   // ==========================================================================
   // Skip vote
   // ==========================================================================

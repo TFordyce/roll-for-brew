@@ -290,8 +290,9 @@ export function drawCardAs(client: SupabaseClient, trigger: "nat1" | "nat20"): P
  * Casts `client`'s held Action card pre-roll (#557 dropped `cast_spell_card`). Like `startRoundAs`, this writes as
  * the service role with no rule checks, and only for a card the generic `spell_card_effects` loop handles (no
  * CHOSEN_PLAYERS, no by-name card). It writes the rows the API's loop writes, through the same bridges:
- * `record_active_effect_if_persistent` projects each targeted row, `_rr_finish_compelled_cast` runs Brewmageddon's
- * bookkeeping. An OPPONENT card with no `targetPlayerId` is deferred (`target_pending`). Returns the first cast id.
+ * `record_active_effect_if_persistent` projects each targeted row. Brewmageddon's bookkeeping runs as the API's
+ * `LayerReadiness.FinishCompelledCast` does it (#664 dropped `_rr_finish_compelled_cast`): an outstanding compulsion
+ * (`_compelled_outstanding`) fans the card's placeholders out, then every row is stamped `compelled_by`. An OPPONENT card with no `targetPlayerId` is deferred (`target_pending`). Returns the first cast id.
  */
 export function castCardAs(
   client: SupabaseClient,
@@ -389,21 +390,40 @@ export function castCardAs(
       }
     }
 
-    const { data: castId, error: finishErr } = await admin.rpc("_rr_finish_compelled_cast", {
-      p_round_id: roundId,
-      p_player_id: casterId,
-      p_card_instance_id: held.id,
-      p_cast_id: firstCastId,
-    });
-    if (finishErr) throw finishErr;
-    return castId as string;
+    const { data: outstanding, error: outErr } = await admin.rpc("_compelled_outstanding", { p_round_id: roundId });
+    if (outErr) throw outErr;
+    const owed = (outstanding as { player_id: string; card_instance_id: string; brewmageddon_cast_id: string }[]).find(
+      (o) => o.player_id === casterId && o.card_instance_id === held.id,
+    );
+    if (owed) {
+      const { error: fanErr } = await admin.rpc("_fan_out_table_placeholder_casts", {
+        p_round_id: roundId,
+        p_card_instance_id: held.id,
+      });
+      if (fanErr) throw fanErr;
+      const { data: rows, error: rowsErr } = await admin
+        .from("spell_casts")
+        .select("id, cast_inputs")
+        .eq("round_id", roundId)
+        .eq("card_instance_id", held.id)
+        .eq("caster_id", casterId);
+      if (rowsErr) throw rowsErr;
+      for (const row of rows as { id: string; cast_inputs: Record<string, unknown> | null }[]) {
+        const { error } = await admin
+          .from("spell_casts")
+          .update({ cast_inputs: { ...(row.cast_inputs ?? {}), compelled_by: owed.brewmageddon_cast_id } })
+          .eq("id", row.id);
+        if (error) throw error;
+      }
+    }
+    return firstCastId as string;
   });
 }
 
 /**
  * Names a deferred cast's target after declarations close (#557 dropped `set_spell_cast_target`), as the API does:
  * the cast row gets the target, a cast named while the layer-0 Reaction Window is open is attached to it
- * (`attach_pre_roll_forced_reroll_casts`), and the row is projected through `record_active_effect_if_persistent`.
+ * (the API's `AttachPreRollForcedRerolls`; #664 dropped the SQL), and the row is projected through `record_active_effect_if_persistent`.
  */
 export function setCastTargetAs(castId: string, targetPlayerId: string): Promise<SeedResult<null>> {
   return seeded(async () => {
@@ -424,10 +444,14 @@ export function setCastTargetAs(castId: string, targetPlayerId: string): Promise
       .maybeSingle();
     if (winErr) throw winErr;
     if (window) {
-      const { error } = await admin.rpc("attach_pre_roll_forced_reroll_casts", {
-        p_round_id: cast.round_id,
-        p_window_id: window.id,
-      });
+      const { error } = await admin
+        .from("spell_casts")
+        .update({ reaction_window_id: window.id })
+        .eq("round_id", cast.round_id)
+        .eq("effect_kind", "forced_reroll")
+        .is("reaction_window_id", null)
+        .eq("target_pending", false)
+        .eq("negated", false);
       if (error) throw error;
     }
     const one = <T>(v: T | T[]) => (Array.isArray(v) ? v[0]! : v);
