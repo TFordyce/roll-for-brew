@@ -150,6 +150,19 @@ internal static class WritePersister
             values (@window, @poll, @player)
             on conflict (window_id, poll_round, player_id) do nothing
             """, ct, ("window", w.WindowId), ("poll", w.PollRound), ("player", w.PlayerId)),
+        OpenReactionWindow w => Run(s, """
+            with win as (insert into public.spell_reaction_windows (round_id, layer) values (@round, @layer) returning id)
+            update public.spell_casts sc set reaction_window_id = win.id
+              from win
+             where @layer = 0 and sc.round_id = @round
+               and sc.effect_kind in ('forced_reroll', 'roll_pair_transform')
+               and sc.reaction_window_id is null and sc.target_pending = false and sc.negated = false
+            """, ct, ("round", w.RoundId), ("layer", w.Layer)),
+        AttachPreRollForcedRerolls w => Run(s, """
+            update public.spell_casts set reaction_window_id = @window
+             where round_id = @round and effect_kind = 'forced_reroll'
+               and reaction_window_id is null and target_pending = false and negated = false
+            """, ct, ("round", w.RoundId), ("window", w.WindowId)),
         CloseReactionWindow w => Run(s,
             "update public.spell_reaction_windows set status = 'closed', closed_at = now() where id = @window",
             ct, ("window", w.WindowId)),

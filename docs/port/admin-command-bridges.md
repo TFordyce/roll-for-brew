@@ -24,8 +24,8 @@ Two write helpers stay in SQL. C# calls them as bridges inside the API transacti
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `_lock_next_draw_mark(text)` | `0170` | allocation, to warn on or spend a live Stale Biscuit mark | `_land_drawn_instance` (itself a slice-4 bridge) | `_land_drawn_instance` is ported (#570 sweep) |
-| `_rr_recompute_modifier_cache(uuid, text)` | `0176` | Round Deletion, per affected player after the cascade | `_rr_scrap_round` (Round replay, a slice-3 bridge) | `_rr_scrap_round` is ported (#570 sweep) |
+| `_lock_next_draw_mark(text)` | `0170` | allocation, to warn on or spend a live Stale Biscuit mark | `_land_drawn_instance` (itself a slice-4 bridge) | `_land_drawn_instance` is ported. **Kept at #664**: the SQL must stay for `_land_drawn_instance`, and a C# copy would need every mark room's active effects plus the same lock-and-retry, so it goes with that port |
+| `_rr_recompute_modifier_cache(uuid, text)` | `0176` | Round Deletion, per affected player after the cascade | `_rr_scrap_round` (Round replay, a slice-3 bridge) | **C# caller ported at #664** (`ModAdjReads.Sums`, then one update). The SQL stays for `_rr_scrap_round` |
 
 `_rr_recompute_modifier_cache` is security definer, so its callees (`_rr_base_modifier`, `_rr_spell_modifier_delta`) need no grant. `current_player_id` is the standing Acting As bridge. Revoke each grant along with its bridge.
 

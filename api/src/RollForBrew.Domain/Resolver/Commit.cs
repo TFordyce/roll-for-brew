@@ -70,6 +70,13 @@ public sealed record InsertReactionPasses(Guid WindowId, int PollRound, IReadOnl
 public sealed record InsertSkipVote(Guid WindowId, int PollRound, string PlayerId) : Write;
 /// <summary>close_reaction_window: the window closes now.</summary>
 public sealed record CloseReactionWindow(Guid WindowId) : Write;
+/// <summary>open_reaction_window's insert (#664): a new open window for the Layer. At Layer 0 it also attaches the
+/// round's targeted, unattached, unnegated pre-roll <c>forced_reroll</c> and <c>roll_pair_transform</c> casts, so the
+/// window's resolution applies them. Whether it closes at once is decided on the reloaded snapshot.</summary>
+public sealed record OpenReactionWindow(Guid RoundId, int Layer) : Write;
+/// <summary>attach_pre_roll_forced_reroll_casts (#664): a deferred forced reroll named while the Layer-0 window is open
+/// joins that window.</summary>
+public sealed record AttachPreRollForcedRerolls(Guid RoundId, Guid WindowId) : Write;
 /// <summary>A chaining bump: a new poll round, with its clock restarted.</summary>
 public sealed record BumpReactionPoll(Guid WindowId) : Write;
 

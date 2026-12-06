@@ -280,7 +280,7 @@ public class StallCheckTests
 
         // The second pass is AdvanceRound's: here the Layer opens its window (a bridge).
         var second = enforcement.Decide(Snapshot(rolls: AllRolled()));
-        Assert.Contains(second.Writes, w => w is Bridge { Function: "open_reaction_window" });
+        Assert.Contains(second.Writes, w => w is OpenReactionWindow);
         Assert.IsType<ReleaseStalledHolds>(second.Result);
     }
 

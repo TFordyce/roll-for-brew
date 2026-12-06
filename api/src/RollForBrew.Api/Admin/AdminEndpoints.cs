@@ -1,6 +1,7 @@
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Api.ModifierAdjustments;
 using RollForBrew.Api.RoundCommands;
 using RollForBrew.Domain.Commands;
 
@@ -278,8 +279,13 @@ public static class AdminEndpoints
             ("actor", caller), ("reason", trimmed), ("brewer", (object?)brewer ?? DBNull.Value), ("gain", reverted));
         await Exec(s, ct, "delete from public.rounds where id = @id", ("id", roundId));
 
+        // _rr_recompute_modifier_cache (ported at #664): the cache goes back to what the remaining history sums to.
         foreach (var player in affected)
-            await Exec(s, ct, "select public._rr_recompute_modifier_cache(@room, @player)", ("room", room), ("player", player));
+        {
+            var parts = await ModAdjReads.Sums(s, room, player, ct);
+            await Exec(s, ct, "update public.room_players set modifier = @value where room_id = @room and player_id = @player",
+                ("room", room), ("player", player), ("value", parts.CupsMade + parts.Adjustments + parts.SpellEffects));
+        }
         return await s.BumpAndAnnounce(room, Announce.BestEffort, ct);
     }
 

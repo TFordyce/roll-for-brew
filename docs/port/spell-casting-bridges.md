@@ -31,8 +31,8 @@ Three write helpers stay in SQL, called as bridges inside the API transaction, b
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
 | `record_active_effect_if_persistent(uuid, text, text, uuid, text, jsonb, uuid)` | `0172`, `0180` (service_role) | the cast (generic rows, Bitter Leech), naming a target | `_fan_out_table_placeholder_casts`, `rebuild_active_effects_projection` | its last SQL caller is ported |
-| `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172`, `0180` (service_role) | every cast and dispel | none (`0179` dropped `cast_reaction_spell_card`) | #570 ports it |
-| `attach_pre_roll_forced_reroll_casts(uuid, uuid)` | `0172`, `0180` (service_role) | naming a target while the layer-0 window is open | `open_reaction_window` (a bridge of AdvanceRound) | `open_reaction_window` is ported |
+| `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172`, `0180` (service_role) | every cast and dispel | none (`0179` dropped `cast_reaction_spell_card`) | **ported at #664**: `LayerReadiness.FinishCompelledCast`, which still calls `_fan_out_table_placeholder_casts` as a bridge |
+| `attach_pre_roll_forced_reroll_casts(uuid, uuid)` | `0172`, `0180` (service_role) | naming a target while the layer-0 window is open | `open_reaction_window` (a bridge of AdvanceRound) | **ported at #664**: the `AttachPreRollForcedRerolls` write |
 
 All three are security definer, so their own callees (`_rr_ward_wards_ward`, `_compelled_outstanding`, `_fan_out_table_placeholder_casts`) need no grant. Revoke each grant along with its bridge.
 

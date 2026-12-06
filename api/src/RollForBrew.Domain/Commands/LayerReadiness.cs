@@ -118,9 +118,36 @@ public static class LayerReadiness
 
     private static List<string> OwedCompelledActions(EvalContext ctx, List<ClrRow> clr) => OwedCompelled(ctx, clr, "A");
 
-    private static List<string> OwedCompelled(EvalContext ctx, List<ClrRow> clr, string castingTime)
+    private static List<string> OwedCompelled(EvalContext ctx, List<ClrRow> clr, string castingTime) =>
+        [.. Outstanding(ctx, clr).Where(o => o.CastingTime == castingTime).Select(o => o.Player).Distinct().Order(StringComparer.Ordinal)];
+
+    /// <summary>_rr_finish_compelled_cast (ported at #664): when <paramref name="player"/>'s cast of
+    /// <paramref name="instance"/> answers an outstanding Brewmageddon compulsion, the card's TABLE and
+    /// ALL_OTHER_PLAYERS placeholders fan out (still SQL), then every row of the cast is stamped
+    /// <c>compelled_by</c>. <paramref name="writes"/> are the cast's writes so far: the outstanding set is
+    /// judged with its new rows in place, as SQL judged it after the insert.</summary>
+    public static IReadOnlyList<Write> FinishCompelledCast(
+        RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance)
     {
-        var owed = new List<string>();
+        var seq = s.SpellCasts.Select(c => c.Seq).DefaultIfEmpty(0).Max();
+        var after = s with { SpellCasts = [.. s.SpellCasts, .. writes.OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq })] };
+        var ctx = new EvalContext(after, after.Rounds.First(r => r.Id == roundId), new NoDiceRoller());
+        if (Outstanding(ctx, Rules.CastLogResolution(ctx)).FirstOrDefault(o => o.Player == player && o.Instance == instance) is not { } owed)
+            return [];
+        return
+        [
+            new Bridge("_fan_out_table_placeholder_casts", roundId, instance),
+            new MergeCastInputs(roundId, instance, player,
+                new System.Text.Json.Nodes.JsonObject { ["compelled_by"] = owed.CompelledBy.ToString() }.ToJsonString()),
+        ];
+    }
+
+    private sealed record OutstandingCompulsion(string Player, Guid? Instance, string? CastingTime, Guid CompelledBy);
+
+    /// <summary>_compelled_outstanding: each compulsion of an unnegated Brewmageddon not yet answered by a cast
+    /// stamped <c>compelled_by</c> it, in cast order.</summary>
+    private static IEnumerable<OutstandingCompulsion> Outstanding(EvalContext ctx, List<ClrRow> clr)
+    {
         foreach (var bm in ctx.Casts.Where(c => c.EffectKind == "compel_cast"))
         {
             var negated = bm.Negated || clr.Any(r => r.VictimGroup == bm.CardInstanceId
@@ -130,14 +157,12 @@ public static class LayerReadiness
             foreach (var entry in bm.CastInputs.Get("compelled").Items())
             {
                 System.Text.Json.JsonElement? h = entry;
-                if (h.Text("casting_time") != castingTime) continue;
                 var player = h.Text("player_id");
                 var instance = h.GuidOf("card_instance_id");
                 var answered = ctx.Casts.Any(c => c.CasterId == player && c.CardInstanceId == instance
                     && c.CastInputs.Text("compelled_by") == bm.Id.ToString());
-                if (!answered && player is not null) owed.Add(player);
+                if (!answered && player is not null) yield return new OutstandingCompulsion(player, instance, h.Text("casting_time"), bm.Id);
             }
         }
-        return [.. owed.Distinct().Order(StringComparer.Ordinal)];
     }
 }

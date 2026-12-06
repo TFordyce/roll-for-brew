@@ -547,6 +547,16 @@ Migration `0185` (EF-scripted) drops twelve functions nothing reaches and the `p
 | `spell-card-ratings.test.ts` | a rating survives deletion of the round its qualifying cast belonged to; eligibility flips off | `SpellCardReadsHttpTests.A_rating_outlives_its_casts_round_but_eligibility_goes` (added here) |
 | `spell-active-effects.test.ts` | rebuild_active_effects_projection reproduces the incremental projection (#310) | none: the function had no caller. C# derives liveness from the cast log (`ActiveEffects`) and never rebuilds the projection |
 
+### Bridges ported at #664 (migration 0186)
+
+The same PR ports three of the four named bridges to C#: `open_reaction_window` (`AdvanceRound` writes `OpenReactionWindow`, then closes the window on the reloaded snapshot when `ReactionWindows.EligibleCount` is 0), `_rr_finish_compelled_cast` (`LayerReadiness.FinishCompelledCast`) and Round Deletion's `_rr_recompute_modifier_cache` call (`ModAdjReads.Sums`). Naming a deferred target attaches through `AttachPreRollForcedRerolls`. Rerunning the reachability check with the new C# roots leaves eight functions unreachable, and `0186` drops them: `open_reaction_window`, `attach_pre_roll_forced_reroll_casts`, `attach_pre_roll_roll_pair_transform_casts`, `close_reaction_window`, `count_eligible_reaction_holders`, `_is_reaction_source`, `holds_usable_reaction_card` and `_rr_finish_compelled_cast`. `_rr_recompute_modifier_cache` stays for `_rr_scrap_round`, and `rfb_api` loses its grant. `_lock_next_draw_mark` stays a bridge: the SQL `_land_drawn_instance` still calls it, so it goes with that port.
+
+`castCardAs` and `setCastTargetAs` (`tests/integration/setup.ts`) now do the compelled bookkeeping and the pre-roll attach as the API does, through `_compelled_outstanding` and `_fan_out_table_placeholder_casts` plus plain updates.
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `liquid-courage.test.ts` | a token is not a Reaction Source in a tie-break window | `ReactionWindowsTests.An_unspent_Courage_Token_counts_only_at_Layer_0_with_a_Layer_0_roll` |
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.

@@ -44,7 +44,7 @@ These SQL helpers now have C# copies:
 
 | Function | Grant | Called from | Still called by (SQL) | Goes when |
 |---|---|---|---|---|
-| `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172` | every Reaction cast, last, as SQL did | `cast_reaction_spell_card` (until #560 drops it) | #560 drops `cast_reaction_spell_card`. After that only C# calls it, so port it at #560 or #570 |
+| `_rr_finish_compelled_cast(uuid, text, uuid, uuid)` | `0172` | every Reaction cast, last, as SQL did | `cast_reaction_spell_card` (until #560 drops it) | #560 drops `cast_reaction_spell_card`. **Ported at #664** (`LayerReadiness.FinishCompelledCast`) |
 
 `current_player_id` stays the actor bridge for both. The swap calls it room-scoped (`current_player_id(null, room)`), as SQL did, so Acting As works in the Test Room.
 

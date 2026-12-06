@@ -94,8 +94,9 @@ public sealed class RoomStore
         }
     }
 
-    // AdvanceRound needs two: open the window through its bridge, then read whether it closed.
-    private const int MaxDecidePasses = 3;
+    // AdvanceRound needs three: open the window, close it if nobody can react, then finalize on what
+    // it reads. A stall action that advances runs one pass before those.
+    private const int MaxDecidePasses = 4;
 
     /// <summary>The shared transaction shell: open → begin → claims GUC → work →
     /// commit (rollback when read-only), with the SQL error translation. Kept minimal.</summary>
