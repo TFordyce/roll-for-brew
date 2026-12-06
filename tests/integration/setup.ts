@@ -178,79 +178,6 @@ async function actingPlayer(client: SupabaseClient, args: { p_round_id?: string;
 }
 
 /**
- * Whether `roundId` is a Brew Debt round: a participant owes a Brew IOU from an earlier resolved round of the same
- * kind, not yet paid, and has no Brewer Immunity live. The API decides this in C# (`Rules.BrewDebtDue`); #665 dropped
- * the SQL `_brew_debt_due` this helper used to call.
- */
-async function brewDebtDue(roundId: string): Promise<boolean> {
-  const admin = seeder();
-  const { data: round, error } = await admin.from("rounds").select("room_id, closed_at, rooms(is_test)").eq("id", roundId).single();
-  if (error) throw error;
-  const { count, error: rollErr } = await admin
-    .from("rolls").select("*", { count: "exact", head: true }).eq("round_id", roundId).eq("layer", 0);
-  if (rollErr) throw rollErr;
-  if ((count ?? 0) > 0) return false;
-
-  const { data: parts, error: partErr } = await admin
-    .from("round_participants").select("player_id").eq("round_id", roundId).is("excluded_at", null);
-  if (partErr) throw partErr;
-  const players = (parts ?? []).map((p) => p.player_id as string);
-  if (players.length === 0) return false;
-
-  const { data: live, error: liveErr } = await admin.rpc("_rr_active_effects_as_of", {
-    p_room_id: round.room_id,
-    p_as_of_round_id: roundId,
-  });
-  if (liveErr) throw liveErr;
-  const immune = new Set(
-    (live as { effect_kind: string; target_player_id: string }[])
-      .filter((e) => e.effect_kind === "brewer_immunity")
-      .map((e) => e.target_player_id),
-  );
-
-  const { data: casts, error: castErr } = await admin.from("spell_casts").select("id, caster_id").in("caster_id", players);
-  if (castErr) throw castErr;
-  const castIds = (casts ?? []).filter((c) => !immune.has(c.caster_id as string)).map((c) => c.id as string);
-  if (castIds.length === 0) return false;
-
-  const { data: sourced, error: srcErr } = await admin
-    .from("rounds")
-    .select("id, status, resolved_at, brewer_source, brewer_source_cast_id, rooms(is_test)")
-    .in("brewer_source_cast_id", castIds)
-    .neq("id", roundId);
-  if (srcErr) throw srcErr;
-  const isTest = (round.rooms as unknown as { is_test: boolean }).is_test;
-  const cutoff = round.closed_at ? new Date(round.closed_at as string) : new Date();
-  const paid = new Set(
-    (sourced ?? []).filter((r) => r.brewer_source === "brew_debt").map((r) => r.brewer_source_cast_id as string),
-  );
-  return (sourced ?? []).some(
-    (r) =>
-      r.brewer_source === "brew_iou" &&
-      r.status === "resolved" &&
-      new Date(r.resolved_at as string) < cutoff &&
-      (r.rooms as unknown as { is_test: boolean }).is_test === isTest &&
-      !paid.has(r.brewer_source_cast_id as string),
-  );
-}
-
-/** A player's live Courage Tokens as of `roundId`, oldest first: what `_unspent_courage_tokens` read (dropped at #665). */
-export async function liveCourageTokens(roundId: string, playerId: string) {
-  const admin = seeder();
-  const { data: round, error } = await admin.from("rounds").select("room_id").eq("id", roundId).single();
-  if (error) throw error;
-  const { data, error: liveErr } = await admin.rpc("_rr_active_effects_as_of", {
-    p_room_id: round.room_id,
-    p_as_of_round_id: roundId,
-  });
-  if (liveErr) throw liveErr;
-  return (data as { id: string; source_cast_id: string; effect_kind: string; target_player_id: string; created_at: string }[])
-    .filter((e) => e.effect_kind === "courage_token" && e.target_player_id === playerId)
-    .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1))
-    .map((e) => ({ effect_id: e.id, source_cast_id: e.source_cast_id }));
-}
-
-/**
  * Round setup the API owns now (#552 dropped `start_round`, `declare_in` and `close_round`). These write the same
  * rows as the service role, with no rule checks: a test that wants a refusal belongs in the C# suite. Each returns
  * `{ data, error }` like the `.rpc` it replaced. This starts a round in `roomId`, or today's real room.
@@ -291,23 +218,17 @@ export function declareInAs(client: SupabaseClient, roundId: string): Promise<Se
 }
 
 /**
- * Closes declarations: locks the roster, fans out TABLE / ALL_OTHER_PLAYERS placeholders and fixes Brewmageddon's
- * compelled set outside a debt round, through the same bridges the API's close calls. See `startRoundAs`.
+ * Closes declarations: the round goes `closed`. The API's close also fans TABLE / ALL_OTHER_PLAYERS placeholders out
+ * and fixes Brewmageddon's compelled set, in C# since #672 (`ActiveEffectPersistence.FanOut`, `Compelled.FixSet`);
+ * this seed does neither. See `startRoundAs`.
  */
 export function closeRoundAs(roundId: string): Promise<SeedResult<null>> {
   return seeded(async () => {
-    const admin = seeder();
-    const { error } = await admin
+    const { error } = await seeder()
       .from("rounds")
       .update({ status: "closed", closed_at: new Date().toISOString() })
       .eq("id", roundId);
     if (error) throw error;
-    const { error: fanErr } = await admin.rpc("_fan_out_table_placeholder_casts", { p_round_id: roundId });
-    if (fanErr) throw fanErr;
-    if (!(await brewDebtDue(roundId))) {
-      const { error: fixErr } = await admin.rpc("_fix_compelled_set", { p_round_id: roundId });
-      if (fixErr) throw fixErr;
-    }
     return null;
   });
 }
@@ -317,9 +238,9 @@ export type DrawRow = { instance_id: string; needs_swap_decision: boolean };
 
 /**
  * Spell draws the API owns now (#554 dropped `record_pending_spell_draw` and the draw RPCs). Like `startRoundAs`,
- * these write as the service role with no rule checks, through the Draw Redirect bridges the API calls:
- * `_apply_crit_redirect` picks a crit's recipient, `_land_drawn_instance` places the card. This records a crit's
- * Pending Spell Draw for `client`'s player in `roundId`.
+ * these write as the service role with no rule checks. The Draw Redirects (Marked for Brew, Stale Biscuit) are the
+ * API's, in C# since #672 (`DrawRedirects`), and these seeds skip them. This records a crit's Pending Spell Draw for
+ * `client`'s player in `roundId`.
  */
 export function recordPendingDrawAs(
   client: SupabaseClient,
@@ -327,18 +248,11 @@ export function recordPendingDrawAs(
   trigger: "nat1" | "nat20",
 ): Promise<SeedResult<null>> {
   return seeded(async () => {
-    const admin = seeder();
     const playerId = await actingPlayer(client, { p_round_id: roundId });
-    const { data: recipient, error } = await admin.rpc("_apply_crit_redirect", {
-      p_round_id: roundId,
-      p_player_id: playerId,
-    });
-    if (error) throw error;
-    if (recipient === null) return null;
-    const { error: insErr } = await admin
+    const { error } = await seeder()
       .from("pending_spell_draws")
-      .upsert({ round_id: roundId, player_id: recipient, trigger }, { onConflict: "round_id,player_id", ignoreDuplicates: true });
-    if (insErr) throw insErr;
+      .upsert({ round_id: roundId, player_id: playerId, trigger }, { onConflict: "round_id,player_id", ignoreDuplicates: true });
+    if (error) throw error;
     return null;
   });
 }
@@ -379,10 +293,10 @@ export function drawCardAs(client: SupabaseClient, trigger: "nat1" | "nat20"): P
 /**
  * Casts `client`'s held Action card pre-roll (#557 dropped `cast_spell_card`). Like `startRoundAs`, this writes as
  * the service role with no rule checks, and only for a card the generic `spell_card_effects` loop handles (no
- * CHOSEN_PLAYERS, no by-name card). It writes the rows the API's loop writes, through the same bridges:
- * `record_active_effect_if_persistent` projects each targeted row. Brewmageddon's bookkeeping runs as the API's
- * `LayerReadiness.FinishCompelledCast` does it (#664 dropped `_rr_finish_compelled_cast`): an outstanding compulsion
- * (`_compelled_outstanding`) fans the card's placeholders out, then every row is stamped `compelled_by`. An OPPONENT card with no `targetPlayerId` is deferred (`target_pending`). Returns the first cast id.
+ * CHOSEN_PLAYERS, no by-name card). It writes the cast rows the API's loop writes. It does not project lasting
+ * effects, and it skips Brewmageddon's bookkeeping: both are the API's, in C# since #672
+ * (`ActiveEffectPersistence.Record`, `LayerReadiness.FinishCompelledCast`). An OPPONENT card with no
+ * `targetPlayerId` is deferred (`target_pending`). Returns the first cast id.
  */
 export function castCardAs(
   client: SupabaseClient,
@@ -466,46 +380,9 @@ export function castCardAs(
       } else if (kind === "reset_persistent_modifier") {
         const { error: resetErr } = await admin.from("room_players").update({ modifier: 0 }).eq("room_id", roomId);
         if (resetErr) throw resetErr;
-      } else if (target !== null) {
-        const { error: projErr } = await admin.rpc("record_active_effect_if_persistent", {
-          p_room_id: roomId,
-          p_caster_id: casterId,
-          p_target_player_id: target,
-          p_card_id: held.card_id,
-          p_effect_kind: kind,
-          p_effect_params: params,
-          p_source_cast_id: cast.id,
-        });
-        if (projErr) throw projErr;
       }
     }
 
-    const { data: outstanding, error: outErr } = await admin.rpc("_compelled_outstanding", { p_round_id: roundId });
-    if (outErr) throw outErr;
-    const owed = (outstanding as { player_id: string; card_instance_id: string; brewmageddon_cast_id: string }[]).find(
-      (o) => o.player_id === casterId && o.card_instance_id === held.id,
-    );
-    if (owed) {
-      const { error: fanErr } = await admin.rpc("_fan_out_table_placeholder_casts", {
-        p_round_id: roundId,
-        p_card_instance_id: held.id,
-      });
-      if (fanErr) throw fanErr;
-      const { data: rows, error: rowsErr } = await admin
-        .from("spell_casts")
-        .select("id, cast_inputs")
-        .eq("round_id", roundId)
-        .eq("card_instance_id", held.id)
-        .eq("caster_id", casterId);
-      if (rowsErr) throw rowsErr;
-      for (const row of rows as { id: string; cast_inputs: Record<string, unknown> | null }[]) {
-        const { error } = await admin
-          .from("spell_casts")
-          .update({ cast_inputs: { ...(row.cast_inputs ?? {}), compelled_by: owed.brewmageddon_cast_id } })
-          .eq("id", row.id);
-        if (error) throw error;
-      }
-    }
     return firstCastId as string;
   });
 }
@@ -513,7 +390,8 @@ export function castCardAs(
 /**
  * Names a deferred cast's target after declarations close (#557 dropped `set_spell_cast_target`), as the API does:
  * the cast row gets the target, a cast named while the layer-0 Reaction Window is open is attached to it
- * (the API's `AttachPreRollForcedRerolls`; #664 dropped the SQL), and the row is projected through `record_active_effect_if_persistent`.
+ * (the API's `AttachPreRollForcedRerolls`; #664 dropped the SQL). Projecting a lasting effect is the API's
+ * (`ActiveEffectPersistence.Record`, #672); this seed skips it.
  */
 export function setCastTargetAs(castId: string, targetPlayerId: string): Promise<SeedResult<null>> {
   return seeded(async () => {
@@ -522,7 +400,7 @@ export function setCastTargetAs(castId: string, targetPlayerId: string): Promise
       .from("spell_casts")
       .update({ target_player_id: targetPlayerId, target_pending: false })
       .eq("id", castId)
-      .select("round_id, caster_id, effect_kind, effect_params, spell_deck_instances(card_id), rounds(room_id)")
+      .select("round_id")
       .single();
     if (castErr) throw castErr;
     const { data: window, error: winErr } = await admin
@@ -544,17 +422,6 @@ export function setCastTargetAs(castId: string, targetPlayerId: string): Promise
         .eq("negated", false);
       if (error) throw error;
     }
-    const one = <T>(v: T | T[]) => (Array.isArray(v) ? v[0]! : v);
-    const { error } = await admin.rpc("record_active_effect_if_persistent", {
-      p_room_id: one(cast.rounds as { room_id: string } | { room_id: string }[]).room_id,
-      p_caster_id: cast.caster_id,
-      p_target_player_id: targetPlayerId,
-      p_card_id: one(cast.spell_deck_instances as { card_id: string } | { card_id: string }[]).card_id,
-      p_effect_kind: cast.effect_kind,
-      p_effect_params: cast.effect_params,
-      p_source_cast_id: castId,
-    });
-    if (error) throw error;
     return null;
   });
 }
@@ -570,14 +437,39 @@ async function claimInDeck(cardId?: string): Promise<string | null> {
   return ids.length ? ids[Math.floor(Math.random() * ids.length)]! : null;
 }
 
+/**
+ * Places a drawn card as the API's draw does when no Stale Biscuit mark fires (`DrawRedirects.LandDrawnInstance`,
+ * #672): into an empty hand; a nat 1 onto a held card replaces it, which goes back to the deck; otherwise it is
+ * parked for keep-or-swap. Then the draw is logged.
+ */
 async function land(playerId: string, instanceId: string, trigger: string): Promise<DrawRow> {
-  const { data, error } = await seeder().rpc("_land_drawn_instance", {
-    p_player_id: playerId,
-    p_instance_id: instanceId,
-    p_trigger: trigger,
-  });
+  const admin = seeder();
+  const { count, error } = await admin
+    .from("spell_deck_instances")
+    .select("*", { count: "exact", head: true })
+    .eq("held_by_player", playerId)
+    .eq("location", "held");
   if (error) throw error;
-  return { instance_id: instanceId, needs_swap_decision: data === true };
+  const alreadyHeld = (count ?? 0) > 0;
+  if (alreadyHeld && trigger === "nat1") {
+    const { error: backErr } = await admin
+      .from("spell_deck_instances")
+      .update({ location: "in_deck", held_by_player: null })
+      .eq("held_by_player", playerId)
+      .eq("location", "held");
+    if (backErr) throw backErr;
+  }
+  const needsSwap = alreadyHeld && trigger !== "nat1";
+  const { error: placeErr } = await admin
+    .from("spell_deck_instances")
+    .update({ location: needsSwap ? "pending_swap" : "held", held_by_player: playerId })
+    .eq("id", instanceId);
+  if (placeErr) throw placeErr;
+  const { error: drawErr } = await admin
+    .from("spell_draws")
+    .insert({ player_id: playerId, card_instance_id: instanceId, trigger });
+  if (drawErr) throw drawErr;
+  return { instance_id: instanceId, needs_swap_decision: needsSwap };
 }
 
 /**
@@ -829,8 +721,8 @@ export async function forceDraw(
  * Pass `roundId` to anchor the cast in an existing round instead.
  *
  * rounds_remaining is stored verbatim as the immutable duration snapshot
- * (#310); how many rounds are actually left is derived by
- * _rr_active_effects_as_of at read time.
+ * (#310); how many rounds are actually left is derived at read time, in C#
+ * since #672 (`ActiveEffects.AsOf`).
  */
 export async function seedActiveEffect(
   admin: SupabaseClient,
@@ -938,29 +830,24 @@ const ROUND_CAST_EFFECT_KINDS = [
   "advantage",
   "disadvantage",
 ];
-const CARRIED_EFFECT_KINDS = ["flat_modifier", "dice_modifier", "modifier_multiplier", "set_modifier"];
-
 /**
- * Test-only observation seam: the modifier-bucket effects a round's Cast Log
- * and active effects carry, in the row shape the retired
- * get_round_modifier_effects RPC returned. That RPC fed the TS badge
- * recomposition #402 deleted (ADR 0007); the production app now reads the
- * resolver's Resolution Summary instead, but these tests still want to see
- * "this cast landed as this effect on this player" before any roll exists.
+ * Test-only observation seam: the modifier-bucket casts a round's Cast Log
+ * carries, in the row shape the retired get_round_modifier_effects RPC
+ * returned. That RPC fed the TS badge recomposition #402 deleted (ADR 0007);
+ * the production app now reads the resolver's Resolution Summary instead, but
+ * these tests still want to see "this cast landed as this effect on this
+ * player" before any roll exists.
  *
- * Same rows as the RPC: live (not negated, target set) casts of the modifier
- * / advantage kinds from non-persistent cards, plus the live carried-forward
- * modifier effects (via `client`, which `_rr_active_effects_as_of` is granted
- * to), ordered by cast / creation time.
+ * Live (not negated, target set) casts of the modifier / advantage kinds from
+ * non-persistent cards, ordered by cast time. The RPC also returned carried
+ * active effects; that read is C# since #672 (`ActiveEffects.AsOf`), so it is
+ * not here. `client` is unused and kept for the callers' shape.
  */
 export async function roundModifierEffects(
   admin: SupabaseClient,
-  client: SupabaseClient,
+  _client: SupabaseClient,
   roundId: string,
 ): Promise<{ data: RoundModifierEffectRow[] | null; error: Error | null }> {
-  const { data: round, error: rErr } = await admin.from("rounds").select("room_id").eq("id", roundId).single();
-  if (rErr) return { data: null, error: rErr };
-
   const { data: casts, error: cErr } = await admin
     .from("spell_casts")
     .select(
@@ -969,65 +856,28 @@ export async function roundModifierEffects(
     .eq("round_id", roundId)
     .eq("target_pending", false)
     .eq("negated", false)
-    .in("effect_kind", ROUND_CAST_EFFECT_KINDS);
+    .in("effect_kind", ROUND_CAST_EFFECT_KINDS)
+    .order("cast_at");
   if (cErr) return { data: null, error: cErr };
 
-  const { data: carried, error: aErr } = await admin.rpc("_rr_active_effects_as_of", {
-    p_room_id: round!.room_id,
-    p_as_of_round_id: roundId,
-  });
-  if (aErr) return { data: null, error: aErr };
-  const carriedRows = ((carried ?? []) as {
-    target_player_id: string;
-    effect_kind: string;
-    effect_params: Record<string, unknown>;
-    caster_id: string;
-    card_id: string;
-    created_at: string;
-  }[]).filter((e) => CARRIED_EFFECT_KINDS.includes(e.effect_kind));
-  const cardIds = [...new Set(carriedRows.map((e) => e.card_id))];
-  const { data: cards, error: kErr } = cardIds.length
-    ? await admin.from("spell_cards").select("id, name").in("id", cardIds)
-    : { data: [], error: null };
-  if (kErr) return { data: null, error: kErr };
-  const cardName = new Map((cards ?? []).map((c) => [c.id as string, c.name as string]));
-
   type Card = { name: string; duration_rounds: number | null };
-  const rows: (RoundModifierEffectRow & { ts: string })[] = [
-    ...(casts ?? [])
-      .filter((c) => {
-        const card = (c.spell_deck_instances as unknown as { spell_cards: Card }).spell_cards;
-        return card.duration_rounds === null;
-      })
-      .map((c) => {
-        const card = (c.spell_deck_instances as unknown as { spell_cards: Card }).spell_cards;
-        const inputs = (c.cast_inputs ?? {}) as { dice_roll?: number };
-        const params = (c.effect_params ?? {}) as { sign?: number };
-        return {
-          target_player_id: c.target_player_id as string,
-          effect_kind: c.effect_kind as string,
-          effect_params: c.effect_params as Record<string, unknown>,
-          resolved_value:
-            c.effect_kind === "dice_modifier" && inputs.dice_roll != null
-              ? Number(inputs.dice_roll) * (params.sign ?? 1)
-              : null,
-          card_name: card.name,
-          caster_player_id: c.caster_id as string,
-          ts: c.cast_at as string,
-        };
-      }),
-    ...carriedRows.map((e) => ({
-      target_player_id: e.target_player_id,
-      effect_kind: e.effect_kind,
-      effect_params: e.effect_params,
-      resolved_value: null,
-      card_name: cardName.get(e.card_id) ?? "",
-      caster_player_id: e.caster_id,
-      ts: e.created_at,
-    })),
-  ];
-  rows.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
-  return { data: rows.map(({ ts: _ts, ...row }) => row), error: null };
+  const rows: RoundModifierEffectRow[] = (casts ?? [])
+    .filter((c) => (c.spell_deck_instances as unknown as { spell_cards: Card }).spell_cards.duration_rounds === null)
+    .map((c) => {
+      const card = (c.spell_deck_instances as unknown as { spell_cards: Card }).spell_cards;
+      const inputs = (c.cast_inputs ?? {}) as { dice_roll?: number };
+      const params = (c.effect_params ?? {}) as { sign?: number };
+      return {
+        target_player_id: c.target_player_id as string,
+        effect_kind: c.effect_kind as string,
+        effect_params: c.effect_params as Record<string, unknown>,
+        resolved_value:
+          c.effect_kind === "dice_modifier" && inputs.dice_roll != null ? Number(inputs.dice_roll) * (params.sign ?? 1) : null,
+        card_name: card.name,
+        caster_player_id: c.caster_id as string,
+      };
+    });
+  return { data: rows, error: null };
 }
 
 /**

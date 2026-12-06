@@ -79,7 +79,6 @@ internal static class WritePersister
         SetCastRollTransform w => RunJson(s,
             "update public.spell_casts set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || jsonb_build_object('roll_transform', @transform) where id = @cast",
             ct, [("transform", w.RollTransformJson)], ("cast", w.CastId)),
-        Bridge w => CallBridge(s, w, ct),
         // Round lifecycle (#550): the statements the SQL functions ran.
         InsertRoundParticipant w => Run(s,
             "insert into public.round_participants (round_id, player_id) values (@round, @player) on conflict (round_id, player_id) do nothing",
@@ -373,27 +372,6 @@ internal static class WritePersister
             """, s.Connection, s.Transaction);
         cmd.Parameters.AddWithValue("round", w.RoundId);
         cmd.Parameters.AddWithValue("tied", w.TiedPlayerIds.ToArray());
-        await cmd.ExecuteNonQueryAsync(ct);
-    }
-
-    private static async Task CallBridge(StoreSession s, Bridge w, CancellationToken ct)
-    {
-        // A null goes in as a literal so Postgres types it from the function's signature.
-        var args = string.Join(", ", w.Args.Select((a, i) => a is null ? "null" : $"@a{i}"));
-        await using var cmd = new NpgsqlCommand($"select public.{w.Function}({args})", s.Connection, s.Transaction);
-        for (var i = 0; i < w.Args.Length; i++)
-        {
-            switch (w.Args[i])
-            {
-                case null: break;
-                case System.Text.Json.JsonElement j:
-                    cmd.Parameters.Add(new NpgsqlParameter($"a{i}", NpgsqlDbType.Jsonb) { Value = j.GetRawText() });
-                    break;
-                case var v:
-                    cmd.Parameters.AddWithValue($"a{i}", v);
-                    break;
-            }
-        }
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

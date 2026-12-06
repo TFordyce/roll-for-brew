@@ -1,13 +1,14 @@
 // Golden INPUT fixtures (issue #537, spec #533).
 //
-// For each corpus scenario the runner can emit the state the scenario resolved from, serialised as the
+// For each corpus scenario the runner emitted the state the scenario resolved from, serialised as the
 // C# `RoundSnapshot` wire shape (api/src/RollForBrew.Domain/Snapshot) plus the SQL-computed oracle for the
 // liveness port. They live in tests/snapshots/inputs/<scenario>.input.json, next to (never inside) the
 // goldens, and are consumed by api/tests/RollForBrew.Tests/GoldenLivenessTests.cs.
-//
-// Capture happens right after `scenario.seed(ctx)` and before the first get_round_recap, i.e. before any
-// resolver write cache (Apprentice copies, tick rows, negated/redirected flags) exists.
-//
+
+// The fixtures are frozen. The capture went at #672 with the SQL oracle it called (`_rr_active_effects_as_of`,
+// migration 0188); its runner, trace-snapshot.test.ts, had already gone at #549. The committed
+// `expected.live_effect_ids` are what SQL returned, and `normaliseInput` stays, pinned by inputFixture.test.ts.
+
 // Determinism: ids are random per run, so `normaliseInput` rewrites the capture into a stable form:
 //   * player ids        -> `p-<label>` (roster)
 //   * timestamps        -> fixed epoch + one second per distinct instant, ORDER-PRESERVING (ties stay ties)
@@ -15,7 +16,6 @@
 //                          uuid-free natural key (so regeneration gives byte-identical files)
 //   * rooms.date, rooms/room_players.created_at -> dropped (today / history of a long-lived room); spell_casts.seq -> rank 1..n; the catalog is trimmed to the cards the fixture references.
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Roster } from "./framework";
 
 type Row = Record<string, any>;
@@ -28,96 +28,6 @@ export type InputFixture = {
   /** Oracle: ids SQL `_rr_active_effects_as_of(room, round)` returned for the seeded round. */
   expected: { live_effect_ids: string[] };
 };
-
-async function rows(q: PromiseLike<{ data: any; error: any }>): Promise<Row[]> {
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as Row[];
-}
-
-const hasRoundCount = (e: Row) =>
-  e.rounds_remaining != null ||
-  e.effect_params?.participated_rounds_after_cast != null ||
-  e.effect_params?.participated_rounds_from_cast != null;
-
-/** Reads the bounded snapshot (the same bounds as RoundSnapshotLoader's SQL) with the service-role client. */
-export async function captureRawInput(admin: SupabaseClient, roundId: string): Promise<{ roomId: string; snapshot: Row; live: string[] }> {
-  const [round] = await rows(admin.from("rounds").select("*").eq("id", roundId));
-  if (!round) throw new Error(`round ${roundId} not found`);
-  const roomId = round.room_id as string;
-
-  const roomRounds = await rows(admin.from("rounds").select("*").eq("room_id", roomId));
-  const roomRoundIds = roomRounds.map((r) => r.id);
-  const roomParts = await rows(admin.from("round_participants").select("*").in("round_id", roomRoundIds));
-  const players = [...new Set(roomParts.map((p) => p.player_id as string))];
-
-  const eff1 = await rows(admin.from("spell_active_effects").select("*").eq("room_id", roomId));
-  const eff2 = players.length
-    ? (await rows(admin.from("spell_active_effects").select("*").in("target_player_id", players))).filter(hasRoundCount)
-    : [];
-  const eff = [...new Map([...eff1, ...eff2].map((e) => [e.id, e])).values()];
-  const effIds = new Set(eff.map((e) => e.id));
-  const srcCastIds = new Set(eff.map((e) => e.source_cast_id));
-
-  const castsInRounds = await rows(admin.from("spell_casts").select("*").in("round_id", roomRoundIds));
-  const srcCasts = srcCastIds.size ? await rows(admin.from("spell_casts").select("*").in("id", [...srcCastIds])) : [];
-  const dispels = (await rows(admin.from("spell_casts").select("*").eq("effect_kind", "dispel"))).filter((c) =>
-    effIds.has(c.effect_params?.ended_effect_id),
-  );
-  const spends = (
-    await rows(admin.from("spell_casts").select("*").not("cast_inputs->>courage_token_cast_id", "is", null))
-  ).filter((c) => srcCastIds.has(c.cast_inputs?.courage_token_cast_id));
-  const casts = [...new Map([...castsInRounds, ...srcCasts, ...dispels, ...spends].map((c) => [c.id, c])).values()];
-
-  const playerParts = players.length ? await rows(admin.from("round_participants").select("*").in("player_id", players)) : [];
-  const roundIds = new Set<string>([...roomRoundIds, ...playerParts.map((p) => p.round_id), ...casts.map((c) => c.round_id)]);
-  const rounds = await rows(admin.from("rounds").select("*").in("id", [...roundIds]));
-  const roomIds = new Set<string>([roomId, ...rounds.map((r) => r.room_id), ...eff.map((e) => e.room_id)]);
-  const rooms = await rows(admin.from("rooms").select("*").in("id", [...roomIds]));
-
-  const roomIdSet = new Set(roomRoundIds);
-  const partKey = (p: Row) => `${p.round_id}/${p.player_id}`;
-  const parts = [...new Map(
-    [...roomParts, ...playerParts.filter((p) => roundIds.has(p.round_id) && (roomIdSet.has(p.round_id) || players.includes(p.player_id)))]
-      .map((p) => [partKey(p), p]),
-  ).values()];
-
-  const layerParts = await rows(admin.from("round_layer_participants").select("*").in("round_id", roomRoundIds));
-  const rolls = await rows(admin.from("rolls").select("*").in("round_id", roomRoundIds));
-  const held = players.length ? await rows(admin.from("spell_deck_instances").select("*").in("held_by_player", players)) : [];
-  const castInstanceIds = [...new Set(casts.map((c) => c.card_instance_id))];
-  const castInstances = castInstanceIds.length ? await rows(admin.from("spell_deck_instances").select("*").in("id", castInstanceIds)) : [];
-  const instances = [...new Map([...held, ...castInstances].map((i) => [i.id, i])).values()];
-  const cardIds = [...new Set([...instances.map((i) => i.card_id), ...eff.map((e) => e.card_id)])];
-  const cards = cardIds.length ? await rows(admin.from("spell_cards").select("*").in("id", cardIds)) : [];
-  const cardEffects = cardIds.length ? await rows(admin.from("spell_card_effects").select("*").in("card_id", cardIds)) : [];
-  const roomPlayers = await rows(admin.from("room_players").select("*").eq("room_id", roomId));
-  const adjustments = await rows(admin.from("modifier_adjustments").select("*").eq("room_id", roomId));
-
-  const { data: live, error } = await admin.rpc("_rr_active_effects_as_of", { p_room_id: roomId, p_as_of_round_id: roundId });
-  if (error) throw error;
-
-  return {
-    roomId,
-    live: ((live ?? []) as Row[]).map((e) => e.id as string),
-    snapshot: {
-      room_id: roomId,
-      db_now: new Date().toISOString(),
-      rooms: rooms.map(({ date: _date, created_at: _c, ...r }) => r),
-      rounds,
-      round_participants: parts,
-      round_layer_participants: layerParts,
-      rolls,
-      spell_casts: casts,
-      active_effects: eff,
-      deck_instances: instances,
-      spell_cards: cards,
-      spell_card_effects: cardEffects,
-      room_players: roomPlayers.map(({ created_at: _c, ...r }) => r),
-      modifier_adjustments: adjustments,
-    },
-  };
-}
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const TS = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d(?::?\d\d)?)/g;
@@ -206,9 +116,4 @@ export function normaliseInput(name: string, roundId: string, raw: Row, live: st
     expected: { live_effect_ids: doc.live.map(swap).sort() },
   };
   return fixture;
-}
-
-export async function captureInputFixture(admin: SupabaseClient, name: string, roundId: string, roster: Roster): Promise<InputFixture> {
-  const { snapshot, live } = await captureRawInput(admin, roundId);
-  return normaliseInput(name, roundId, snapshot, live, roster);
 }

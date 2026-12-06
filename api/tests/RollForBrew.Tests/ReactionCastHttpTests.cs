@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using RollForBrew.Api.Data;
+using RollForBrew.Domain.Liveness;
 using RollForBrew.Tests.Harness;
 
 namespace RollForBrew.Tests;
@@ -309,10 +311,10 @@ public class ReactionCastHttpTests(ApiHost api) : IClassFixture<ApiHost>
         // The countered cast's title row is inert: as of the next round, the live Earl is still the old one.
         var next = Guid.NewGuid();
         await api.Db.Execute($"insert into public.rounds (id, room_id, started_by, status) values ('{next}', '{room}', '{oldEarl.PlayerId}', 'open');");
-        Assert.Equal(oldEarl.PlayerId, await api.Db.Scalar<string>($"""
-            select string_agg(target_player_id, ',') from public._rr_active_effects_as_of('{room}', '{next}')
-             where effect_kind = 'brewer_immunity' and effect_params ->> 'mode' = 'earl'
-            """));
+        var snap = await new RoomStore(RoomStore.BuildDataSource(api.Db.ApiConnectionString)).Read(oldEarl.Caller, s => s.Load(room));
+        Assert.Equal([oldEarl.PlayerId], ActiveEffects.AsOf(snap, room, next)
+            .Where(e => e.EffectKind == "brewer_immunity" && e.EffectParams.TryGetProperty("mode", out var m) && m.GetString() == "earl")
+            .Select(e => e.TargetPlayerId));
     }
 
     [Fact]

@@ -149,17 +149,6 @@ public sealed class TestDatabase(NpgsqlConnectionStringBuilder admin, string nam
         return new TestUser(id, googleSub);
     }
 
-    /// <summary>A copy of this database as it stands, to run two engines from identical rows (#672 parity).</summary>
-    public async Task<TestDatabase> Clone()
-    {
-        var name = $"c_{Guid.NewGuid():N}"[..30];
-        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(admin.ConnectionString) { Database = "postgres" }.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand($"create database \"{name}\" template \"{Name}\"", conn);
-        await cmd.ExecuteNonQueryAsync();
-        return new TestDatabase(admin, name);
-    }
-
     public ValueTask DisposeAsync()
     {
         return ValueTask.CompletedTask;

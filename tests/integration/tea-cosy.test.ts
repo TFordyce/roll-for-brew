@@ -3,13 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createTestAdminClient,
   createTestCleanup,
-  forceHold,
   hasAnonTestEnv,
-  seedDedicatedRoom,
-  signUpSignInAndEnterRoom,
-  declareInAs,
-  startRoundAs,
-  castCardAs,
 } from "./setup";
 
 // Runs against a real Supabase stack. Issue #434 (spec #401): Tea Cosy --
@@ -25,8 +19,8 @@ import {
 //     immunity.
 //   * Every participant on Tea Cosy: no layer-0 roll is expected, the round
 //     resolves at close, and immunity gives way to a Tie-Break Reroll.
-// Assertions are on observable outcomes: who is expected to roll, the
-// brewer, and the Resolution Trace.
+// What is left here is the catalog row. Promoting the immunity row is C#
+// since #672 (ActiveEffectPersistence.Record).
 
 const COSY = "Tea Cosy";
 
@@ -40,38 +34,6 @@ describe.skipIf(!hasAnonTestEnv)("Tea Cosy (#434)", () => {
   });
 
   afterEach(() => cleanup.run());
-
-  type Player = Awaited<ReturnType<typeof signUpSignInAndEnterRoom>>;
-
-  /** Signs up the players into their own room so no stranger joins a round. */
-  async function players<const L extends readonly string[]>(...labels: L): Promise<{ [K in keyof L]: Player }> {
-    const ps = await Promise.all(labels.map((l) => signUpSignInAndEnterRoom(admin, cleanup, `cosy-${l}`)));
-    const roomId = await seedDedicatedRoom(
-      admin,
-      cleanup,
-      ps.map((p) => p.googleSub),
-    );
-    return ps.map((p) => ({ ...p, roomId })) as { [K in keyof L]: Player };
-  }
-
-  async function openRound(starter: Player, others: Player[]): Promise<string> {
-    const { data: roundId, error } = await startRoundAs(starter.client, starter.roomId);
-    expect(error).toBeNull();
-    cleanup.trackRound(roundId as string);
-    for (const o of others) {
-      const { error: dErr } = await declareInAs(o.client, roundId);
-      expect(dErr).toBeNull();
-    }
-    return roundId as string;
-  }
-
-  /** Tea Cosy, cast through castCardAs (the API's generic path) while `roundId` is open. */
-  async function castCosy(caster: Player, roundId: string) {
-    await forceHold(admin, caster.googleSub, COSY);
-    const { data, error } = await castCardAs(caster.client, roundId);
-    expect(error).toBeNull();
-    return data as string;
-  }
 
   // -----------------------------------------------------------------------
   // The card.
@@ -98,25 +60,5 @@ describe.skipIf(!hasAnonTestEnv)("Tea Cosy (#434)", () => {
       effect_kind: "brewer_immunity",
       effect_params: { mode: "tea_cosy", exempt_from_rolling: true },
     });
-  });
-
-  it("casting it promotes a one-round, dispellable brewer_immunity row on the caster", async () => {
-    const [ada, ben] = await players("row-a", "row-b");
-    const roundId = await openRound(ada, [ben]);
-    const castId = await castCosy(ada, roundId);
-
-    const { data: rows } = await admin
-      .from("spell_active_effects")
-      .select("id, target_player_id, effect_kind, effect_params, rounds_remaining, is_undispellable")
-      .eq("source_cast_id", castId);
-    expect(rows).toHaveLength(1);
-    expect(rows![0]).toMatchObject({
-      target_player_id: ada.googleSub,
-      effect_kind: "brewer_immunity",
-      effect_params: { mode: "tea_cosy" },
-      rounds_remaining: 1,
-      is_undispellable: false,
-    });
-    // Detox being offered the row is the C# room view's read now (ViewerReadsTests, #665).
   });
 });

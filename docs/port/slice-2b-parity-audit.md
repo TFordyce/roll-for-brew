@@ -607,6 +607,117 @@ Migration `0187` (EF-scripted) drops the ten RLS policies that called `current_p
 
 - **Trimmed:** `liquid-courage` lost its badge assertion, `tea-cosy` its `get_dispellable_active_effects` assertion and `brew-rating-stats` its RLS lines. `spell-cards`, `brewmageddon` and `tea-party-revolt` read the tables directly where they called a dropped read.
 
+## Retired at #672 (migration 0188)
+
+The previous PR ported the last write bridges to C#:
+
+| SQL | C# |
+|---|---|
+| `_rr_scrap_round`, `_rr_recompute_modifier_cache` | `ReplayScrap.Scrap`, `ReplayScrap.ModifierCache` |
+| `_apply_crit_redirect` | `DrawRedirects.ApplyCritRedirect` |
+| `_land_drawn_instance` | `DrawRedirects.LandDrawnInstance` |
+| `_lock_next_draw_mark` | `DrawRedirects.LockNextDrawMark` |
+| `record_active_effect_if_persistent` | `ActiveEffectPersistence.Record` |
+| `_fan_out_table_placeholder_casts` | `ActiveEffectPersistence.FanOut` |
+| `_fix_compelled_set` | `Compelled.FixSet` |
+| `_forfeit_compelled_card`, `_forfeit_untargetable_compelled_reactions` | `Compelled.Forfeit`, `Compelled.ForfeitUntargetableReactions` |
+
+`WriteBridgesSqlParityTests` (8 cases) cloned one seeded database, ran the SQL on one copy and the C# on the other, and compared every row the bridges write, until the drop. It goes with the SQL. `WriteBridgePortTests`, `DrawRedirectsDbTests` and the HTTP suites pin the same behaviour. `DrawRedirectsDbTests` gained the two Draw Redirect parity scenarios as outcome tests: a crit that fizzles or retries, and a landing that fizzles on a full hand or forces a swap.
+
+Migration `0188` (EF-scripted) drops 22 functions. The drop set is the same reachability check as #665, run over the latest live bodies with comments and strings stripped. It is rooted at the C# string literals (only `rfb_broadcast` now), the `_park_test_copy_out_of_deck` trigger, the three Auth hooks, and every view, policy, constraint and column default. None of the 22 is reachable from those roots; each was reachable only from the bridges below.
+
+| Function | Last caller |
+|---|---|
+| `_rr_scrap_round`, `_apply_crit_redirect`, `_land_drawn_instance`, `record_active_effect_if_persistent`, `_fix_compelled_set`, `_forfeit_untargetable_compelled_reactions` | the C# API, ported here |
+| `_lock_next_draw_mark` | the C# API (admin allocation), `_land_drawn_instance` |
+| `_fan_out_table_placeholder_casts` | the C# API (close, compelled casts) |
+| `_forfeit_compelled_card` | the C# API (exclude, auto-pass, stall), `_fix_compelled_set`, `_forfeit_untargetable_compelled_reactions` |
+| `_rr_recompute_modifier_cache`, `_rr_mark_replay_cast_scrapped` | `_rr_scrap_round` |
+| `_rr_base_modifier`, `_rr_spell_modifier_delta` | `_rr_recompute_modifier_cache` |
+| `_rr_free_hand_slot` | `_land_drawn_instance`, `_rr_scrap_round` |
+| `_rr_active_effects_as_of` | `_apply_crit_redirect`, `_lock_next_draw_mark`, `_rr_scrap_round`, `record_active_effect_if_persistent`, `_compelled_card_has_legal_target` |
+| `_rr_participated_rounds_elapsed` | `_rr_active_effects_as_of` |
+| `_rr_ward_wards_ward` | `record_active_effect_if_persistent` |
+| `_compelled_outstanding` | `_fix_compelled_set`, `_forfeit_compelled_card`, `_forfeit_untargetable_compelled_reactions` |
+| `_compelled_card_has_legal_target` | `_fix_compelled_set`, `_forfeit_untargetable_compelled_reactions` |
+| `_rr_brewmageddon_negated` | `_compelled_outstanding` |
+| `_rr_cast_log_resolution` | `_rr_brewmageddon_negated` |
+| `_rr_tier_default_dc` | `_rr_cast_log_resolution` |
+
+Five functions are left in `public`, and none of them is a rules function: the Auth hooks (`check_whitelist_before_user_created`, `enforce_whitelist_on_access_token`, `upsert_player_from_auth_user`), the broadcast wrapper `rfb_broadcast`, and the `_park_test_copy_out_of_deck` trigger. `RfbApiRoleTests.No_rules_SQL_is_left` pins that set exactly. `The_SQL_functions_the_API_replaced_are_gone` lists the 22. The `Bridge` write record and `WritePersister.CallBridge` are gone too, because nothing writes through SQL any more.
+
+A known difference from SQL: where SQL left the order unspecified, C# orders by player id (ordinal), then `seq`. That covers fan-out participants, placeholder casts, compelled-set entries, and the affected players in the cache recompute. The same rows are written, but their insertion order and `seq` may differ.
+
+`tests/integration/setup.ts` no longer calls SQL rules:
+- `closeRoundAs` only closes the round.
+- `recordPendingDrawAs` records the drawer's own Pending Spell Draw.
+- Landing a draw places the card in TS, without Stale Biscuit.
+- `castCardAs` and `setCastTargetAs` write the cast rows only, with no projection and no Brewmageddon bookkeeping.
+- `roundModifierEffects` reads only the round's own casts.
+- `brewDebtDue` and `liveCourageTokens` are gone.
+
+The corpus input fixtures' capture code (`captureRawInput`, which called `_rr_active_effects_as_of` as the oracle) is deleted. Its runner had already gone at #549, so the committed fixtures and `GoldenLivenessTests` keep the frozen oracle.
+
+### TS tests deleted here
+
+| TS file | Test | C# equivalent |
+|---|---|---|
+| `brewmageddon.test.ts` | keeps the Compelled Cast step open until every compelled Action cast is in | `AdvanceRoundScenarioTests.An_owed_compelled_action_cast_holds_the_layer`, `SpellCastingHttpTests.A_compelled_Action_cast_in_the_Compelled_Cast_step_counts_toward_Brewmageddon` |
+| `brewmageddon.test.ts` | forfeits a compelled Action card with no legal target when the set is fixed | `WriteBridgePortTests.The_compelled_set_lists_each_non_excluded_holders_card_and_forfeits_what_has_no_target_in_turn`, `Closing_a_round_with_a_Brewmageddon_reloads_to_fix_the_set_on_what_the_close_wrote` |
+| `brewmageddon.test.ts` | forfeits Stir the Pot in a two-player round, and the Compelled Cast step ends at once | `WriteBridgePortTests.Each_card_kind_has_its_own_legal_target_check` |
+| `brewmageddon.test.ts` | forfeits Tea Heist only when no other participant holds a card to steal (#438) | `WriteBridgePortTests.The_compelled_set_lists_each_non_excluded_holders_card_and_forfeits_what_has_no_target_in_turn`, `Each_card_kind_has_its_own_legal_target_check` |
+| `marked-for-brew.test.ts` | the cast projects an unbounded Draw Redirect mark on the target, beneficiary = caster | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists` |
+| `marked-for-brew.test.ts` | hands the target's first crit draw in the window to the caster and spends the mark | `SpellDrawHttpTests.A_marked_rollers_crit_is_recorded_for_the_marks_caster`, `DrawRedirectsDbTests.A_crit_goes_to_the_marks_caster_once_fizzles_when_the_caster_has_a_draw_and_ignores_an_unresolved_mark` |
+| `marked-for-brew.test.ts` | a retried crit call in the same layer draws once, for the caster | `DrawRedirectsDbTests.A_crit_goes_to_the_marks_caster_once_…`, `Two_crits_racing_for_one_Marked_for_Brew_mark_spend_it_once` |
+| `marked-for-brew.test.ts` | never fires in the cast round itself | `DrawRedirectsDbTests.A_crit_goes_to_the_marks_caster_once_…` (the unresolved mark), `ActiveEffectsTests.Participated_rounds_after_cast_counts_from_the_next_round_and_is_live_in_the_cast_round` |
+| `marked-for-brew.test.ts` | counts only rounds the target took part in, including rounds they didn't roll in | `ActiveEffectsTests.Duration_runs_on_the_targets_participation_not_the_room`, `Clock_counts_the_source_round_inclusive_and_the_as_of_round_exclusive_and_only_resolved` |
+| `marked-for-brew.test.ts` | expires silently after the target's 5th round of taking part | `ActiveEffectsTests.Participated_rounds_after_cast_counts_from_the_next_round_and_is_live_in_the_cast_round` |
+| `marked-for-brew.test.ts` | fires the oldest live mark first; a later mark waits for the next crit | `DrawRedirectsDbTests.A_draw_waiting_on_a_mark_another_draw_spends_takes_the_next_live_mark` (the same oldest-first read) |
+| `marked-for-brew.test.ts` | fizzles when the caster already has a pending draw that round: the mark is spent, the target keeps their draw | `DrawRedirectsDbTests.A_crit_goes_to_the_marks_caster_once_…`, `Two_crits_racing_for_one_Marked_for_Brew_mark_spend_it_once` |
+| `marked-for-brew.test.ts` | a countered cast leaves no mark | `ActiveEffectsTests.Negated_source_cast_is_not_live` |
+| `stale-biscuit.test.ts` | the cast projects an unbounded next_draw mark on the target, beneficiary = caster | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists` |
+| `stale-biscuit.test.ts` | in-app draw: the target's drawn card lands in the caster's hand and the mark is spent | `SpellDrawHttpTests.Drawing_for_a_player_under_stale_biscuit_lands_the_card_with_the_caster`, `DrawRedirectsDbTests.A_landed_card_follows_a_stale_biscuit_mark_fizzles_on_a_full_hand_and_otherwise_lands_with_the_drawer` |
+| `stale-biscuit.test.ts` | manual draw: the card the target names goes to the caster | `DrawRedirectsDbTests.A_landed_card_follows_…` (the landing is shared by every draw), `SpellDrawHttpTests.A_manual_draw_claims_the_named_card` |
+| `stale-biscuit.test.ts` | a caster already holding a card gets the redirected card as a keep-or-swap choice | `DrawRedirectsDbTests.A_landed_card_follows_…` (the free-slot rule) |
+| `stale-biscuit.test.ts` | a redirected nat 1 is no forced swap: the target keeps their card, the caster gets a keep-or-swap | `DrawRedirectsDbTests.A_landed_card_follows_…` |
+| `stale-biscuit.test.ts` | fizzles when the caster's hand is full (held + keep-or-swap): the mark is spent, the target keeps the card | `DrawRedirectsDbTests.A_landed_card_follows_…` |
+| `stale-biscuit.test.ts` | fires the oldest live mark first; a later mark waits for the next draw | `DrawRedirectsDbTests.A_draw_waiting_on_a_mark_another_draw_spends_takes_the_next_live_mark` |
+| `stale-biscuit.test.ts` | does not fire before its cast round resolves | `DrawRedirectsDbTests.A_landed_card_follows_…` (the unresolved mark) |
+| `stale-biscuit.test.ts` | a countered cast leaves no mark | `ActiveEffectsTests.Negated_source_cast_is_not_live` |
+| `stale-biscuit.test.ts` | one crit fires both marks: Marked for Brew hands the draw to A, A's Stale Biscuit sends the card to B | `SpellDrawHttpTests.A_puppet_crit_for_a_marked_player_goes_to_the_marks_caster` with `A_proxied_nat_20_drawn_by_a_player_under_stale_biscuit_goes_to_the_caster` (each hop), `TestCopyHttpTests.Stale_Biscuit_warns_then_sends_a_copy_to_a_test_marker_and_spends_the_mark` |
+| `carried-effects.test.ts` | an effect cast on day 1 applies on the target's day-2 rounds and expires after the right number of participated rounds | `ActiveEffectsTests.Carried_effect_follows_the_target_into_a_later_room_of_the_same_kind_only`, `Duration_runs_on_the_targets_participation_not_the_room` |
+| `carried-effects.test.ts` | a target who sits out rounds does not burn duration | `ActiveEffectsTests.Duration_runs_on_the_targets_participation_not_the_room` |
+| `carried-effects.test.ts` | a joined-but-unrolled round counts on the clock | `ActiveEffectsTests.Clock_counts_the_source_round_inclusive_and_the_as_of_round_exclusive_and_only_resolved` |
+| `carried-effects.test.ts` | a no-duration effect is not live in the next day's room | `ActiveEffectsTests.Carried_effect_follows_the_target_into_a_later_room_of_the_same_kind_only` |
+| `carried-effects.test.ts` | a later room's effect never leaks into an earlier as-of round | `ActiveEffectsTests.Carried_effect_never_leaks_back_to_an_earlier_room_or_across_test_kind` |
+| `carried-effects.test.ts` | does not carry between a Test Room and a real room | `ActiveEffectsTests.Carried_effect_never_leaks_back_to_an_earlier_room_or_across_test_kind` |
+| `carried-effects.test.ts` | Marked for Brew and the Courage Token carry on their participated-rounds windows | `ActiveEffectsTests.Participated_rounds_after_cast_counts_from_the_next_round_and_is_live_in_the_cast_round`, `Participated_rounds_from_cast_counts_the_cast_round_once_resolved` |
+| `carried-effects.test.ts` | a rest-of-day effect (no round count) stays in its day's room | `ActiveEffectsTests.Carried_effect_follows_the_target_into_a_later_room_of_the_same_kind_only` |
+| `carried-effects.test.ts` | a Courage Token gifted on day 1 is unspent on day 2, a spend hides it, and removing the spend row (what a replay scrap does) restores it | `ActiveEffectsTests.Spent_courage_token_is_bounded_by_the_as_of_round`, `WriteBridgePortTests.Replay_scrap_writes_in_SQLs_order_keeps_a_negative_roll_ward_holders_roll_and_recomputes_the_cache` |
+| `carried-effects.test.ts` | a duration ward gates in the target's next room; a no-duration ward is not visible there | `ActiveEffectsTests.Carried_effect_follows_the_target_into_a_later_room_of_the_same_kind_only`, `WriteBridgePortTests.In_one_round_only_the_earlier_cast_ward_blocks_and_a_carried_ward_from_another_room_does_too` |
+| `draw-hooks-and-participation.test.ts` | `_rr_participated_rounds_elapsed` skips rounds the player sat out and counts rounds they took part in without rolling | `ActiveEffectsTests.Duration_runs_on_the_targets_participation_not_the_room`, `Clock_counts_the_source_round_inclusive_and_the_as_of_round_exclusive_and_only_resolved` |
+| `draw-hooks-and-participation.test.ts` | drops a draw_redirect mark once its source cast records consumed_by_round / consumed_by_draw (2) | `ActiveEffectsTests.Spent_one_shot_marks_are_dead_even_for_earlier_reads` |
+| `draw-hooks-and-participation.test.ts` | keeps a mark live when cast_inputs carries unrelated keys | `ActiveEffectsTests.Spent_one_shot_marks_are_dead_even_for_earlier_reads`, `GoldenLivenessTests.Live_effects_match_the_sql_oracle_byte_for_byte` |
+| `liquid-courage.test.ts` | is un-benched and the gift projects a Courage Token on the recipient | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists`; un-benched: `bench-nonworking-spell-cards.test.ts` |
+| `liquid-courage.test.ts` | lives through the recipient's 3rd round of taking part, counting the gift round and a no-roll round | `ActiveEffectsTests.Participated_rounds_from_cast_counts_the_cast_round_once_resolved` |
+| `liquid-courage.test.ts` | expires after the recipient's 3rd round of taking part | `ActiveEffectsTests.Participated_rounds_from_cast_counts_the_cast_round_once_resolved` |
+| `liquid-courage.test.ts` | carries into the next day's room until the recipient has taken part in 3 rounds | `ActiveEffectsTests.Carried_effect_follows_the_target_into_a_later_room_of_the_same_kind_only`, `Participated_rounds_from_cast_counts_the_cast_round_once_resolved` |
+| `spell-cards-table-wild.test.ts` | Boil Over (TABLE/set_modifier) fans out to every participant once declare-in closes | `WriteBridgePortTests.Placeholders_fan_out_to_every_participant_roll_their_dice_and_record_lasting_effects` |
+| `spell-cards-table-wild.test.ts` | Scalding Pour (ALL_OTHER_PLAYERS/flat_modifier) excludes the caster | `WriteBridgePortTests.Placeholders_fan_out_to_every_participant_roll_their_dice_and_record_lasting_effects` |
+| `spell-active-effects.test.ts` | negating the originating cast re-projects a persistent effect away (#310) | `ActiveEffectsTests.Negated_source_cast_is_not_live` |
+| `brewer-immunity.test.ts` | is un-benched and casting it promotes an unbounded, undispellable brewer_immunity row | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists`, `ReactionCastHttpTests.A_Last_Cuppa_countered_in_the_layer_0_Reaction_Window_grants_no_immunity`; un-benched: `bench-nonworking-spell-cards.test.ts` |
+| `earl-of-earl-grey.test.ts` | is un-benched and casting it promotes an unbounded, dispellable `earl` row | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists`, `ReactionCastHttpTests.A_countered_Earl_cast_takes_nothing_from_the_sitting_Earl`; un-benched: `bench-nonworking-spell-cards.test.ts` |
+| `persistent-advantage.test.ts` | is un-benched and casting it promotes an unbounded advantage active effect | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists`; un-benched: `bench-nonworking-spell-cards.test.ts` |
+| `tea-cosy.test.ts` | casting it promotes a one-round, dispellable brewer_immunity row on the caster | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists`, `SpellCastingTests` (the duration rows) |
+| `targeting-skip.test.ts` | casting Cloud of Cream on SELF records a targeting_skip active effect with rounds_remaining 2 | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists` |
+| `ward-phase.test.ts` | casting Jinxed Biscuit on an opponent records a ward active-effect (rounds_remaining 3) via record_active_effect_if_persistent | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists` |
+| `ward-phase.test.ts` | casting Bag for Life on SELF records an unbounded ward (rounds_remaining null) | `WriteBridgePortTests.A_card_with_no_duration_records_nothing_unless_its_effect_persists` |
+| `ward-phase.test.ts` | an earlier ward blocks a later overlapping ward: the later row is never created | `WriteBridgePortTests.A_ward_is_suppressed_by_an_earlier_ward_whose_domain_and_polarity_both_overlap`, `In_one_round_only_the_earlier_cast_ward_blocks_and_a_carried_ward_from_another_room_does_too` |
+| `ward-phase.test.ts` | a non-overlapping earlier ward does NOT block a later ward | `WriteBridgePortTests.A_ward_is_suppressed_by_an_earlier_ward_whose_domain_and_polarity_both_overlap` |
+
+- **Trimmed:** `tea-cosy`, `targeting-skip` and `ward-phase` keep only their catalog tests. `spell-cards`, `spell-draws-read-policy` and `tea-maker-override-modifier-gain` run unchanged on the rule-free seeds.
+- **C# tests that read SQL:** `ReactionCastHttpTests.A_countered_Earl_cast_takes_nothing_from_the_sitting_Earl` now checks the live Earl with `ActiveEffects.AsOf` over a loaded snapshot. `ModifierAdjustmentReadsHttpTests` drops its `_rr_spell_modifier_delta` cross-check; the expected value was already asserted literally.
+
 ## Every test
 
 The RPC column names what the test really called. `golden` names a corpus scenario, which runs through `GoldenEvaluateTests`, `AdvanceRoundParityTests` (both entry points) and `RoundRecapParityTests`.
