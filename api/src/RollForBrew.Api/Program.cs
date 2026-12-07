@@ -69,6 +69,7 @@ app.MapSpellDice();
 app.MapReactionWindows();
 app.MapReactionCasts();
 app.MapAdmin();
+app.MapWhitelist();
 app.MapPlayers();
 app.MapRoomReads();
 app.MapSpellCards();

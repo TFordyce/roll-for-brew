@@ -63,7 +63,7 @@ public static class AdminEndpoints
     }
 
     /// <summary>The caller, once they are known to be an admin; <paramref name="code"/> otherwise.</summary>
-    private static async Task<string> RequireAdmin(StoreSession s, string code, CancellationToken ct)
+    internal static async Task<string> RequireAdmin(StoreSession s, string code, CancellationToken ct)
     {
         var caller = await s.CurrentPlayerId(ct: ct);
         if (await Scalar(s, ct, "select is_admin from public.players where id = @id", ("id", caller)) is not true)

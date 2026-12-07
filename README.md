@@ -14,7 +14,7 @@ Login is real Google OAuth via Supabase Auth, restricted to a fixed, server-side
 
 How it's wired (see `supabase/migrations/000{1,2}_*.sql` and `supabase/config.toml`):
 
-- `public.whitelist(email)` — RLS enabled with no policies, so only the service role (or the SQL editor / a migration) can read or write it. There is no path from the app to edit it.
+- `public.whitelist(email)` — closed to the browser (RLS on, no policies, no `anon`/`authenticated` grants). Admins manage it on the admin page's **Whitelist** screen (`/admin/whitelist`, in the admin menu with admin mode on), which calls the C# API's admin-only `GET`/`POST`/`DELETE /admin/whitelist`. The API trims and lowercases emails, refuses malformed ones, skips any already listed, and reports which it added. `rfb_api` can only select, insert and delete rows here (migration 0190). The SQL editor works too.
 - `public.check_whitelist_before_user_created(event jsonb)` — a Postgres function wired up as Supabase Auth's **Before User Created** hook. It runs once, the first time an identity signs in, before its `auth.users` row is created; if the identity's email isn't on the whitelist it returns an error, which blocks user creation entirely.
 - `public.enforce_whitelist_on_access_token(event jsonb)` — a Postgres function wired up as Supabase Auth's **Custom Access Token** hook. Unlike the hook above, this one runs on *every* token issuance (every sign-in, every token refresh), so removing someone from the whitelist actually locks them out on their next login, not just at their very first one.
 - `public.players(id, email, display_name, avatar_url)` — kept in sync by an `AFTER INSERT OR UPDATE` trigger on `auth.users` that upserts from the Google profile (`sub`, `email`, `name`, `avatar_url`/`picture`). `id` is the Google `sub`, not the Supabase-generated `auth.users.id`.
@@ -65,8 +65,8 @@ EF Core authors every schema change (ADR 0012). Each EF migration is scripted in
 3. In the Supabase dashboard, enable both the **Before User Created** Auth Hook (pointing at `public.check_whitelist_before_user_created`) and the **Custom Access Token** Auth Hook (pointing at `public.enforce_whitelist_on_access_token`). This mirrors `supabase/config.toml`, which only takes effect for local `supabase start` — the hosted project's hooks are configured in the dashboard.
 4. In Google Cloud Console, create an OAuth 2.0 Web application client. Add the Supabase project's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI, and your app's origin as an authorized JavaScript origin.
 5. In the Supabase dashboard's Google provider settings, paste the Google client ID/secret and enable the provider.
-6. Add at least one email to `public.whitelist` (via the SQL editor, or `npm run whitelist:add -- someone@example.com` once step 7 is done) so you have someone who can actually log in.
-7. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the project's API settings. Add `SUPABASE_SERVICE_ROLE_KEY` too if you want to use `npm run whitelist:add` instead of the SQL editor.
+6. Add the first admin's email to `public.whitelist` in the SQL editor (`insert into public.whitelist (email) values (lower('you@example.com'));`) so someone can log in, and once they have, set `is_admin = true` on their `public.players` row. After that, add everyone else from the admin page's **Whitelist** screen.
+7. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the project's API settings. The app needs no service-role key.
 
 ### Running the app
 
