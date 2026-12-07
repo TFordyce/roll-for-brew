@@ -96,6 +96,6 @@ Note: `whitelist gate (auth hooks) > rejects a non-whitelisted identity outright
 
 **Remote (dedicated cloud test project) — the original setup:**
 
-Set `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY` and `SUPABASE_TEST_SERVICE_ROLE_KEY` in `.env.test` (see `.env.example`), then run `npm test`. Use a disposable/dedicated Supabase project, never production. The suite is skipped automatically if those aren't set. The test project needs the same migration and Auth Hook configuration as above.
+Set `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_ROLE_KEY` and `TEST_DATABASE_URL` in `.env.test` (see `.env.example`), then run `npm test`. The suite seeds over the direct database connection, not PostgREST, so it also runs with the Data API off ([docs/port/data-api-off-runbook.md](docs/port/data-api-off-runbook.md)). Use a disposable/dedicated Supabase project, never production. The suite is skipped automatically if those aren't set. The test project needs the same migration and Auth Hook configuration as above.
 
 Either way, the revocation test signs in with a password to drive the real token-issuance path the Custom Access Token hook runs on — Google's own OAuth handshake can't be automated in a test.

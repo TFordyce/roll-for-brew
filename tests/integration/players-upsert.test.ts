@@ -1,6 +1,14 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createTestAdminClient, createTestCleanup, hasTestEnv, uniqueTestEmail } from "./setup";
+import {
+  closeTestDb,
+  createTestAdminClient,
+  createTestCleanup,
+  hasTestEnv,
+  testDb,
+  uniqueTestEmail,
+  whitelistEmail,
+} from "./setup";
 
 // Verifies the on_auth_user_upsert_player trigger
 // (supabase/migrations/0001_auth_whitelist_and_players.sql) populates and
@@ -16,11 +24,12 @@ describe.skipIf(!hasTestEnv)("players table upsert from Google identity", () => 
   });
 
   afterEach(() => cleanup.run());
+  afterAll(() => closeTestDb());
 
   it("creates a players row keyed by Google sub on first login", async () => {
     const email = uniqueTestEmail("first-login");
     cleanup.trackWhitelistedEmail(email);
-    await admin.from("whitelist").insert({ email: email.toLowerCase() });
+    await whitelistEmail(email);
 
     const googleSub = `google-sub-${Date.now()}`;
     const { data, error } = await admin.auth.admin.createUser({
@@ -35,14 +44,13 @@ describe.skipIf(!hasTestEnv)("players table upsert from Google identity", () => 
     expect(error).toBeNull();
     if (data.user) cleanup.trackUser(data.user.id);
 
-    const { data: player, error: playerError } = await admin
-      .from("players")
-      .select("id, email, display_name, avatar_url")
-      .eq("id", googleSub)
-      .single();
+    const { rows } = await testDb().query(
+      "select id, email, display_name, avatar_url from public.players where id = $1",
+      [googleSub],
+    );
 
-    expect(playerError).toBeNull();
-    expect(player).toMatchObject({
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
       id: googleSub,
       email,
       display_name: "First Login Player",
@@ -53,7 +61,7 @@ describe.skipIf(!hasTestEnv)("players table upsert from Google identity", () => 
   it("upserts (not duplicates) the players row when the Google profile changes on a later login", async () => {
     const email = uniqueTestEmail("returning");
     cleanup.trackWhitelistedEmail(email);
-    await admin.from("whitelist").insert({ email: email.toLowerCase() });
+    await whitelistEmail(email);
 
     const googleSub = `google-sub-returning-${Date.now()}`;
     const { data, error } = await admin.auth.admin.createUser({
@@ -73,14 +81,13 @@ describe.skipIf(!hasTestEnv)("players table upsert from Google identity", () => 
       },
     });
 
-    const { data: players, error: playersError } = await admin
-      .from("players")
-      .select("id, display_name, avatar_url")
-      .eq("id", googleSub);
+    const { rows: players } = await testDb().query(
+      "select id, display_name, avatar_url from public.players where id = $1",
+      [googleSub],
+    );
 
-    expect(playersError).toBeNull();
     expect(players).toHaveLength(1);
-    expect(players?.[0]).toMatchObject({
+    expect(players[0]).toMatchObject({
       id: googleSub,
       display_name: "New Name",
       avatar_url: "https://example.com/new.png",

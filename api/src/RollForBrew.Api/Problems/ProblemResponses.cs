@@ -23,15 +23,34 @@ public static class ProblemResponses
         await ctx.Response.WriteAsync(JsonSerializer.Serialize(body));
     }
 
+    // A 4xx ProblemException is an expected refusal ("A round is already in progress", "Player not found"), so it is
+    // logged here at Information with its status, code and route and no stack trace, and the middleware's own
+    // ERROR-with-stack diagnostic is suppressed for it. Anything else, including a 5xx ProblemException, keeps that
+    // diagnostic.
     public static IApplicationBuilder UseProblemHandling(this IApplicationBuilder app) =>
-        app.UseExceptionHandler(b => b.Run(async ctx =>
+        app.UseExceptionHandler(new ExceptionHandlerOptions
         {
-            var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
-            if (ex is ProblemException p)
-                await WriteAsync(ctx, p.Status, p.Code, p.Title, p.ProblemDetail);
-            else
-                await WriteAsync(ctx, 500, "internal_error", "Something went wrong.");
-        }));
+            SuppressDiagnosticsCallback = c => IsRefusal(c.Exception),
+            ExceptionHandler = async ctx =>
+            {
+                var feature = ctx.Features.Get<IExceptionHandlerFeature>();
+                if (feature?.Error is ProblemException p)
+                {
+                    if (IsRefusal(p))
+                        ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ProblemResponses))
+                            .LogInformation("rfb-problem {Status} {Code} {Method} {Route}",
+                                p.Status, p.Code, ctx.Request.Method, RouteOf(feature));
+                    await WriteAsync(ctx, p.Status, p.Code, p.Title, p.ProblemDetail);
+                }
+                else
+                    await WriteAsync(ctx, 500, "internal_error", "Something went wrong.");
+            },
+        });
+
+    private static bool IsRefusal(Exception e) => e is ProblemException { Status: < 500 };
+
+    private static string RouteOf(IExceptionHandlerFeature feature) =>
+        (feature.Endpoint as RouteEndpoint)?.RoutePattern.RawText ?? feature.Path;
 
     public static IApplicationBuilder UseStatusCodeProblems(this IApplicationBuilder app) =>
         app.UseStatusCodePages(async c =>
