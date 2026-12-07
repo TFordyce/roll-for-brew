@@ -129,6 +129,10 @@ public static class ProblemCatalog
         ["room_not_found"] = (ProblemClass.Missing, "Room not found."),
         ["invalid_mark_choice"] = (ProblemClass.Input, "The Stale Biscuit choice must be target or beneficiary."),
         ["test_room_not_found"] = (ProblemClass.Missing, "The Test Room was not found."),
+        ["whitelist_emails_required"] = (ProblemClass.Input, "Send at least one email."),
+        ["whitelist_too_many_emails"] = (ProblemClass.Input, "Too many emails in one request."),
+        ["whitelist_email_invalid"] = (ProblemClass.Input, "Not a valid email."),
+        ["whitelist_email_not_found"] = (ProblemClass.Missing, "That email is not on the whitelist."),
     };
 
     public static ProblemException FromRefusal(CommandRefusal e) =>

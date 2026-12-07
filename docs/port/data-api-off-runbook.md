@@ -71,6 +71,7 @@ Paste this into #667 and tick it off for the test project, then again for produc
   - [ ] Join today's room, start a round, roll, and see a second browser update live (broadcast)
   - [ ] Close the round; the recap shows; `/stats` and a player page (`/<playerId>`) load
   - [ ] Settings: change your usual drink and reload
+  - [ ] Admin menu -> Whitelist (admin mode on): add an email, see it listed, remove it
   - [ ] Sign out and back in
   - [ ] Browser devtools Network tab: no requests to `/rest/v1`
 ```
@@ -78,8 +79,13 @@ Paste this into #667 and tick it off for the test project, then again for produc
 For production (#667's second criterion), switch the Data API off the same way, run the app smoke test above against
 production, and check the Supabase API logs for any `/rest/v1` traffic in the hour after.
 
-## Outside the suite
+## Whitelisting
 
-`npm run whitelist:add` (`scripts/add-to-whitelist.mjs`) still POSTs to `/rest/v1/whitelist` with the service-role key.
-It stops working once the Data API is off. Until it's moved to a direct connection, add whitelist emails in the
-dashboard's SQL editor: `insert into public.whitelist (email) values (lower('someone@example.com')) on conflict do nothing;`
+Whitelisting no longer touches PostgREST (#679). An admin adds and removes emails on the admin page's **Whitelist**
+screen (`/admin/whitelist`), which calls the C# API's admin-only `/admin/whitelist` endpoints. The old
+`npm run whitelist:add` script, which POSTed to `/rest/v1/whitelist` with the production service-role key, is gone. The
+checklist above covers the screen.
+
+Once the Data API is off in production, nothing in the repo uses the production `SUPABASE_SERVICE_ROLE_KEY`, so it can be
+rotated and removed from `.env.local`. The smoke suite uses the test project's own key (`SUPABASE_TEST_SERVICE_ROLE_KEY`)
+for the Auth Admin API only.

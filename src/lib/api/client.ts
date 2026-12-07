@@ -79,6 +79,11 @@ export type AdminCardAssignmentRow =
 export type AdminAllocationResponse =
   paths["/admin/cards/{cardId}/allocation"]["post"]["responses"][200]["content"]["application/json"];
 
+export type WhitelistEntryResponse = Json<"/admin/whitelist">[number];
+
+export type AddToWhitelistResponse =
+  paths["/admin/whitelist"]["post"]["responses"][200]["content"]["application/json"];
+
 type BackfillResponse =
   paths["/rounds/backfill"]["post"]["responses"][200]["content"]["application/json"];
 
@@ -174,6 +179,10 @@ export interface ApiClient {
   adminUnassignSpellCard(cardId: string, instanceId?: string): Promise<void>;
   adminDeleteRound(roundId: string, reason: string): Promise<CommandResponse>;
   endTestSession(): Promise<CommandResponse>;
+  // #679: the whitelist, replacing the whitelist:add script.
+  adminListWhitelist(): Promise<WhitelistEntryResponse[]>;
+  adminAddToWhitelist(emails: string[]): Promise<AddToWhitelistResponse>;
+  adminRemoveFromWhitelist(email: string): Promise<void>;
   adminBackfillRound(
     participantIds: string[],
     layers: { playerId: string; value: number }[][],
@@ -359,6 +368,12 @@ export function createApiClient(
     adminDeleteRound: async (roundId, reason) =>
       (await (await call("POST", `/rounds/${roundId}/admin-delete`, { reason })).json()) as CommandResponse,
     endTestSession: async () => (await (await call("POST", "/test-room/end-session")).json()) as CommandResponse,
+    adminListWhitelist: () => get("/admin/whitelist"),
+    adminAddToWhitelist: async (emails) =>
+      (await (await call("POST", "/admin/whitelist", { emails })).json()) as AddToWhitelistResponse,
+    adminRemoveFromWhitelist: async (email) => {
+      await call("DELETE", `/admin/whitelist/${encodeURIComponent(email)}`);
+    },
     adminBackfillRound: async (participantIds, layers) =>
       (await (await call("POST", "/rounds/backfill", { participantIds, layers })).json()) as BackfillResponse,
     getPlayer: (playerId) => get(`/players/${encodeURIComponent(playerId)}`),

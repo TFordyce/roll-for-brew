@@ -1950,6 +1950,80 @@
         }
       }
     },
+    "/admin/whitelist": {
+      "get": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminListWhitelist",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WhitelistEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminAddToWhitelist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddWhitelistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddWhitelistResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/whitelist/{email}": {
+      "delete": {
+        "tags": [
+          "RollForBrew.Api"
+        ],
+        "operationId": "adminRemoveFromWhitelist",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/players/{playerId}": {
       "get": {
         "tags": [
@@ -2816,6 +2890,44 @@
             }
           },
           "rolledPlayerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AddWhitelistRequest": {
+        "required": [
+          "emails"
+        ],
+        "type": "object",
+        "properties": {
+          "emails": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AddWhitelistResponse": {
+        "required": [
+          "added",
+          "alreadyWhitelisted"
+        ],
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "alreadyWhitelisted": {
             "type": "array",
             "items": {
               "type": "string"
@@ -5840,6 +5952,22 @@
           },
           "panels": {
             "$ref": "#/components/schemas/Panels"
+          }
+        }
+      },
+      "WhitelistEntry": {
+        "required": [
+          "email",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

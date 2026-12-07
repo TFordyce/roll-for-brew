@@ -902,6 +902,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/whitelist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminListWhitelist"];
+        put?: never;
+        post: operations["adminAddToWhitelist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/whitelist/{email}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["adminRemoveFromWhitelist"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/players/{playerId}": {
         parameters: {
             query?: never;
@@ -1308,6 +1340,13 @@ export interface components {
             participants: components["schemas"]["ParticipantView"][];
             tiedParticipants: components["schemas"]["TiedParticipantView"][];
             rolledPlayerIds: string[];
+        };
+        AddWhitelistRequest: {
+            emails: null | string[];
+        };
+        AddWhitelistResponse: {
+            added: string[];
+            alreadyWhitelisted: string[];
         };
         AdjustmentIdResponse: {
             /** Format: uuid */
@@ -2012,6 +2051,11 @@ export interface components {
             reaction: null | components["schemas"]["ReactionView"];
             pendingRoundReplay: null | components["schemas"]["PendingReplayView"];
             panels: components["schemas"]["Panels"];
+        };
+        WhitelistEntry: {
+            email: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         WindowResponse: {
             closed: boolean;
@@ -3332,6 +3376,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CommandResponse"];
                 };
+            };
+        };
+    };
+    adminListWhitelist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhitelistEntry"][];
+                };
+            };
+        };
+    };
+    adminAddToWhitelist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWhitelistRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddWhitelistResponse"];
+                };
+            };
+        };
+    };
+    adminRemoveFromWhitelist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                email: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

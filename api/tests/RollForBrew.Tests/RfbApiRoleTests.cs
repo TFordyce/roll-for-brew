@@ -43,6 +43,16 @@ public class RfbApiRoleTests : IAsyncLifetime
         Assert.True(await Flag("select has_table_privilege('rfb_api', 'public.admin_acting_as', 'select,insert,update,delete')"));
     }
 
+    /// <summary>#679 (migration 0190): the admin whitelist endpoints list, add and remove, so that is all the role can
+    /// do to the table that decides who signs in.</summary>
+    [Fact]
+    public async Task Role_can_only_read_add_and_remove_whitelist_rows()
+    {
+        Assert.True(await Flag("select has_table_privilege('rfb_api', 'public.whitelist', 'select,insert,delete')"));
+        foreach (var privilege in new[] { "update", "truncate", "references", "trigger" })
+            Assert.False(await Flag($"select has_table_privilege('rfb_api', 'public.whitelist', '{privilege}')"), privilege);
+    }
+
     /// <summary>#665: the policies that called current_player_id went with it. RLS stays enabled with no
     /// policy on those tables, so anon and authenticated are denied by default (ADR 0013).</summary>
     [Fact]
