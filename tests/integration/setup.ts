@@ -1,26 +1,29 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import pg from "pg";
 
 // The thin end-to-end smoke set (#666). Since the C# port (spec #533) the browser uses only `supabase.auth` and
 // realtime broadcast, and `public` is closed to `anon` and `authenticated` (ADR 0013). Rules, reads and the SQL
 // views are tested in C# (`api/tests`). What is left here is what only a real Supabase stack can show: the Auth hooks
 // on GoTrue's real sign-in path, the players upsert trigger, PostgREST refusing a signed-in player, and broadcast.
-// The service-role client below only seeds and cleans up the whitelist and players.
+// Seeds and cleanup go straight to Postgres (`TEST_DATABASE_URL`), never through PostgREST, so the suite also runs
+// against a project with the Data API switched off (#667). The service-role key only drives the Auth Admin API.
 
 export const TEST_URL = process.env.SUPABASE_TEST_URL;
 export const TEST_ANON_KEY = process.env.SUPABASE_TEST_ANON_KEY;
 export const TEST_SERVICE_ROLE_KEY = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
+export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 
-export const hasTestEnv = Boolean(TEST_URL && TEST_SERVICE_ROLE_KEY);
+export const hasTestEnv = Boolean(TEST_URL && TEST_SERVICE_ROLE_KEY && TEST_DATABASE_URL);
 export const hasAnonTestEnv = Boolean(hasTestEnv && TEST_ANON_KEY);
 
 /**
- * Service-role client against the test stack. It seeds the server-side-only whitelist table and drives the Admin API
- * the way the real GoTrue auth flow does.
+ * Service-role client against the test stack. It drives the Auth Admin API the way the real GoTrue auth flow does.
+ * It never calls PostgREST: seed and read rows through `testDb` instead.
  */
 export function createTestAdminClient(): SupabaseClient {
   if (!hasTestEnv) {
     throw new Error(
-      "SUPABASE_TEST_URL / SUPABASE_TEST_SERVICE_ROLE_KEY are not set — " +
+      "SUPABASE_TEST_URL / SUPABASE_TEST_SERVICE_ROLE_KEY / TEST_DATABASE_URL are not set — " +
         "integration tests should have been skipped via hasTestEnv.",
     );
   }
@@ -47,6 +50,33 @@ export function createTestAnonClient(): SupabaseClient {
   });
 }
 
+let pool: pg.Pool | undefined;
+
+/**
+ * A direct Postgres connection to the test stack (`TEST_DATABASE_URL`, as `postgres`). It seeds the whitelist and reads
+ * and cleans up players without PostgREST, so it works with the Data API off.
+ */
+export function testDb(): pg.Pool {
+  if (!TEST_DATABASE_URL) {
+    throw new Error("TEST_DATABASE_URL is not set — integration tests should have been skipped via hasTestEnv.");
+  }
+  pool ??= new pg.Pool({ connectionString: TEST_DATABASE_URL, max: 4, allowExitOnIdle: true });
+  return pool;
+}
+
+export async function closeTestDb() {
+  await pool?.end();
+  pool = undefined;
+}
+
+export async function whitelistEmail(email: string) {
+  await testDb().query("insert into public.whitelist (email) values ($1)", [email.toLowerCase()]);
+}
+
+export async function unwhitelistEmails(emails: string[]) {
+  await testDb().query("delete from public.whitelist where email = any($1::text[])", [emails.map((e) => e.toLowerCase())]);
+}
+
 export function uniqueTestEmail(label: string) {
   return `roll-for-brew-test-${label}-${Date.now()}-${Math.random()
     .toString(36)
@@ -67,8 +97,7 @@ export async function signUpAndSignIn(
   const googleSub = `google-sub-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   cleanup.trackWhitelistedEmail(email);
 
-  const { error: whitelistError } = await admin.from("whitelist").insert({ email: email.toLowerCase() });
-  if (whitelistError) throw whitelistError;
+  await whitelistEmail(email);
   const { data, error } = await admin.auth.admin.createUser({
     email,
     email_confirm: true,
@@ -100,8 +129,7 @@ export function createTestCleanup(admin: SupabaseClient) {
   async function deleteUser(userId: string) {
     const { data } = await admin.auth.admin.getUserById(userId);
     const sub = data.user?.user_metadata?.sub as string | undefined;
-    const { error } = await admin.from("players").delete().in("id", sub ? [sub, userId] : [userId]);
-    if (error) throw error;
+    await testDb().query("delete from public.players where id = any($1::text[])", [sub ? [sub, userId] : [userId]]);
     await admin.auth.admin.deleteUser(userId);
   }
 
@@ -115,7 +143,7 @@ export function createTestCleanup(admin: SupabaseClient) {
     async run() {
       await Promise.all(userIds.splice(0).map(deleteUser));
       const emails = whitelistedEmails.splice(0);
-      if (emails.length > 0) await admin.from("whitelist").delete().in("email", emails);
+      if (emails.length > 0) await unwhitelistEmails(emails);
     },
   };
 }

@@ -1,8 +1,8 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { broadcastRoomChanged } from "@/lib/supabase/realtime";
 import { subscribeToRoomChannel } from "@/lib/supabase/useRoomChannel";
-import { createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpAndSignIn } from "./setup";
+import { closeTestDb, createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpAndSignIn } from "./setup";
 
 // #666: realtime broadcast needs nothing in `public`. With PostgREST closed, one signed-in player's room-changed hint
 // still reaches another player subscribed to the room's channel. It uses the app's own send and subscribe helpers.
@@ -18,6 +18,7 @@ describe.skipIf(!hasAnonTestEnv)("realtime broadcast with public closed (#666)",
   });
 
   afterEach(() => cleanup.run());
+  afterAll(() => closeTestDb());
 
   it("delivers a room-changed hint from one signed-in player to another", async () => {
     const [listener, sender] = await Promise.all([

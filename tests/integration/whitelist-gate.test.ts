@@ -1,12 +1,15 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  closeTestDb,
   createTestAdminClient,
   createTestAnonClient,
   createTestCleanup,
   hasAnonTestEnv,
   hasTestEnv,
   uniqueTestEmail,
+  unwhitelistEmails,
+  whitelistEmail,
 } from "./setup";
 
 // Runs against a real, dedicated test Supabase project (see .env.example).
@@ -27,6 +30,7 @@ describe.skipIf(!hasTestEnv)("whitelist gate (auth hooks)", () => {
   });
 
   afterEach(() => cleanup.run());
+  afterAll(() => closeTestDb());
 
   // Uses the anon client's self-serve signUp rather than the Admin API: the
   // Admin API (admin.createUser) is a privileged bypass in GoTrue that never
@@ -55,10 +59,7 @@ describe.skipIf(!hasTestEnv)("whitelist gate (auth hooks)", () => {
     const email = uniqueTestEmail("accepted");
     cleanup.trackWhitelistedEmail(email);
 
-    const { error: seedError } = await admin
-      .from("whitelist")
-      .insert({ email: email.toLowerCase() });
-    expect(seedError).toBeNull();
+    await whitelistEmail(email);
 
     const { data, error } = await admin.auth.admin.createUser({
       email,
@@ -76,7 +77,7 @@ describe.skipIf(!hasTestEnv)("whitelist gate (auth hooks)", () => {
     const email = uniqueTestEmail("MixedCase");
     cleanup.trackWhitelistedEmail(email);
 
-    await admin.from("whitelist").insert({ email: email.toLowerCase() });
+    await whitelistEmail(email);
 
     const { data, error } = await admin.auth.admin.createUser({
       email: email.toUpperCase(),
@@ -95,7 +96,7 @@ describe.skipIf(!hasTestEnv)("whitelist gate (auth hooks)", () => {
       const password = `Test-password-${Math.random().toString(36).slice(2)}!`;
       cleanup.trackWhitelistedEmail(email);
 
-      await admin.from("whitelist").insert({ email: email.toLowerCase() });
+      await whitelistEmail(email);
       const { data: created, error: createError } = await admin.auth.admin.createUser({
         email,
         password,
@@ -114,7 +115,7 @@ describe.skipIf(!hasTestEnv)("whitelist gate (auth hooks)", () => {
       expect(firstSession.session).not.toBeNull();
 
       // Remove from the whitelist without touching the account itself.
-      await admin.from("whitelist").delete().eq("email", email.toLowerCase());
+      await unwhitelistEmails([email]);
 
       // A later login attempt must now be rejected outright.
       const secondLogin = createTestAnonClient();
