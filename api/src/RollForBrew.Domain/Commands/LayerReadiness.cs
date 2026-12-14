@@ -55,10 +55,14 @@ public static class LayerReadiness
         var holds = new List<LayerHold>();
         if (layer == 0)
         {
-            var pendingDie = ctx.Casts.Where(c => c.EffectKind == "dice_modifier" && !c.CastInputs.Has("dice_roll")).ToList();
+            var pendingDie = ctx.Casts
+                .Where(c => c.EffectKind == "dice_modifier" && !c.CastInputs.Has("dice_roll") && !IsFanOutPlaceholder(c))
+                .ToList();
             if (pendingDie.Count > 0) holds.Add(new LayerHold(LayerHoldKind.PendingDie, Casters(pendingDie), Ids(pendingDie)));
 
-            var deferred = ctx.Casts.Where(c => c.EffectKind == "forced_reroll" && c.TargetPending && !c.Negated && c.ReactionWindowId is null).ToList();
+            var deferred = ctx.Casts
+                .Where(c => c.EffectKind == "forced_reroll" && c.TargetPending && !c.Negated && c.ReactionWindowId is null && !IsFanOutPlaceholder(c))
+                .ToList();
             if (deferred.Count > 0) holds.Add(new LayerHold(LayerHoldKind.DeferredTarget, Casters(deferred), Ids(deferred)));
 
             var owed = OwedCompelledActions(ctx, clr);
@@ -77,6 +81,12 @@ public static class LayerReadiness
 
         return new LayerState(layer, expected, [.. rolled.Select(r => r.PlayerId)], holds);
     }
+
+    /// <summary>A pre-roll TABLE or ALL_OTHER_PLAYERS cast stays in spell_casts with
+    /// <c>target_pending = true</c> after <see cref="ActiveEffectPersistence.FanOut"/> inserts
+    /// the per-participant rows (#683); it is not an unresolved target or pending die.</summary>
+    private static bool IsFanOutPlaceholder(WorkingCast c) =>
+        c.TargetPending && c.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS";
 
     private static List<Guid> Ids(IEnumerable<WorkingCast> casts) => [.. casts.Select(c => c.Id)];
 

@@ -30,9 +30,11 @@ public class LayerReadinessTests
             [], [], []);
     }
 
-    private static SpellCastRow Cast(string kind, string? target = null, bool pending = false, string? effectParams = null, string? inputs = null) =>
+    private static SpellCastRow Cast(
+        string kind, string? target = null, bool pending = false, string? effectParams = null, string? inputs = null,
+        string? targetRole = null, Guid? reactionWindowId = null) =>
         new(Guid.NewGuid(), Round, "p-b", Instance, target, pending, kind,
-            effectParams is null ? null : JsonDocument.Parse(effectParams).RootElement, null, Now, null, false, 1, null,
+            effectParams is null ? null : JsonDocument.Parse(effectParams).RootElement, null, Now, reactionWindowId, false, 1, targetRole,
             inputs is null ? null : JsonDocument.Parse(inputs).RootElement, null, null, null, 0, null);
 
     [Fact]
@@ -112,5 +114,102 @@ public class LayerReadinessTests
         var one = LayerReadiness.Of(Snapshot([3], exempt), Round, 0);
         Assert.Equal(["p-a"], one.ExpectedRollerIds);
         Assert.True(one.IsComplete);
+    }
+
+    [Fact]
+    public void Wild_brew_surge_table_forced_reroll_placeholder_does_not_hold_layer_0()
+    {
+        // #683: Wild Brew Surge branch 4 inserts a TABLE forced_reroll placeholder with
+        // TargetPending = true; FanOut adds per-participant rows and leaves the placeholder behind.
+        var placeholder = Cast("forced_reroll", target: null, pending: true, effectParams: "{}", targetRole: "TABLE");
+        var fanA = Cast("forced_reroll", target: "p-a", pending: false, effectParams: "{}", targetRole: "TABLE");
+        var fanB = Cast("forced_reroll", target: "p-b", pending: false, effectParams: "{}", targetRole: "TABLE");
+
+        var state = LayerReadiness.Of(Snapshot([3, 9], placeholder, fanA, fanB), Round, 0);
+
+        Assert.Empty(state.Holds);
+        Assert.True(state.IsComplete);
+    }
+
+    [Fact]
+    public void All_other_players_forced_reroll_placeholder_does_not_hold_layer_0()
+    {
+        var placeholder = Cast("forced_reroll", target: null, pending: true, effectParams: "{}", targetRole: "ALL_OTHER_PLAYERS");
+        var fanA = Cast("forced_reroll", target: "p-a", pending: false, effectParams: "{}", targetRole: "ALL_OTHER_PLAYERS");
+
+        var state = LayerReadiness.Of(Snapshot([3, 9], placeholder, fanA), Round, 0);
+
+        Assert.Empty(state.Holds);
+        Assert.True(state.IsComplete);
+    }
+
+    [Theory]
+    [InlineData("TABLE")]
+    [InlineData("ALL_OTHER_PLAYERS")]
+    public void Fan_out_dice_modifier_placeholder_does_not_hold_layer_0(string targetRole)
+    {
+        // #683: FanOut rolls cast_inputs.dice_roll onto each fanned-out row and leaves the
+        // placeholder with TargetPending = true and CastInputs = null.
+        var placeholder = Cast("dice_modifier", target: null, pending: true, effectParams: """{"dice": "1d4"}""", targetRole: targetRole);
+        SpellCastRow[] casts = targetRole == "TABLE"
+            ? [
+                placeholder,
+                Cast("dice_modifier", target: "p-a", pending: false, effectParams: """{"dice": "1d4"}""", inputs: """{"dice_roll": 2}""", targetRole: targetRole),
+                Cast("dice_modifier", target: "p-b", pending: false, effectParams: """{"dice": "1d4"}""", inputs: """{"dice_roll": 4}""", targetRole: targetRole),
+            ]
+            : [
+                placeholder,
+                Cast("dice_modifier", target: "p-a", pending: false, effectParams: """{"dice": "1d4"}""", inputs: """{"dice_roll": 2}""", targetRole: targetRole),
+            ];
+
+        var state = LayerReadiness.Of(Snapshot([3, 9], casts), Round, 0);
+
+        Assert.Empty(state.Holds);
+        Assert.True(state.IsComplete);
+    }
+
+    [Theory]
+    [InlineData("TARGET")]
+    [InlineData(null)]
+    public void A_genuine_deferred_forced_reroll_still_holds_layer_0(string? targetRole)
+    {
+        // Yorkshire Terror deferred target keeps TargetRole = TARGET (or null) and TargetPending = true.
+        var yorkshireTerror = Cast("forced_reroll", target: null, pending: true, targetRole: targetRole);
+
+        var state = LayerReadiness.Of(Snapshot([3, 9], yorkshireTerror), Round, 0);
+
+        var hold = Assert.Single(state.Holds);
+        Assert.Equal(LayerHoldKind.DeferredTarget, hold.Kind);
+        Assert.Equal(["p-b"], hold.WaitingOn);
+        Assert.Equal([yorkshireTerror.Id], hold.Casts);
+        Assert.False(state.IsComplete);
+    }
+
+    [Theory]
+    [InlineData("p-a", false, "TARGET", null, false)]
+    [InlineData("p-b", false, "CASTER", """{"courage_token_cast_id": "00000000-0000-0000-0000-000000000001"}""", true)]
+    [InlineData(null, true, "TARGET", null, false)]
+    [InlineData(null, true, null, null, false)]
+    public void A_genuine_pending_die_still_holds_layer_0_until_rolled(
+        string? target, bool pending, string? targetRole, string? inputs, bool inReactionWindow)
+    {
+        // Covers Cold Tea / Slipped Spoon / Six Sugars (targeted), Courage Token spend (CASTER in window),
+        // and deferred single-target dice_modifier casts.
+        var cast = Cast(
+            "dice_modifier", target: target, pending: pending,
+            effectParams: """{"dice": "1d6"}""", inputs: inputs, targetRole: targetRole,
+            reactionWindowId: inReactionWindow ? Guid.NewGuid() : null);
+
+        var held = LayerReadiness.Of(Snapshot([3, 9], cast), Round, 0);
+        var hold = Assert.Single(held.Holds);
+        Assert.Equal(LayerHoldKind.PendingDie, hold.Kind);
+        Assert.Equal(["p-b"], hold.WaitingOn);
+        Assert.Equal([cast.Id], hold.Casts);
+        Assert.False(held.IsComplete);
+
+        var rolled = cast with { CastInputs = JsonDocument.Parse("""{"dice_roll": 4}""").RootElement };
+        var released = LayerReadiness.Of(Snapshot([3, 9], rolled), Round, 0);
+        Assert.Empty(released.Holds);
+        Assert.True(released.IsComplete);
     }
 }
