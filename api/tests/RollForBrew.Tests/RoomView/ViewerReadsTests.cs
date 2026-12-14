@@ -1,5 +1,10 @@
+using System.Text.Json;
 using RollForBrew.Api.Problems;
+using RollForBrew.Domain.Commands;
+using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.RoomView;
+using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Tests.RoomView;
 
@@ -157,5 +162,96 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
             Assert.Null(r.LayerZeroWindowClosedAt);
         }
         finally { await sc.SetActingAs(sc.F, null); }
+    }
+
+    [Fact]
+    public void Pending_casts_excludes_table_and_all_other_players_placeholders_after_round_close()
+    {
+        var roomId = Guid.NewGuid();
+        var roundId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
+
+        SpellCardRow Card(string name, string target, string tier = "rare") =>
+            new(Guid.NewGuid(), name, "A", target, tier, "", null, null);
+        SpellCardEffectRow Effect(SpellCardRow card, string role, string kind, string ep) =>
+            new(Guid.NewGuid(), card.Id, role, kind, JsonDocument.Parse(ep).RootElement, 1);
+
+        var scaldingPour = Card("Scalding Pour", "TABLE");
+        var kettleStorm = Card("Kettle Storm", "TABLE", "epic");
+        var boilOver = Card("Boil Over", "TABLE");
+        var wild = Card("Wild Brew Surge", "WILD", "epic");
+        var genie = Card("Genie in the Teapot", "CARD", "epic");
+        var yorkshire = Card("Yorkshire Terror", "OPPONENT", "common");
+        var brewersBlessing = Card("Brewer's Blessing", "PLAYER", "common");
+
+        SpellCardRow[] cards = [scaldingPour, kettleStorm, boilOver, wild, genie, yorkshire, brewersBlessing];
+        SpellCardEffectRow[] effects =
+        [
+            Effect(scaldingPour, "ALL_OTHER_PLAYERS", "flat_modifier", """{"delta": -3}"""),
+            Effect(kettleStorm, "ALL_OTHER_PLAYERS", "flat_modifier", """{"delta": -8}"""),
+            Effect(boilOver, "TABLE", "set_modifier", """{"value": 0}"""),
+            Effect(wild, "WILD", "wild_dispatch", "{}"),
+            Effect(yorkshire, "TARGET", "forced_reroll", "{}"),
+            Effect(brewersBlessing, "TARGET", "flat_modifier", """{"delta": 5}"""),
+        ];
+
+        string[] playerIds = ["p-a", "p-b", "p-c"];
+        PlayerInfo[] players = [.. playerIds.Select(p => new PlayerInfo(p, p, $"{p}@x.test", null, false))];
+
+        RoundSnapshot MakeSnapshot(string status, IReadOnlyList<SpellCastRow> casts, IReadOnlyList<DeckInstanceRow> deck) =>
+            new(roomId, now, [new RoomRow(roomId, false)],
+                [new RoundRow(roundId, roomId, "p-a", status, now, null, status == "closed" ? now : null, null, null, 0, 0, 0, [], null, null, null)],
+                [.. playerIds.Select(p => new RoundParticipantRow(roundId, p, now, null))],
+                [], [], casts, [], deck, cards, effects,
+                [.. playerIds.Select(p => new RoomPlayerRow(roomId, p, 0))], [], []);
+
+        var open = MakeSnapshot("open", [], []);
+        var inDeck = new HashSet<Guid> { scaldingPour.Id };
+        long seq = 0;
+
+        (List<SpellCastRow> Casts, DeckInstanceRow Deck) CastPreRoll(SpellCardRow card, CastRequest? req = null, IDieRoller? dice = null)
+        {
+            var inst = Guid.NewGuid();
+            var d = SpellCasting.Cast(open, roundId, "p-a", new RollForBrew.Domain.Commands.HeldCard(inst, card.Id), req ?? new CastRequest(), inDeck, dice ?? new NoDiceRoller());
+            var rows = d.Writes.OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq }).ToList();
+            return (rows, new DeckInstanceRow(inst, card.Id, "in_deck", null));
+        }
+
+        // Pre-roll table-wide placeholder casts (including Wild Brew Surge branch 4 and Genie -> Scalding Pour).
+        var placeholderCases = new[]
+        {
+            CastPreRoll(scaldingPour),
+            CastPreRoll(kettleStorm),
+            CastPreRoll(boilOver),
+            CastPreRoll(wild, dice: new ScriptedDieRoller(4)),
+            CastPreRoll(genie, new CastRequest(InvokedCardName: "Scalding Pour")),
+        };
+
+        var placeholderCasts = placeholderCases.SelectMany(x => x.Casts).ToList();
+        var placeholderDeck = placeholderCases.Select(x => x.Deck).ToList();
+        var closedPlaceholdersOnly = MakeSnapshot("closed", placeholderCasts, placeholderDeck);
+        var fannedOut = ActiveEffectPersistence.FanOut(closedPlaceholdersOnly, [], roundId, null, new NoDiceRoller())
+            .OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq }).ToList();
+
+        var afterClosePlaceholdersOnly = MakeSnapshot("closed", [.. placeholderCasts, .. fannedOut], placeholderDeck);
+        Assert.Empty(ViewerReadsBuilder.Build(afterClosePlaceholdersOnly, "p-a", false, players, null).PendingCasts);
+
+        // Genuine deferred single-target casts remain visible alongside the ignored placeholders.
+        var (oppCasts, oppDeck) = CastPreRoll(yorkshire);
+        var (playerCasts, playerDeck) = CastPreRoll(brewersBlessing);
+        var (wild6Casts, wild6Deck) = CastPreRoll(wild, dice: new ScriptedDieRoller(6));
+
+        var mixed = MakeSnapshot(
+            "closed",
+            [.. placeholderCasts, .. fannedOut, .. oppCasts, .. playerCasts, .. wild6Casts],
+            [.. placeholderDeck, oppDeck, playerDeck, wild6Deck]);
+
+        var pending = ViewerReadsBuilder.Build(mixed, "p-a", false, players, null).PendingCasts;
+        Assert.Equal(
+        [
+            new PendingCastRow(oppCasts[0].Id, "Yorkshire Terror", "OPPONENT"),
+            new PendingCastRow(playerCasts[0].Id, "Brewer's Blessing", "PLAYER"),
+            new PendingCastRow(wild6Casts[0].Id, "Wild Brew Surge", "WILD"),
+        ], pending);
     }
 }

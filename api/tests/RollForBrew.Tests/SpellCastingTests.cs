@@ -39,9 +39,13 @@ public class SpellCastingTests
     private static readonly SpellCardRow Detox = Card("Greater Detox", "CARD", tier: "epic");
     private static readonly SpellCardRow Ward = Card("Eternal Steep", "SELF", tier: "rare");
     private static readonly SpellCardRow LastCuppa = Card("The Last Cuppa", "SELF", tier: "epic");
+    private static readonly SpellCardRow ScaldingPour = Card("Scalding Pour", "TABLE", tier: "rare");
+    private static readonly SpellCardRow KettleStorm = Card("Kettle Storm", "TABLE", tier: "epic");
+    private static readonly SpellCardRow BoilOver = Card("Boil Over", "TABLE", tier: "rare");
+    private static readonly SpellCardRow BrewersBlessing = Card("Brewer's Blessing", "PLAYER");
 
     private static readonly SpellCardRow[] Cards =
-        [Yorkshire, MugBond, StirThePot, TeaLeaf, BesTea, Spillage, Chainge, BitterLeech, TeaHeist, Wild, Genie, Saucer, Brewmageddon, DiceChosen, TableReroll, ColdTea, KettleCrash, TickChosen, Reaction, Detox, Ward, LastCuppa];
+        [Yorkshire, MugBond, StirThePot, TeaLeaf, BesTea, Spillage, Chainge, BitterLeech, TeaHeist, Wild, Genie, Saucer, Brewmageddon, DiceChosen, TableReroll, ColdTea, KettleCrash, TickChosen, Reaction, Detox, Ward, LastCuppa, ScaldingPour, KettleStorm, BoilOver, BrewersBlessing];
 
     private static readonly SpellCardEffectRow[] Effects =
     [
@@ -57,6 +61,10 @@ public class SpellCastingTests
         Effect(TickChosen, "CHOSEN_PLAYERS", "per_round_dice_tick", """{"die": 4, "sign": -1, "max_targets": 1}"""),
         Effect(Detox, "TARGET", "dispel", """{"tiers": ["rare", "epic"]}"""),
         Effect(LastCuppa, "CASTER", "brewer_immunity", """{"mode": "last_cuppa", "persist": true, "undispellable": true}"""),
+        Effect(ScaldingPour, "ALL_OTHER_PLAYERS", "flat_modifier", """{"delta": -3}"""),
+        Effect(KettleStorm, "ALL_OTHER_PLAYERS", "flat_modifier", """{"delta": -8}"""),
+        Effect(BoilOver, "TABLE", "set_modifier", """{"value": 0}"""),
+        Effect(BrewersBlessing, "TARGET", "flat_modifier", """{"delta": 5}"""),
     ];
 
     private static SpellCardRow Card(string name, string target, string castingTime = "A", string tier = "common", int? duration = null) =>
@@ -503,6 +511,79 @@ public class SpellCastingTests
         Assert.Equal("round_not_open_for_casting", Code(() => SpellCasting.SetTarget(Snapshot("open", casts: [cast]), Round, cast.Id, "p-a", "p-b")));
         Assert.Equal("invalid_cast_target", Code(() => SpellCasting.SetTarget(s, Round, cast.Id, "p-a", "p-a")));
         Assert.Equal("invalid_cast_target", Code(() => SpellCasting.SetTarget(s, Round, cast.Id, "p-a", "p-z")));
+    }
+
+    [Fact]
+    public void SetTarget_refuses_table_and_all_other_players_placeholders()
+    {
+        var open = Snapshot();
+        var inDeck = new HashSet<Guid> { ScaldingPour.Id, BoilOver.Id };
+
+        (SpellCastRow Placeholder, DeckInstanceRow Deck) PlaceFor(SpellCardRow card, CastRequest? req = null, IDieRoller? dice = null)
+        {
+            var inst = Guid.NewGuid();
+            var d = SpellCasting.Cast(open, Round, "p-a", new HeldCard(inst, card.Id), req ?? new CastRequest(), inDeck, dice ?? new NoDiceRoller());
+            var row = Assert.Single(Rows(d), r => r.TargetPending);
+            return (row, new DeckInstanceRow(inst, card.Id, "in_deck", null));
+        }
+
+        var cases = new[]
+        {
+            PlaceFor(ScaldingPour),
+            PlaceFor(KettleStorm),
+            PlaceFor(BoilOver),
+            PlaceFor(Wild, dice: new ScriptedDieRoller(4)),
+            PlaceFor(Genie, new CastRequest(InvokedCardName: "Scalding Pour")),
+            PlaceFor(Genie, new CastRequest(InvokedCardName: "Boil Over")),
+        };
+
+        var placeholders = cases.Select(x => x.Placeholder).ToList();
+        var deck = cases.Select(x => x.Deck).ToList();
+        var closed = Snapshot("closed", casts: placeholders, deck: deck);
+        var fannedOut = ActiveEffectPersistence.FanOut(closed, [], Round, null, new NoDiceRoller())
+            .OfType<InsertSpellCast>().Select(w => w.Row);
+        var afterClose = Snapshot("closed", casts: [.. placeholders, .. fannedOut], deck: deck);
+
+        foreach (var ph in placeholders)
+            Assert.Equal("cast_not_awaiting_target", Code(() => SpellCasting.SetTarget(afterClose, Round, ph.Id, "p-a", "p-b")));
+    }
+
+    [Fact]
+    public void SetTarget_accepts_deferred_opponent_player_and_wild_branch_6_casts()
+    {
+        var open = Snapshot();
+
+        (SpellCastRow Cast, DeckInstanceRow Deck) DeferFor(SpellCardRow card, IDieRoller? dice = null)
+        {
+            var inst = Guid.NewGuid();
+            var d = SpellCasting.Cast(open, Round, "p-a", new HeldCard(inst, card.Id), new CastRequest(), new HashSet<Guid>(), dice ?? new NoDiceRoller());
+            var row = Assert.Single(Rows(d), r => r.TargetPending);
+            return (row, new DeckInstanceRow(inst, card.Id, "in_deck", null));
+        }
+
+        var (opponent, oppDeck) = DeferFor(Yorkshire);
+        var (playerCard, playerDeck) = DeferFor(BrewersBlessing);
+        var (wild6, wildDeck) = DeferFor(Wild, new ScriptedDieRoller(6));
+
+        var closed = Snapshot("closed", casts: [opponent, playerCard, wild6], deck: [oppDeck, playerDeck, wildDeck]);
+
+        var dOpp = SpellCasting.SetTarget(closed, Round, opponent.Id, "p-a", "p-b");
+        Assert.True(dOpp.Result);
+        Assert.Equal(new SetCastTarget(opponent.Id, "p-b"), dOpp.Writes[0]);
+        Assert.Equal("invalid_cast_target", Code(() => SpellCasting.SetTarget(closed, Round, opponent.Id, "p-a", "p-a")));
+
+        var dPlayerSelf = SpellCasting.SetTarget(closed, Round, playerCard.Id, "p-a", "p-a");
+        Assert.True(dPlayerSelf.Result);
+        Assert.Equal(new SetCastTarget(playerCard.Id, "p-a"), dPlayerSelf.Writes[0]);
+
+        var dPlayerOther = SpellCasting.SetTarget(closed, Round, playerCard.Id, "p-a", "p-b");
+        Assert.True(dPlayerOther.Result);
+        Assert.Equal(new SetCastTarget(playerCard.Id, "p-b"), dPlayerOther.Writes[0]);
+
+        Assert.Equal("WILD", wild6.TargetRole);
+        var dWild = SpellCasting.SetTarget(closed, Round, wild6.Id, "p-a", "p-c");
+        Assert.True(dWild.Result);
+        Assert.Equal(new SetCastTarget(wild6.Id, "p-c"), dWild.Writes[0]);
     }
 
     // ---- end_active_effect
