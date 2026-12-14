@@ -137,7 +137,7 @@ public static class SpellCasting
             ?? throw new CommandRefusal("cast_not_found", "set_spell_cast_target: cast not found");
         if (cast.CasterId != player)
             throw new CommandRefusal("not_cast_caster", "set_spell_cast_target: only the caster can set this cast's target");
-        if (!cast.TargetPending)
+        if (!cast.TargetPending || cast.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS")
             throw new CommandRefusal("cast_not_awaiting_target", "set_spell_cast_target: this cast is not awaiting a target");
         var round = s!.Rounds.First(r => r.Id == roundId);
         if (round.Status != "closed")

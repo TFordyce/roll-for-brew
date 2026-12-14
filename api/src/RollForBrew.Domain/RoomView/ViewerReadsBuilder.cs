@@ -194,7 +194,8 @@ public static class ViewerReadsBuilder
     /// <summary>get_my_pending_casts: the viewer's casts this round still waiting on a target.</summary>
     private static IReadOnlyList<PendingCastRow> PendingCasts(RoundSnapshot s, Guid roundId, string viewer) =>
         [.. s.SpellCasts
-            .Where(c => c.RoundId == roundId && c.CasterId == viewer && c.TargetPending)
+            .Where(c => c.RoundId == roundId && c.CasterId == viewer && c.TargetPending
+                && c.TargetRole is not ("TABLE" or "ALL_OTHER_PLAYERS"))
             .OrderBy(c => c.Seq)
             .Select(c => (Cast: c, Card: CardOf(s, c.CardInstanceId)))
             .Where(x => x.Card is not null)
