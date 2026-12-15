@@ -21,6 +21,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  RESOLVER_PHASE_TAGS,
+  resolverPhaseForKind,
+  type ResolverPhaseTag,
+} from "@/lib/game/traceStepKinds";
+import {
   createTestCleanup,
   forceHold,
   seedActiveEffect as seedActiveEffectRaw,
@@ -78,76 +83,28 @@ export type SummaryEntry = {
 };
 
 // ---------------------------------------------------------------------------
-// Phase headers of the resolver pipeline (resolve_round body, migration 0100).
-// The ticket's list (0a 0b 1 2 3 4a 4b 4b-pre 4c 5) plus `3-pre`, the
-// Calami-Tea per-round dice tick synthesis added in 0100 after map #350 was
-// charted. Every phase must be provoked by at least one corpus scenario.
+// Phase headers of the resolver pipeline — derived from the shared step-kind
+// table in src/lib/game/traceStepKinds.ts so the corpus harness and round
+// recap stay in sync (issue #469).
 // ---------------------------------------------------------------------------
 
-export const PHASE_TAGS = [
-  "0a", // Effect Invocation — materialise Saucerer's Apprentice copies
-  "0b", // Effect Invocation — seize retarget + copy / seize outcome
-  "1", // Cast-Log resolution — negate / redirect / counter chains
-  "2", // ward projection — polarity × domain immunity filter
-  "3-pre", // Calami-Tea per_round_dice_tick synthesis
-  "3", // roll-input accounting — swap / flip / reroll / advantage / fixed / pair
-  "4a", // modifier-bucket effects — flat / set / mult, per player
-  "4b", // persistent modifier delta projection (rest-of-day transfers)
-  "4b-pre", // Bitter Leech per-round tick synthesis
-  "4c", // lowest_gains_highest_modifier (Broken Biscuit)
-  "5", // brewer selection — declared > override > default
-  "6", // Tea Heist outcomes — moved / fizzled / countered (issue #438; traced only, moved at finalize); Marked for Brew marks (#436)
-] as const;
+export const PHASE_TAGS = RESOLVER_PHASE_TAGS;
 
-export type PhaseTag = (typeof PHASE_TAGS)[number];
+export type PhaseTag = ResolverPhaseTag;
 
 export type WildBranch = 1 | 2 | 3 | 4 | 5 | 6;
 
-// A display_kind → phase it can only have come from. Used to CHECK that a
-// scenario's declared phases actually fired (declaration can't rot), not to
-// derive coverage. Kinds that several phases emit (`warded`, running-sum
-// modifier steps) are deliberately absent — those scenarios assert their
-// phase via a structural rule in phasesWitnessedBy().
-const KIND_PHASE: Partial<Record<string, PhaseTag>> = {
-  contested_negate: "1",
-  redirect: "1",
-  dice_tick: "3",
-  roll_frozen: "3",
-  roll_exemption: "3",
-  roll_swap: "3",
-  roll_flip: "3",
-  forced_reroll: "3",
-  advantage: "3",
-  disadvantage: "3",
-  fixed_roll: "3",
-  roll_pair_transform: "3",
-  conditional_advantage: "3",
-  flat_modifier: "4a",
-  set_modifier: "4a",
-  modifier_multiplier: "4a",
-  lowest_gains_highest_modifier: "4c",
-  targeting_skip: "5",
-  brewer_immunity: "5",
-  earl_transfer: "5",
-  named_tea_maker_rolloff: "5",
-  brew_debt: "5",
-  declared_number_tea_maker: "5",
-  tea_maker_override: "5",
-  card_heist: "6",
-  draw_redirect: "6",
-};
-
 /**
- * The set of phase headers a resolved trace proves ran. Combines the
- * kind→phase table with structural rules for the phases that emit no
- * distinctive step of their own.
+ * The set of phase headers a resolved trace proves ran. Combines the shared
+ * step-kind table's `resolverPhase` mapping with structural rules for the
+ * phases that emit no distinctive step of their own.
  */
 export function phasesWitnessedBy(trace: TraceStep[]): Set<PhaseTag> {
   // Phase 5 (brewer selection) runs on every resolve — it just emits no step
   // for a plain default pick — so it is always witnessed.
   const seen = new Set<PhaseTag>(["5"]);
   for (const step of trace) {
-    const p = KIND_PHASE[step.display_kind];
+    const p = resolverPhaseForKind(step.display_kind);
     if (p) seen.add(p);
 
     // Phase 0a/0b — a copy / seize header step, or any step re-emitted under
