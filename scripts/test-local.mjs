@@ -39,13 +39,13 @@ for (const line of status.stdout.split(/\r?\n/)) {
 }
 
 const url = vars.API_URL;
-const anonKey = vars.ANON_KEY;
-const serviceRoleKey = vars.SERVICE_ROLE_KEY;
+const publishableKey = vars.PUBLISHABLE_KEY || vars.ANON_KEY;
+const secretKey = vars.SECRET_KEY || vars.SERVICE_ROLE_KEY;
 const dbUrl = vars.DB_URL;
 
-if (!url || !anonKey || !serviceRoleKey || !dbUrl) {
+if (!url || !publishableKey || !secretKey || !dbUrl) {
   console.error(
-    "Could not read API_URL / ANON_KEY / SERVICE_ROLE_KEY / DB_URL from `supabase status -o env`.\n" +
+    "Could not read API_URL / PUBLISHABLE_KEY (or ANON_KEY) / SECRET_KEY (or SERVICE_ROLE_KEY) / DB_URL from `supabase status -o env`.\n" +
       "Raw output was:\n" + status.stdout,
   );
   process.exit(1);
@@ -58,8 +58,8 @@ const test = spawnSync("npx", ["vitest", "run", "tests/integration"], {
   env: {
     ...process.env,
     SUPABASE_TEST_URL: url,
-    SUPABASE_TEST_ANON_KEY: anonKey,
-    SUPABASE_TEST_SERVICE_ROLE_KEY: serviceRoleKey,
+    SUPABASE_TEST_PUBLISHABLE_KEY: publishableKey,
+    SUPABASE_TEST_SECRET_KEY: secretKey,
     TEST_DATABASE_URL: dbUrl,
   },
 });

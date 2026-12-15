@@ -19,8 +19,8 @@ The suite reads these from the environment or `.env.test` (see `.env.example`).
 
 | Variable | Used for |
 |---|---|
-| `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY` | Auth sign-in and realtime, as the browser does |
-| `SUPABASE_TEST_SERVICE_ROLE_KEY` | the Auth Admin API only (create, look up, delete users) |
+| `SUPABASE_TEST_URL`, `SUPABASE_TEST_PUBLISHABLE_KEY` | Auth sign-in and realtime, as the browser does |
+| `SUPABASE_TEST_SECRET_KEY` | the Auth Admin API only (create, look up, delete users) |
 | `TEST_DATABASE_URL` | direct Postgres as `postgres`: seeding and cleaning up `whitelist` and `players`. Local: `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
 | `TEST_DATA_API` (optional) | `on` or `off`: which refusal `postgrest-closed.test.ts` must see |
 

@@ -5,7 +5,7 @@ browser calls only `supabase.auth` and realtime broadcast, and every game read a
 runbook covers the check on a test project that #667 asks for before production is switched.
 
 The smoke suite (`tests/integration/`) never calls `/rest/v1` for its own setup. Seeds and cleanup go over a direct
-Postgres connection (`TEST_DATABASE_URL`), and the service-role key drives only the Auth Admin API. The one file that
+Postgres connection (`TEST_DATABASE_URL`), and the test secret key drives only the Auth Admin API. The one file that
 does call PostgREST is `postgrest-closed.test.ts`, which proves it refuses everything. It accepts two outcomes:
 
 | State | What PostgREST returns | Pin it with |
@@ -25,8 +25,8 @@ Use a dedicated test project, never production.
 3. Fill `.env.test` (see `.env.example`):
    ```sh
    SUPABASE_TEST_URL=https://<test-ref>.supabase.co
-   SUPABASE_TEST_ANON_KEY=<anon key>
-   SUPABASE_TEST_SERVICE_ROLE_KEY=<service_role key>
+   SUPABASE_TEST_PUBLISHABLE_KEY=<sb_publishable_... key>
+   SUPABASE_TEST_SECRET_KEY=<sb_secret_... key>
    # Project Settings -> Database -> Connection string -> Session pooler (port 5432), user postgres.<test-ref>
    TEST_DATABASE_URL=postgresql://postgres.<test-ref>:<db password>@aws-0-<region>.pooler.supabase.com:5432/postgres
    ```
@@ -83,9 +83,10 @@ production, and check the Supabase API logs for any `/rest/v1` traffic in the ho
 
 Whitelisting no longer touches PostgREST (#679). An admin adds and removes emails on the admin page's **Whitelist**
 screen (`/admin/whitelist`), which calls the C# API's admin-only `/admin/whitelist` endpoints. The old
-`npm run whitelist:add` script, which POSTed to `/rest/v1/whitelist` with the production service-role key, is gone. The
+`npm run whitelist:add` script, which POSTed to `/rest/v1/whitelist` with a privileged key, is gone. The
 checklist above covers the screen.
 
-Once the Data API is off in production, nothing in the repo uses the production `SUPABASE_SERVICE_ROLE_KEY`, so it can be
-rotated and removed from `.env.local`. The smoke suite uses the test project's own key (`SUPABASE_TEST_SERVICE_ROLE_KEY`)
-for the Auth Admin API only.
+Once the Data API is off in production, nothing in the repo needs a production secret key; the app runs on a publishable
+key (`sb_publishable_...`) alone (#681). The smoke suite uses the test project's own publishable and secret keys
+(`SUPABASE_TEST_PUBLISHABLE_KEY` and `SUPABASE_TEST_SECRET_KEY`) for Auth sign-in, realtime broadcast, and the Auth Admin
+API only.
