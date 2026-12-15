@@ -12,6 +12,7 @@ import {
   type ForfeitReason,
   type ImmunityTier,
   type ResolutionTraceStep,
+  type TraceStepDetail,
 } from "@/lib/supabase/rolls";
 
 
@@ -44,10 +45,107 @@ function cast(overrides: Partial<RoundRecapCast> = {}): RoundRecapCast {
   };
 }
 
+function deriveDetail(s: Omit<ResolutionTraceStep, "detail">): TraceStepDetail {
+  switch (s.displayKind) {
+    case "advantage":
+      return { kind: "advantage", condition: s.condition };
+    case "disadvantage":
+      return { kind: "disadvantage", condition: s.condition };
+    case "conditional_advantage":
+      return { kind: "conditional_advantage", condition: s.condition };
+    case "forced_reroll":
+      return { kind: "forced_reroll" };
+    case "roll_flip":
+      return { kind: "roll_flip" };
+    case "roll_swap":
+      return { kind: "roll_swap" };
+    case "roll_pair_transform":
+      return { kind: "roll_pair_transform", pairOp: s.pairOp };
+    case "fixed_roll":
+      return { kind: "fixed_roll" };
+    case "dice_tick":
+      return { kind: "dice_tick", die: s.diceTick?.die ?? null, rolled: s.diceTick?.rolled ?? null };
+    case "flat_modifier":
+      return { kind: "flat_modifier", courageToken: s.courageToken };
+    case "dice_modifier":
+      return { kind: "dice_modifier", courageToken: s.courageToken };
+    case "modifier_multiplier":
+      return { kind: "modifier_multiplier" };
+    case "set_modifier":
+      return { kind: "set_modifier" };
+    case "lowest_gains_highest_modifier":
+      return { kind: "lowest_gains_highest_modifier" };
+    case "persistent_modifier_transfer":
+      return { kind: "persistent_modifier_transfer", restOfDay: s.restOfDay };
+    case "persistent_modifier_spend":
+      return { kind: "persistent_modifier_spend", restOfDay: s.restOfDay };
+    case "contested_negate":
+      return { kind: "contested_negate", d20: s.contest?.d20 ?? null, dc: s.contest?.dc ?? null };
+    case "redirect":
+      return { kind: "redirect" };
+    case "roll_exemption":
+      return { kind: "roll_exemption" };
+    case "roll_frozen":
+      return { kind: "roll_frozen" };
+    case "warded":
+      return {
+        kind: "warded",
+        wardCastId: s.ward?.wardCastId ?? null,
+        wardCardName: s.ward?.wardCardName ?? null,
+      };
+    case "targeting_skip":
+      return { kind: "targeting_skip" };
+    case "brewer_immunity":
+      return {
+        kind: "brewer_immunity",
+        tier: s.immunity?.tier ?? null,
+        skippedCardName: s.immunity?.skippedCardName ?? null,
+      };
+    case "earl_transfer":
+      return {
+        kind: "earl_transfer",
+        newEarlPlayerId: s.earlTransfer?.newEarlPlayerId ?? null,
+        forcingCardName: s.earlTransfer?.forcingCardName ?? null,
+      };
+    case "named_tea_maker_rolloff":
+      return { kind: "named_tea_maker_rolloff", rolloffOpponents: s.rolloffOpponents };
+    case "brew_debt":
+      return { kind: "brew_debt" };
+    case "declared_number_tea_maker":
+      return { kind: "declared_number_tea_maker" };
+    case "tea_maker_override":
+      return {
+        kind: "tea_maker_override",
+        overrideReason: s.overrideReason,
+        failedOverrideCondition: s.failedOverrideCondition,
+        pickedBy: s.pickedBy,
+        passedOver: s.passedOver,
+      };
+    case "compel_cast":
+      return { kind: "compel_cast", compelledPlayerIds: s.compel?.compelledPlayerIds ?? [] };
+    case "forfeit":
+      return {
+        kind: "forfeit",
+        compelledByCastId: s.compel?.compelledByCastId ?? null,
+        reason: s.compel?.reason ?? null,
+      };
+    case "card_heist":
+      return { kind: "card_heist", heistReason: s.heistReason };
+    case "draw_redirect":
+      return { kind: "draw_redirect", redirectTrigger: s.redirectTrigger };
+    case "copy":
+      return { kind: "copy" };
+    case "seize":
+      return { kind: "seize" };
+    default:
+      return { kind: "unknown", rawKind: s.displayKind };
+  }
+}
+
 let stepIndex = 0;
 function step(overrides: Partial<ResolutionTraceStep> = {}): ResolutionTraceStep {
   const idx = stepIndex++;
-  return {
+  const base: Omit<ResolutionTraceStep, "detail"> = {
     index: idx,
     displayKind: "flat_modifier",
     sourceCast: {
@@ -80,6 +178,10 @@ function step(overrides: Partial<ResolutionTraceStep> = {}): ResolutionTraceStep
     passedOver: [],
     courageToken: false,
     ...overrides,
+  };
+  return {
+    ...base,
+    detail: overrides.detail ?? deriveDetail(base),
   };
 }
 
@@ -2216,5 +2318,102 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
     );
     expect(unmetStep).toMatchObject({ statusLabel: "no effect", statusKind: "no-op" });
     expect(unmet.castStrip[0]!.state).toBe("no-op");
+  });
+});
+
+describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue #468)", () => {
+  it("reads contested_negate, tea_maker_override, named_tea_maker_rolloff, and persistent_modifier_transfer from step.detail even when legacy fields are unset", () => {
+    const model = buildRoundRecap({
+      data: data({
+        layerZeroOutcome: "tie",
+        casts: [
+          cast({ castId: "C1", cardName: "Counterspell", casterPlayerId: "dev", phase: "reaction" }),
+        ],
+        summary: [
+          { playerId: "ada", roll: 10, snapshot: 4, composed: 4, total: 14, nat: null, diceReduced: false },
+        ],
+        layers: [{ layer: 0, rolls: [{ playerId: "ada", value: 10, modifierSnapshot: 4, discardedValue: null, enteredByAdmin: false }] }],
+        trace: [
+          step({
+            displayKind: "contested_negate",
+            detail: { kind: "contested_negate", d20: 17, dc: 12 },
+            contest: null,
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "cast" },
+            after: { type: "status", value: "negated target" },
+          }),
+          step({
+            displayKind: "persistent_modifier_transfer",
+            detail: { kind: "persistent_modifier_transfer", restOfDay: true },
+            restOfDay: false,
+            targetPlayer: "ada",
+            before: { type: "modifier", value: 4 },
+            after: { type: "modifier", value: 3 },
+          }),
+          step({
+            displayKind: "tea_maker_override",
+            detail: {
+              kind: "tea_maker_override",
+              overrideReason: "condition_not_met",
+              failedOverrideCondition: { condition: "target_below_caster", targetRoll: 15, casterRoll: 9 },
+              pickedBy: null,
+              passedOver: [],
+            },
+            overrideReason: null,
+            failedOverrideCondition: null,
+            sourceCast: { castId: "C2", activeEffectId: null, cardName: "PG Tipped", casterPlayerId: "ben" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "pending" },
+            after: { type: "status", value: "condition not met" },
+            outcome: "no-op",
+          }),
+          step({
+            displayKind: "named_tea_maker_rolloff",
+            detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"] },
+            rolloffOpponents: [],
+            sourceCast: { castId: "C3", activeEffectId: null, cardName: "Mug-off", casterPlayerId: "cass" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "brewer" },
+            after: { type: "status", value: "rolloff" },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const steps = model.phases.flatMap((p) => p.steps);
+    expect(steps[0]!.sentence).toContain("(rolled 17 vs DC 12)");
+    expect(steps[2]!.sentence).toContain("Ada rolled 15, not lower than Ben's 9");
+    expect(steps[2]!.statusLabel).toBe("condition not met");
+    expect(steps[3]!.sentence).toContain("Ada and Ben roll off");
+    expect(model.endedInTieBreak).toBe(false);
+    expect(model.rows[0]!.terms[0]).toMatchObject({
+      displayKind: "persistent_modifier_transfer",
+      restOfDay: true,
+      delta: null,
+    });
+  });
+
+  it("renders an unknown detail variant gracefully using its rawKind", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [cast({ castId: "C1", cardName: "", casterPlayerId: "ada" })],
+        trace: [
+          step({
+            displayKind: "future_magic_thing",
+            detail: { kind: "unknown", rawKind: "future_magic_thing" },
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: null, casterPlayerId: "ada" },
+            targetPlayer: "ben",
+            before: { type: "status", value: "a" },
+            after: { type: "status", value: "b" },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [rendered] = model.phases.flatMap((p) => p.steps);
+    expect(rendered!.sentence).toBe("future magic thing");
   });
 });
