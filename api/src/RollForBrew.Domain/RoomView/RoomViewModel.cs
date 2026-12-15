@@ -34,7 +34,8 @@ public sealed record ActiveRoundView(
     int CurrentLayer, bool IsTiePhase,
     IReadOnlyList<ParticipantView> Participants,
     IReadOnlyList<TiedParticipantView> TiedParticipants,
-    IReadOnlyList<string> RolledPlayerIds);
+    IReadOnlyList<string> RolledPlayerIds,
+    IReadOnlyList<string> ExpectedRollerIds);
 
 public sealed record HistoryEntry(
     Guid RoundId, DateTimeOffset? ResolvedAt, int? CupsMade, string? BrewerId, string? BrewerName);

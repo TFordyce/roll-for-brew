@@ -2385,47 +2385,6 @@
         }
       }
     },
-    "/rounds/{roundId}/layers/{layer}/rollers": {
-      "get": {
-        "tags": [
-          "RollForBrew.Api"
-        ],
-        "operationId": "getLayerRollers",
-        "parameters": [
-          {
-            "name": "roundId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "layer",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LayerRollersResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/rounds/recent": {
       "get": {
         "tags": [
@@ -2841,7 +2800,8 @@
           "isTiePhase",
           "participants",
           "tiedParticipants",
-          "rolledPlayerIds"
+          "rolledPlayerIds",
+          "expectedRollerIds"
         ],
         "type": "object",
         "properties": {
@@ -2890,6 +2850,12 @@
             }
           },
           "rolledPlayerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedRollerIds": {
             "type": "array",
             "items": {
               "type": "string"
@@ -3827,36 +3793,6 @@
             ],
             "items": {
               "$ref": "#/components/schemas/PassedOverRow"
-            }
-          }
-        }
-      },
-      "LayerRollersResponse": {
-        "required": [
-          "layer",
-          "expectedRollerIds",
-          "rolledIds"
-        ],
-        "type": "object",
-        "properties": {
-          "layer": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "expectedRollerIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "rolledIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
             }
           }
         }

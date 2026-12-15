@@ -71,7 +71,7 @@ What the pages do (shells around `RoomViewProvider` + `RoomScreen`):
 * The panels' own `refresh` calls go through `useRoomRefresh()`: `store.refetch()` under the provider, `router.refresh()` otherwise.
 * Loading the view enforces stalls (C# `StallCheck`, slice 7). The interim `enforceStall` server action was deleted at #562, so a resync, a tab coming back and the deadline timer just refetch the view.
 * The view drops a round the moment it resolves, so `RoomScreen` keeps `RoundReveal` mounted until its results timer fires (`onRevealed` / `onResultsDone`).
-* The Test Room now shows the same panels as the home page (rating aside), driven by `viewer.panels`; its "Roll For" list is read from SQL in the browser (`LiveRollForOthers`) because the view has no per-other-player roll duties.
+* The Test Room now shows the same panels as the home page (rating aside), driven by `viewer.panels`; since #585 its "Roll For" list (`LiveRollForOthers`) also reads directly from `room.activeRound.expectedRollerIds` and `rolledPlayerIds` in the view.
 
 ## Retired: spell draws (#553, #554)
 

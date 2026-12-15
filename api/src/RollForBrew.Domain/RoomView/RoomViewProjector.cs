@@ -77,9 +77,10 @@ public static class RoomViewProjector
         var myCompelled = compelledRound is null ? null : r.CompelledCast;
         var revoltPicker = compelledRound is null ? null : r.RevoltPickerId;
 
-        var isExpectedToRoll = isClosed
-            && !(layer == 0 && stepWaiting.Count > 0)
-            && r.ExpectedRollerIds.Contains(me);
+        IReadOnlyList<string> expectedRollerIds = isClosed && !(layer == 0 && stepWaiting.Count > 0)
+            ? r.ExpectedRollerIds.OrderBy(i => i, StringComparer.Ordinal).ToList()
+            : [];
+        var isExpectedToRoll = expectedRollerIds.Contains(me);
         var isPlayersTurn = isExpectedToRoll && ownRoll is null;
         var rollInputMode = isPlayersTurn ? x.RollInputMode ?? "in_app_only" : null;
         var needsRollInput = isPlayersTurn && !isTiePhase;
@@ -165,7 +166,8 @@ public static class RoomViewProjector
             IdleRoom: active is null);
 
         var activeView = active is null ? null : new ActiveRoundView(active.Id, active.StartedBy, active.Status, active.StartedAt,
-            active.ClosedAt, layer, isTiePhase, participants, tied, rolledThisLayer.OrderBy(i => i, StringComparer.Ordinal).ToList());
+            active.ClosedAt, layer, isTiePhase, participants, tied,
+            rolledThisLayer.OrderBy(i => i, StringComparer.Ordinal).ToList(), expectedRollerIds);
 
         return new RoomViewResponse(
             input.Version,

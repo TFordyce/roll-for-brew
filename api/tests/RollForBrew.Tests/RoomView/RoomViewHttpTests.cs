@@ -213,6 +213,7 @@ public class RoomViewHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.True(body.GetProperty("room").GetProperty("activeRound").GetProperty("isTiePhase").GetBoolean());
         Assert.Equal(2, body.GetProperty("room").GetProperty("activeRound").GetProperty("tiedParticipants").GetArrayLength());
+        Assert.Equal(new[] { ann.PlayerId, bob.PlayerId }.Order(StringComparer.Ordinal), ExpectedRollers(body));
         Assert.True(body.GetProperty("viewer").GetProperty("panels").GetProperty("tieBanner").GetBoolean());
         Assert.True(body.GetProperty("viewer").GetProperty("isPlayersTurnToRoll").GetBoolean());
         Assert.Equal(7, body.GetProperty("viewer").GetProperty("layerZeroOwnRoll").GetInt32());
@@ -354,4 +355,60 @@ public class RoomViewHttpTests(ApiHost api) : IClassFixture<ApiHost>
         await api.Db.Execute($"update public.rooms set version = version + 1 where id = '{room}'");
         Assert.Equal(42, (await View(u, room)).Body.GetProperty("version").GetInt64());
     }
+
+    [Fact]
+    public async Task Expected_roller_ids_respect_exclusions_roll_exemption_and_compelled_cast_hold()
+    {
+        var ann = await api.Db.AddUser(Sub("g-ann"));
+        var bob = await api.Db.AddUser(Sub("g-bob"));
+        var cat = await api.Db.AddUser(Sub("g-cat"));
+        var room = await NewRoom();
+        await Join(room, ann);
+        await Join(room, bob);
+        await Join(room, cat);
+        var round = await NewRound(room, "closed", ann);
+        await Declare(round, ann);
+        await Declare(round, bob);
+        await Declare(round, cat);
+
+        await api.Db.Execute($"update public.round_participants set excluded_at = now() where round_id = '{round}' and player_id = '{bob.PlayerId}'");
+
+        var (_, excludedView) = await View(ann, room);
+        Assert.Equal(new[] { ann.PlayerId, cat.PlayerId }.Order(StringComparer.Ordinal), ExpectedRollers(excludedView));
+
+        // Cat casts Loaf of Lipton (Roll Exemption): only Ann is expected to roll.
+        var loafInstance = Guid.NewGuid();
+        await api.Db.Execute($$"""
+            insert into public.spell_deck_instances (id, card_id, location)
+              select '{{loafInstance}}', id, 'in_deck' from public.spell_cards where name = 'Loaf of Lipton';
+            insert into public.spell_casts
+              (round_id, caster_id, card_instance_id, target_player_id, target_pending, effect_kind, effect_params, cast_inputs)
+              values ('{{round}}', '{{cat.PlayerId}}', '{{loafInstance}}', '{{cat.PlayerId}}', false, 'tea_maker_override',
+                      '{"mode":"chosen","exempt_from_rolling":true,"modifier_gain_multiplier":2}', '{}');
+            """);
+
+        var (_, exemptView) = await View(ann, room);
+        Assert.Equal([ann.PlayerId], ExpectedRollers(exemptView));
+
+        // Brewmageddon holds Layer 0 while Ann owes a compelled Action cast: nobody is expected to roll yet.
+        var bmInstance = Guid.NewGuid();
+        var heldAction = Guid.NewGuid();
+        await api.Db.Execute($$"""
+            insert into public.spell_deck_instances (id, card_id, location)
+              select '{{bmInstance}}', id, 'in_deck' from public.spell_cards where name = 'Brewmageddon';
+            insert into public.spell_deck_instances (id, card_id, location, held_by_player)
+              select '{{heldAction}}', id, 'held', '{{ann.PlayerId}}' from public.spell_cards where casting_time = 'A' limit 1;
+            insert into public.spell_casts
+              (round_id, caster_id, card_instance_id, target_player_id, target_pending, effect_kind, effect_params, cast_inputs)
+              values ('{{round}}', '{{cat.PlayerId}}', '{{bmInstance}}', null, false, 'compel_cast', '{}',
+                      jsonb_build_object('compelled', jsonb_build_array(
+                        jsonb_build_object('player_id', '{{ann.PlayerId}}', 'card_instance_id', '{{heldAction}}', 'casting_time', 'A'))));
+            """);
+
+        var (_, heldView) = await View(ann, room);
+        Assert.Empty(ExpectedRollers(heldView));
+    }
+
+    private static string[] ExpectedRollers(JsonElement body) =>
+        [.. body.GetProperty("room").GetProperty("activeRound").GetProperty("expectedRollerIds").EnumerateArray().Select(x => x.GetString()!)];
 }

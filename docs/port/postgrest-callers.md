@@ -19,7 +19,7 @@ No schema or grant changed. `rfb_api` already has `select` on every `public` tab
 | `getActiveRound` | `.from("rounds")` | `GET /rooms/{roomId}/active-round` |
 | `getRoundRoomId` | `.from("rounds")` | `GET /rounds/{roundId}` (404 `round_not_found`) |
 | `roundHasAnyRolls` | `round_has_any_rolls` | `GET /rounds/{roundId}/has-rolls` |
-| `getLayerRollers` (replaces `getExpectedLayerRollerIds` + `getCurrentLayerRollerIds`) | `get_expected_layer_roller_ids`, `get_current_layer_roller_ids` | `GET /rounds/{roundId}/layers/{layer}/rollers` |
+| `getLayerRollers` (replaces `getExpectedLayerRollerIds` + `getCurrentLayerRollerIds`; removed in #585) | `get_expected_layer_roller_ids`, `get_current_layer_roller_ids` | `GET /rounds/{roundId}/layers/{layer}/rollers` (superseded by `room.activeRound.expectedRollerIds` on `GET /rooms/{id}/view` in #585) |
 | `listRecentRounds` | `.from("rounds")` | `GET /rounds/recent?limit=` |
 | `getTodaysModifiers` | `get_todays_modifiers` | `GET /rooms/today/modifiers?ids=` |
 | `getSpellCardCatalog` | `.from("spell_cards")` | `GET /spell-cards` |
