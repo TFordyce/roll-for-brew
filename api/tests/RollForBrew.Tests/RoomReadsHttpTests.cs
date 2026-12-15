@@ -123,21 +123,6 @@ public class RoomReadsHttpTests(ApiHost api) : IClassFixture<ApiHost>
     }
 
     [Fact]
-    public async Task Layer_rollers_are_who_is_expected_and_who_has_rolled()
-    {
-        var t = await Round("closed");
-        await Roll(t, t.C, 7);
-        await api.Db.Execute($"update public.round_participants set excluded_at = now() where round_id = '{t.Round}' and player_id = '{t.B.PlayerId}'");
-
-        var body = await Get(t.A, $"/rounds/{t.Round}/layers/0/rollers");
-
-        Assert.Equal(0, body.GetProperty("layer").GetInt32());
-        Assert.Equal(new[] { t.A.PlayerId, t.C.PlayerId }.Order(StringComparer.Ordinal),
-            body.GetProperty("expectedRollerIds").EnumerateArray().Select(e => e.GetString()!));
-        Assert.Equal([t.C.PlayerId], body.GetProperty("rolledIds").EnumerateArray().Select(e => e.GetString()!));
-    }
-
-    [Fact]
     public async Task Recent_rounds_list_newest_first_with_starter_brewer_and_room_date()
     {
         var t = await Round("open", "date '2049-06-30'");

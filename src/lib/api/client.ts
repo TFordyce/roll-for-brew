@@ -96,7 +96,6 @@ export type UsualDrinkResponse = Json<"/players/{playerId}/usual-drinks">[number
 export type SettingsResponse = Json<"/me/settings">;
 export type RosterEntryResponse = Json<"/rooms/{roomId}/roster">[number];
 export type RoundSummaryResponse = Json<"/rounds/{roundId}">;
-export type LayerRollersResponse = Json<"/rounds/{roundId}/layers/{layer}/rollers">;
 export type RecentRoundResponse = Json<"/rounds/recent">[number];
 export type PlayerModifierResponse = Json<"/rooms/today/modifiers">[number];
 export type CatalogCardResponse = Json<"/spell-cards">[number];
@@ -200,7 +199,6 @@ export interface ApiClient {
   getTodaysModifiers(playerIds: string[]): Promise<PlayerModifierResponse[]>;
   getRound(roundId: string): Promise<RoundSummaryResponse>;
   getRoundHasAnyRolls(roundId: string): Promise<{ hasAnyRolls: boolean }>;
-  getLayerRollers(roundId: string, layer: number): Promise<LayerRollersResponse>;
   listRecentRounds(limit: number): Promise<RecentRoundResponse[]>;
   getSpellCardCatalog(): Promise<CatalogCardResponse[]>;
   getInDeckSpellCards(roomId: string): Promise<InDeckCardResponse[]>;
@@ -392,7 +390,6 @@ export function createApiClient(
     getTodaysModifiers: (playerIds) => get(`/rooms/today/modifiers${query({ ids: playerIds })}`),
     getRound: (roundId) => get(`/rounds/${roundId}`),
     getRoundHasAnyRolls: (roundId) => get(`/rounds/${roundId}/has-rolls`),
-    getLayerRollers: (roundId, layer) => get(`/rounds/${roundId}/layers/${layer}/rollers`),
     listRecentRounds: (limit) => get(`/rounds/recent${query({ limit })}`),
     getSpellCardCatalog: () => get("/spell-cards"),
     getInDeckSpellCards: (roomId) => get(`/rooms/${roomId}/in-deck-spell-cards`),

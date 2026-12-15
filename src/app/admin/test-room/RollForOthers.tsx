@@ -4,8 +4,7 @@ import type { InDeckSpellCard } from "@/lib/supabase/spellCards";
 
 export type PendingRoller = {
   playerId: string;
-  displayName: string | null;
-  email: string;
+  name: string;
 };
 
 export function RollForOthers({
@@ -29,11 +28,11 @@ export function RollForOthers({
               <form className="flex flex-col gap-2">
                 <div className="flex items-center gap-2">
                   <span className="flex-1 truncate font-body text-sm text-parchment">
-                    {player.displayName ?? player.email}
+                    {player.name}
                   </span>
 
                   <label htmlFor={selectId} className="sr-only">
-                    Force crit card for {player.displayName ?? player.email}
+                    Force crit card for {player.name}
                   </label>
                   <select
                     id={selectId}

@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Problems;
-using RollForBrew.Domain.Commands;
 
 namespace RollForBrew.Api.RoomReads;
 
@@ -20,7 +19,6 @@ public static class RoomReadEndpoints
         Guid Id, Guid RoomId, string StartedBy, string Status, DateTime StartedAt, DateTime? ClosedAt, int CurrentLayer);
     public sealed record ActiveRoundResponse(RoundSummaryResponse? Round);
     public sealed record HasRollsResponse(bool HasAnyRolls);
-    public sealed record LayerRollersResponse(int Layer, IReadOnlyList<string> ExpectedRollerIds, IReadOnlyList<string> RolledIds);
     public sealed record RecentRoundResponse(
         Guid Id, Guid RoomId, DateOnly? RoomDate, string Status, DateTime StartedAt,
         string? StartedByDisplayName, string StartedByEmail, string? BrewerDisplayName, string? BrewerEmail, int? CupsMade);
@@ -80,16 +78,6 @@ public static class RoomReadEndpoints
                 return await s.Db.Rolls.AnyAsync(r => r.RoundId == roundId, ct);
             }, ct))))
             .Produces<HasRollsResponse>().WithName("getRoundHasAnyRolls");
-
-        // Who the Layer waits on and who has rolled it, from the same readiness the stall check uses.
-        app.MapGet("/rounds/{roundId:guid}/layers/{layer:int}/rollers", async (Guid roundId, int layer, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Results.Ok(await store.Read(http.GetCaller(), async s =>
-            {
-                var round = await RoundHeader.Find(s.Db, roundId, ct) ?? throw RoundNotFound();
-                var state = LayerReadiness.Of(await s.Load(round.RoomId, ct), roundId, layer);
-                return new LayerRollersResponse(layer, state.ExpectedRollerIds, state.RolledIds);
-            }, ct)))
-            .Produces<LayerRollersResponse>().WithName("getLayerRollers");
 
         app.MapGet("/rounds/recent", async ([FromQuery] int? limit, HttpContext http, RoomStore store, CancellationToken ct) =>
         {

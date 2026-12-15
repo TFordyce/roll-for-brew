@@ -151,8 +151,20 @@ public class RoomViewProjectorTests
             CompelledStep = new CompelledStepRow(["bob"], null),
         }).Project();
         Assert.False(v.Viewer.IsPlayersTurnToRoll);
+        Assert.Empty(v.Room.ActiveRound!.ExpectedRollerIds);
         Assert.True(v.Viewer.Panels.CompelledCast);
         Assert.Equal(["bob"], v.Viewer.CompelledCast!.WaitingOnOthers);
+    }
+
+    [Fact]
+    public void Expected_roller_ids_are_exposed_on_a_closed_round_in_ordinal_order_and_empty_while_open()
+    {
+        var open = new ViewFixture().OpenRound("ann", "bob").With(r => r with { ExpectedRollerIds = ["bob", "ann"] }).Project();
+        Assert.Empty(open.Room.ActiveRound!.ExpectedRollerIds);
+
+        var closed = new ViewFixture().ClosedRound(0, "ann", "bob", "cat").With(r => r with { ExpectedRollerIds = ["cat", "bob"] }).Project();
+        Assert.Equal(["bob", "cat"], closed.Room.ActiveRound!.ExpectedRollerIds);
+        Assert.False(closed.Viewer.IsExpectedToRoll);
     }
 
     [Fact]
@@ -179,6 +191,7 @@ public class RoomViewProjectorTests
 
         Assert.True(v.Room.ActiveRound!.IsTiePhase);
         Assert.Equal(["ann", "bob"], v.Room.ActiveRound.TiedParticipants.Select(t => t.PlayerId));
+        Assert.Equal(["ann", "bob"], v.Room.ActiveRound.ExpectedRollerIds);
         Assert.True(v.Viewer.IsTied);
         Assert.True(v.Viewer.Panels.TieBanner);
         Assert.Null(v.Viewer.OwnRoll);
