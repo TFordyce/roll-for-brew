@@ -66,7 +66,7 @@ EF Core authors every schema change (ADR 0012). Each EF migration is scripted in
 4. In Google Cloud Console, create an OAuth 2.0 Web application client. Add the Supabase project's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI, and your app's origin as an authorized JavaScript origin.
 5. In the Supabase dashboard's Google provider settings, paste the Google client ID/secret and enable the provider.
 6. Add the first admin's email to `public.whitelist` in the SQL editor (`insert into public.whitelist (email) values (lower('you@example.com'));`) so someone can log in, and once they have, set `is_admin = true` on their `public.players` row. After that, add everyone else from the admin page's **Whitelist** screen.
-7. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the project's API settings. The app needs no service-role key.
+7. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_...`) from Project Settings → API Keys. The app needs no secret key.
 
 ### Running the app
 
@@ -96,6 +96,6 @@ Note: `whitelist gate (auth hooks) > rejects a non-whitelisted identity outright
 
 **Remote (dedicated cloud test project) — the original setup:**
 
-Set `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_ROLE_KEY` and `TEST_DATABASE_URL` in `.env.test` (see `.env.example`), then run `npm test`. The suite seeds over the direct database connection, not PostgREST, so it also runs with the Data API off ([docs/port/data-api-off-runbook.md](docs/port/data-api-off-runbook.md)). Use a disposable/dedicated Supabase project, never production. The suite is skipped automatically if those aren't set. The test project needs the same migration and Auth Hook configuration as above.
+Set `SUPABASE_TEST_URL`, `SUPABASE_TEST_PUBLISHABLE_KEY` (`sb_publishable_...`), `SUPABASE_TEST_SECRET_KEY` (`sb_secret_...`) and `TEST_DATABASE_URL` in `.env.test` (see `.env.example`), then run `npm test`. The suite seeds over the direct database connection, not PostgREST, so it also runs with the Data API off ([docs/port/data-api-off-runbook.md](docs/port/data-api-off-runbook.md)). Use a disposable/dedicated Supabase project, never production. The suite is skipped automatically if those aren't set. The test project needs the same migration and Auth Hook configuration as above.
 
 Either way, the revocation test signs in with a password to drive the real token-issuance path the Custom Access Token hook runs on — Google's own OAuth handshake can't be automated in a test.

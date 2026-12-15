@@ -6,46 +6,48 @@ import pg from "pg";
 // views are tested in C# (`api/tests`). What is left here is what only a real Supabase stack can show: the Auth hooks
 // on GoTrue's real sign-in path, the players upsert trigger, PostgREST refusing a signed-in player, and broadcast.
 // Seeds and cleanup go straight to Postgres (`TEST_DATABASE_URL`), never through PostgREST, so the suite also runs
-// against a project with the Data API switched off (#667). The service-role key only drives the Auth Admin API.
+// against a project with the Data API switched off (#667). The secret key only drives the Auth Admin API.
 
-export const TEST_URL = process.env.SUPABASE_TEST_URL;
-export const TEST_ANON_KEY = process.env.SUPABASE_TEST_ANON_KEY;
-export const TEST_SERVICE_ROLE_KEY = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
-export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+export const TEST_URL = process.env.SUPABASE_TEST_URL?.trim();
+export const TEST_PUBLISHABLE_KEY =
+  process.env.SUPABASE_TEST_PUBLISHABLE_KEY?.trim() || process.env.SUPABASE_TEST_ANON_KEY?.trim();
+export const TEST_SECRET_KEY =
+  process.env.SUPABASE_TEST_SECRET_KEY?.trim() || process.env.SUPABASE_TEST_SERVICE_ROLE_KEY?.trim();
+export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim();
 
-export const hasTestEnv = Boolean(TEST_URL && TEST_SERVICE_ROLE_KEY && TEST_DATABASE_URL);
-export const hasAnonTestEnv = Boolean(hasTestEnv && TEST_ANON_KEY);
+export const hasTestEnv = Boolean(TEST_URL && TEST_SECRET_KEY && TEST_DATABASE_URL);
+export const hasAnonTestEnv = Boolean(hasTestEnv && TEST_PUBLISHABLE_KEY);
 
 /**
- * Service-role client against the test stack. It drives the Auth Admin API the way the real GoTrue auth flow does.
+ * Secret-key admin client against the test stack. It drives the Auth Admin API the way the real GoTrue auth flow does.
  * It never calls PostgREST: seed and read rows through `testDb` instead.
  */
 export function createTestAdminClient(): SupabaseClient {
   if (!hasTestEnv) {
     throw new Error(
-      "SUPABASE_TEST_URL / SUPABASE_TEST_SERVICE_ROLE_KEY / TEST_DATABASE_URL are not set — " +
+      "SUPABASE_TEST_URL / SUPABASE_TEST_SECRET_KEY / TEST_DATABASE_URL are not set — " +
         "integration tests should have been skipped via hasTestEnv.",
     );
   }
 
-  return createClient(TEST_URL!, TEST_SERVICE_ROLE_KEY!, {
+  return createClient(TEST_URL!, TEST_SECRET_KEY!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
 
 /**
- * Anon-key client against the test stack: what the browser holds. Signing in through it is the only way to drive
+ * Publishable-key client against the test stack: what the browser holds. Signing in through it is the only way to drive
  * GoTrue's real token-issuance path, and so the Custom Access Token hook, the way a real login does.
  */
 export function createTestAnonClient(): SupabaseClient {
   if (!hasAnonTestEnv) {
     throw new Error(
-      "SUPABASE_TEST_ANON_KEY is not set — integration tests should have " +
+      "SUPABASE_TEST_PUBLISHABLE_KEY is not set — integration tests should have " +
         "been skipped via hasAnonTestEnv.",
     );
   }
 
-  return createClient(TEST_URL!, TEST_ANON_KEY!, {
+  return createClient(TEST_URL!, TEST_PUBLISHABLE_KEY!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
