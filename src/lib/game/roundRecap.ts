@@ -195,7 +195,7 @@ function termsFor(
     const cardName = step.sourceCast.cardName;
     const casterName = step.sourceCast.casterPlayerId ? displayName(step.sourceCast.casterPlayerId) : null;
 
-    if (step.displayKind === "redirect") {
+    if (step.detail.kind === "redirect") {
       if (step.before.value === playerId && step.after.value !== playerId) {
         terms.push({
           displayKind: step.displayKind,
@@ -219,9 +219,12 @@ function termsFor(
 
     const struck: RollRowTerm["struck"] = step.negated
       ? "negated"
-      : step.displayKind === "warded" || step.outcome === "blocked"
+      : step.detail.kind === "warded" || step.outcome === "blocked"
         ? "warded"
         : null;
+    const restOfDay =
+      (step.detail.kind === "persistent_modifier_transfer" || step.detail.kind === "persistent_modifier_spend") &&
+      step.detail.restOfDay;
     const from = numeric(step.before.value);
     const to = numeric(step.after.value);
     terms.push({
@@ -232,10 +235,10 @@ function termsFor(
       from,
       to,
       delta:
-        domain === "modifier" && !struck && !step.restOfDay && from !== null && to !== null ? to - from : null,
+        domain === "modifier" && !struck && !restOfDay && from !== null && to !== null ? to - from : null,
       struck,
-      restOfDay: step.restOfDay,
-      pending: step.displayKind === "dice_tick" && step.diceTick === null,
+      restOfDay,
+      pending: step.detail.kind === "dice_tick" && step.detail.rolled === null,
     });
   }
   return terms;
@@ -319,8 +322,8 @@ function buildAdvantageContext(
   for (const step of trace) {
     if (!step.targetPlayer || step.negated || step.backfire) continue;
     if (step.outcome === "blocked" || step.outcome === "backfired") continue;
-    if (step.displayKind === "advantage") advTargets.add(step.targetPlayer);
-    else if (step.displayKind === "disadvantage") disadvTargets.add(step.targetPlayer);
+    if (step.detail.kind === "advantage") advTargets.add(step.targetPlayer);
+    else if (step.detail.kind === "disadvantage") disadvTargets.add(step.targetPlayer);
   }
   const cancelledTargets = new Set<string>();
   for (const pid of advTargets) {
@@ -335,7 +338,7 @@ function advantageResolutionFor(
   step: ResolutionTraceStep,
   adv: AdvantageContext,
 ): AdvantageResolution | null {
-  if (step.displayKind !== "advantage" && step.displayKind !== "disadvantage") return null;
+  if (step.detail.kind !== "advantage" && step.detail.kind !== "disadvantage") return null;
   if (!step.targetPlayer || step.negated || step.backfire) return null;
   if (step.outcome === "blocked" || step.outcome === "backfired") return null;
 
@@ -355,41 +358,38 @@ function sentenceFor(
     t: string;
     c: string;
     k: string;
-    compelled: string[];
     compelledBy: string;
-    pickedBy: string | null;
-    newEarl: string;
-    rolloffOpponents: string[];
-    passedOver: string;
   },
+  displayName: (playerId: string) => string,
   advantage: AdvantageResolution | null,
 ): string {
   const { t, c, k } = names;
   const played = k ? `${c} played ${k}` : c;
+  const { detail } = step;
 
-  if (step.negated && step.displayKind !== "contested_negate") {
+  if (step.negated && detail.kind !== "contested_negate") {
     return `${t}'s ${humanKind(step.displayKind)} was negated`;
   }
 
-  switch (step.displayKind) {
+  switch (detail.kind) {
     case "advantage":
     case "disadvantage": {
       const lead =
         step.sourceCast.castId !== null && c
           ? played
-          : k || (step.displayKind === "advantage" ? "Advantage" : "Disadvantage");
+          : k || (detail.kind === "advantage" ? "Advantage" : "Disadvantage");
       if (advantage?.kind === "dice") {
         return `${lead} — ${t} rolled ${advantage.discarded} and ${advantage.kept}, kept ${advantage.kept}`;
       }
       if (advantage?.kind === "cancelled") {
-        const other = step.displayKind === "advantage" ? "disadvantage" : "advantage";
-        return `${lead} — ${t} rolls with ${step.displayKind}, but it cancels with ${other}; one die rolled`;
+        const other = detail.kind === "advantage" ? "disadvantage" : "advantage";
+        return `${lead} — ${t} rolls with ${detail.kind}, but it cancels with ${other}; one die rolled`;
       }
-      return `${lead} — ${t} rolls with ${step.displayKind}`;
+      return `${lead} — ${t} rolls with ${detail.kind}`;
     }
     case "conditional_advantage":
-      return step.condition
-        ? `${played} — ${t}'s first die was ${step.condition.firstDie}; neither threshold met, the roll stands`
+      return detail.condition
+        ? `${played} — ${t}'s first die was ${detail.condition.firstDie}; neither threshold met, the roll stands`
         : `${played} — ${t}'s roll stands`;
     case "forced_reroll":
       return `${played} — ${t} must reroll`;
@@ -398,20 +398,20 @@ function sentenceFor(
     case "roll_swap":
       return `${played} — ${t}'s die is swapped`;
     case "roll_pair_transform":
-      if (step.pairOp === "min") return `${played} — ${t} takes the lower of the linked pair`;
-      if (step.pairOp === "max") return `${played} — ${t} takes the higher of the linked pair`;
+      if (detail.pairOp === "min") return `${played} — ${t} takes the lower of the linked pair`;
+      if (detail.pairOp === "max") return `${played} — ${t} takes the higher of the linked pair`;
       return `${played} — ${t}'s die is swapped with the linked player`;
     case "fixed_roll":
       return `${played} — ${t}'s die is fixed`;
     case "dice_tick": {
-      const rolled = step.diceTick?.rolled;
+      const rolled = detail.rolled;
       return rolled != null
         ? `${played} — ${t} subtracts ${rolled} from their roll`
         : `${played} — ${t} subtracts a die from their roll`;
     }
     case "flat_modifier":
     case "dice_modifier":
-      if (step.courageToken) {
+      if (detail.courageToken) {
         const added = Number(step.after.value) - Number(step.before.value);
         return `${t} spent a Courage Token${k ? ` (${k})` : ""} — +${added} to their roll`;
       }
@@ -428,8 +428,8 @@ function sentenceFor(
       return `${played} — ${t} spends modifier`;
     case "contested_negate": {
       const base = `${played} to counter ${t}'s effect`;
-      if (step.contest && (step.contest.d20 != null || step.contest.dc != null)) {
-        return `${base} (rolled ${fmt(step.contest.d20)} vs DC ${fmt(step.contest.dc)})`;
+      if (detail.d20 != null || detail.dc != null) {
+        return `${base} (rolled ${fmt(detail.d20)} vs DC ${fmt(detail.dc)})`;
       }
       return base;
     }
@@ -440,7 +440,7 @@ function sentenceFor(
     case "roll_frozen":
       return `${t}'s roll is held by a roll-domain ward — no reroll on replay`;
     case "warded": {
-      const wardName = step.ward?.wardCardName ?? "A ward";
+      const wardName = detail.wardCardName ?? "A ward";
       if (!k) return `${wardName} wards ${t} — no modifier gained as brewer`;
       return `${wardName} wards ${t} — ${k} is blocked`;
     }
@@ -448,8 +448,8 @@ function sentenceFor(
       return `${k || "Cloud of Cream"} — ${t} is skipped for highest/lowest-modifier targeting`;
     case "brewer_immunity": {
       const card = k || "Brewer immunity";
-      const skipped = step.immunity?.skippedCardName;
-      switch (step.immunity?.tier) {
+      const skipped = detail.skippedCardName;
+      switch (detail.tier) {
         case "declared_number":
           return `${card} — ${t} rolled the number declared by ${skipped ?? "a card"} but can't be Tea Maker`;
         case "tea_maker_override":
@@ -463,12 +463,16 @@ function sentenceFor(
           return `${card} — ${t} rolled lowest but can't be Tea Maker; the next-lowest roll brews`;
       }
     }
-    case "earl_transfer":
-      return `${k || "Earl of Earl Grey"} — ${step.earlTransfer?.forcingCardName ?? "a card"} forces tea on ${t}, so the Earl title passes to ${names.newEarl}`;
-    case "named_tea_maker_rolloff":
-      return names.rolloffOpponents.length > 0
-        ? `${played} — ${t} is named Tea Maker, so ${joinNames([t, ...names.rolloffOpponents], "")} roll off; the ${names.rolloffOpponents.length > 1 ? "lowest" : "lower"} roll brews`
+    case "earl_transfer": {
+      const newEarl = detail.newEarlPlayerId ? displayName(detail.newEarlPlayerId) : "";
+      return `${k || "Earl of Earl Grey"} — ${detail.forcingCardName ?? "a card"} forces tea on ${t}, so the Earl title passes to ${newEarl}`;
+    }
+    case "named_tea_maker_rolloff": {
+      const opponents = detail.rolloffOpponents.map(displayName);
+      return opponents.length > 0
+        ? `${played} — ${t} is named Tea Maker, so ${joinNames([t, ...opponents], "")} roll off; the ${opponents.length > 1 ? "lowest" : "lower"} roll brews`
         : `${played} — no effect: there's no second-lowest roller to roll off against`;
+    }
     case "brew_debt":
       return step.after.value === "owes"
         ? `${k || "Brew IOU"} — ${t} owes a Brew Debt: they make tea in their next round, no roll`
@@ -476,7 +480,7 @@ function sentenceFor(
     case "declared_number_tea_maker":
       return `${k || "Declared number"}: ${t} rolled the declared number and brews`;
     case "tea_maker_override": {
-      const cond = step.failedOverrideCondition;
+      const cond = detail.failedOverrideCondition;
       if (cond) {
         const rolls =
           cond.targetRoll != null && cond.casterRoll != null
@@ -484,36 +488,39 @@ function sentenceFor(
             : "";
         return `${played} on ${t} — condition not met${rolls}, so it doesn't pick the brewer`;
       }
-      if (step.overrideReason) {
-        const why = OVERRIDE_NOOP_TEXT[step.overrideReason](t);
-        return `${played} — no effect: ${why}${names.passedOver ? ` — ${names.passedOver}` : ""}`;
+      const passedOver = passedOverClause(detail.passedOver, displayName);
+      if (detail.overrideReason) {
+        const why = OVERRIDE_NOOP_TEXT[detail.overrideReason](t);
+        return `${played} — no effect: ${why}${passedOver ? ` — ${passedOver}` : ""}`;
       }
-      if (names.pickedBy) return `${played} — ${names.pickedBy}, the lowest roller, picks ${t} to brew`;
+      const pickedBy = detail.pickedBy ? displayName(detail.pickedBy) : null;
+      if (pickedBy) return `${played} — ${pickedBy}, the lowest roller, picks ${t} to brew`;
       const noGain = String(step.after.value ?? "").includes("no modifier");
       const brews = `brews${noGain ? " (no modifier gain)" : ""}`;
-      if (names.passedOver) return `${played} — ${names.passedOver}, so it falls to ${t}, who ${brews}`;
+      if (passedOver) return `${played} — ${passedOver}, so it falls to ${t}, who ${brews}`;
       return `${played} — ${t} ${brews}`;
     }
-    case "compel_cast":
-      return names.compelled.length > 0
-        ? `${played} — ${joinNames(names.compelled, "")} must play their card`
+    case "compel_cast": {
+      const compelled = detail.compelledPlayerIds.map(displayName);
+      return compelled.length > 0
+        ? `${played} — ${joinNames(compelled, "")} must play their card`
         : `${played} — nobody held a card`;
+    }
     case "forfeit": {
-      const reason = step.compel?.reason;
-      const why = reason ? FORFEIT_REASON_TEXT[reason] : null;
+      const why = detail.reason ? FORFEIT_REASON_TEXT[detail.reason] : null;
       return `${t}'s ${k} is forfeited to ${names.compelledBy}${why ? ` — ${why}` : ""}`;
     }
     case "card_heist": {
       const heistOutcome = String(step.after.value ?? "");
       if (heistOutcome === HEIST_MOVED) return `${played} — ${c} steals ${t}'s card`;
       if (heistOutcome === HEIST_COUNTERED) return `${played} on ${t} — countered, the card stays with ${t}`;
-      if (step.heistReason === "thief_hand_full") return `${played} on ${t} — fizzled: ${c}'s hand is full`;
+      if (detail.heistReason === "thief_hand_full") return `${played} on ${t} — fizzled: ${c}'s hand is full`;
       return `${played} on ${t} — fizzled: ${t} played the card first`;
     }
     case "draw_redirect": {
       const markOutcome = String(step.after.value ?? "");
       const card = k || "Marked for Brew";
-      if (markOutcome === MARK_PLACED && step.redirectTrigger === "next_draw") {
+      if (markOutcome === MARK_PLACED && detail.redirectTrigger === "next_draw") {
         return `${played} — ${t} is marked: the next card ${t} draws goes to ${c}`;
       }
       if (markOutcome === MARK_PLACED) {
@@ -524,8 +531,15 @@ function sentenceFor(
       }
       return `${card} — ${t} rolled a nat 1 or nat 20, so ${c} draws the card instead`;
     }
-    default:
-      return k ? `${played} on ${t}` : humanKind(step.displayKind);
+    case "copy":
+    case "seize":
+      return k ? `${played} on ${t}` : humanKind(detail.kind);
+    case "unknown":
+      return k ? `${played} on ${t}` : humanKind(detail.rawKind);
+    default: {
+      const _exhaustive: never = detail;
+      return _exhaustive;
+    }
   }
 }
 
@@ -535,24 +549,27 @@ function statusFor(
 ): { label: string; kind: CastState } {
   if (step.negated) return { label: "negated", kind: "negated" };
   if (advantage) return { label: "applied", kind: "applied" };
-  if (step.displayKind === "roll_frozen") return { label: "frozen", kind: "no-op" };
-  if (step.displayKind === "roll_exemption") return { label: "skipped", kind: "applied" };
-  if (step.displayKind === "forfeit") return { label: "forfeited", kind: "no-op" };
-  if (step.displayKind === "contested_negate" && step.after.type === "status") {
+  const { detail } = step;
+  if (detail.kind === "roll_frozen") return { label: "frozen", kind: "no-op" };
+  if (detail.kind === "roll_exemption") return { label: "skipped", kind: "applied" };
+  if (detail.kind === "forfeit") return { label: "forfeited", kind: "no-op" };
+  if (detail.kind === "contested_negate" && step.after.type === "status") {
     const v = String(step.after.value ?? "");
     if (v === CONTEST_BACKFIRED) return { label: "backfired", kind: "backfired" };
     if (v === CONTEST_COUNTERED) return { label: "countered", kind: "negated" };
     if (v === CONTEST_NO_EFFECT) return { label: "no effect", kind: "no-op" };
     return { label: v || "applied", kind: "applied" };
   }
-  if (step.failedOverrideCondition) return { label: "condition not met", kind: "no-op" };
-  if (step.displayKind === "card_heist") {
+  if (detail.kind === "tea_maker_override" && detail.failedOverrideCondition) {
+    return { label: "condition not met", kind: "no-op" };
+  }
+  if (detail.kind === "card_heist") {
     const v = String(step.after.value ?? "");
     if (v === HEIST_MOVED) return { label: "moved", kind: "applied" };
     if (v === HEIST_FIZZLED) return { label: "fizzled", kind: "no-op" };
     if (v === HEIST_COUNTERED) return { label: "countered", kind: "negated" };
   }
-  if (step.displayKind === "draw_redirect") {
+  if (detail.kind === "draw_redirect") {
     const v = String(step.after.value ?? "");
     if (v === MARK_PLACED) return { label: "marked", kind: "applied" };
     if (v === MARK_REDIRECTED) return { label: "redirected", kind: "applied" };
@@ -571,8 +588,8 @@ function statusFor(
 }
 
 function phaseForStep(step: ResolutionTraceStep, castById: Map<string, RoundRecapCast>): PhaseLabel {
-  if (OUTCOME_KINDS.has(step.displayKind)) return "Outcome";
-  if (step.displayKind === "warded" && step.before.type === "status") return "Outcome";
+  if (OUTCOME_KINDS.has(step.detail.kind)) return "Outcome";
+  if (step.detail.kind === "warded" && step.before.type === "status") return "Outcome";
 
   const cast = step.sourceCast.castId ? castById.get(step.sourceCast.castId) : undefined;
   if (cast) return cast.phase === "reaction" ? "Reaction window" : "Before the roll";
@@ -660,7 +677,7 @@ export function buildRoundRecap({
     !live &&
     casts.length === 0 &&
     data.trace.length > 0 &&
-    (traceOnly || data.trace.some((s) => TRACE_ONLY_KINDS.has(s.displayKind)));
+    (traceOnly || data.trace.some((s) => TRACE_ONLY_KINDS.has(s.detail.kind)));
   const layerZero = data.layers.find((l) => l.layer === 0)?.rolls ?? [];
   const rollByPlayer = new Map(layerZero.map((r) => [r.playerId, r]));
   const rows = buildRows(data, displayName, layerZero, rollByPlayer);
@@ -752,13 +769,9 @@ export function buildRoundRecap({
             t,
             c: cName,
             k,
-            compelled: (step.compel?.compelledPlayerIds ?? []).map(displayName),
             compelledBy: compelledBy ?? BREWMAGEDDON,
-            pickedBy: step.pickedBy ? displayName(step.pickedBy) : null,
-            newEarl: step.earlTransfer ? displayName(step.earlTransfer.newEarlPlayerId) : "",
-            rolloffOpponents: step.rolloffOpponents.map(displayName),
-            passedOver: passedOverClause(step.passedOver, displayName),
           },
+          displayName,
           advantage,
         );
         return {
@@ -766,7 +779,7 @@ export function buildRoundRecap({
           displayIndex: String(i + 1),
           castId: step.sourceCast.castId,
           displayKind: step.displayKind,
-          sentence: step.displayKind === "forfeit" ? sentence : sentence + compelledSuffix(compelledBy),
+          sentence: step.detail.kind === "forfeit" ? sentence : sentence + compelledSuffix(compelledBy),
           targetPlayer: step.targetPlayer,
           casterPlayerId: step.sourceCast.casterPlayerId,
           beforeAfter,
@@ -784,7 +797,10 @@ export function buildRoundRecap({
     phases: groupByPhase(data.provisional ? withSkips.filter((s) => s.phase !== "Outcome") : withSkips),
     showReorderCaption: !live && castStrip.length > 1,
     endedInTieBreak:
-      !live && !data.provisional && data.layerZeroOutcome === "tie" && !data.trace.some((s) => s.rolloffOpponents.length > 0),
+      !live &&
+      !data.provisional &&
+      data.layerZeroOutcome === "tie" &&
+      !data.trace.some((s) => s.detail.kind === "named_tea_maker_rolloff" && s.detail.rolloffOpponents.length > 0),
     rows,
     provisional: data.provisional,
   };

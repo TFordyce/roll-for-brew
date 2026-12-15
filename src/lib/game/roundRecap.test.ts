@@ -12,6 +12,7 @@ import {
   type ForfeitReason,
   type ImmunityTier,
   type ResolutionTraceStep,
+  type TraceStepDetail,
 } from "@/lib/supabase/rolls";
 
 
@@ -47,9 +48,11 @@ function cast(overrides: Partial<RoundRecapCast> = {}): RoundRecapCast {
 let stepIndex = 0;
 function step(overrides: Partial<ResolutionTraceStep> = {}): ResolutionTraceStep {
   const idx = stepIndex++;
+  const detail: TraceStepDetail = overrides.detail ?? { kind: "flat_modifier", courageToken: false };
   return {
     index: idx,
-    displayKind: "flat_modifier",
+    displayKind: overrides.displayKind ?? (detail.kind === "unknown" ? detail.rawKind : detail.kind),
+    detail,
     sourceCast: {
       castId: `C${idx + 1}`,
       activeEffectId: null,
@@ -176,13 +179,13 @@ describe("buildRoundRecap", () => {
       cast({ castId: "C7", cardName: "Second Wind", casterPlayerId: "cass", targetPlayerId: "cass", phase: "reaction", effectKind: "flat_modifier" }),
     ];
     const trace: ResolutionTraceStep[] = [
-      step({ displayKind: "contested_negate", sourceCast: { castId: "C4", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "cass", before: { type: "status", value: "cast" }, after: { type: "status", value: "negated target" }, contest: { d20: 14, dc: 5 } }),
-      step({ displayKind: "redirect", sourceCast: { castId: "C5", activeEffectId: null, cardName: "Mirror", casterPlayerId: "ada" }, targetPlayer: "dev", before: { type: "target", value: "cass" }, after: { type: "target", value: "dev" } }),
-      step({ displayKind: "flat_modifier", sourceCast: { castId: "C1", activeEffectId: null, cardName: "Steady Hand", casterPlayerId: "ada" }, targetPlayer: "ada", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: 2 } }),
-      step({ displayKind: "flat_modifier", sourceCast: { castId: "C2", activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "cass", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: -3 } }),
-      step({ displayKind: "lowest_gains_highest_modifier", sourceCast: { castId: "C6", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" }, targetPlayer: "ben", before: { type: "modifier", value: 2 }, after: { type: "modifier", value: 6 } }),
-      step({ displayKind: "flat_modifier", sourceCast: { castId: "C7", activeEffectId: null, cardName: "Second Wind", casterPlayerId: "cass" }, targetPlayer: "cass", before: { type: "modifier", value: -3 }, after: { type: "modifier", value: -1 } }),
-      step({ displayKind: "tea_maker_override", sourceCast: { castId: null, activeEffectId: null, cardName: "Barista's Call", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "pending" }, after: { type: "status", value: "brewer" } }),
+      step({ detail: { kind: "contested_negate", d20: 14, dc: 5 }, sourceCast: { castId: "C4", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "cass", before: { type: "status", value: "cast" }, after: { type: "status", value: "negated target" } }),
+      step({ detail: { kind: "redirect" }, sourceCast: { castId: "C5", activeEffectId: null, cardName: "Mirror", casterPlayerId: "ada" }, targetPlayer: "dev", before: { type: "target", value: "cass" }, after: { type: "target", value: "dev" } }),
+      step({ sourceCast: { castId: "C1", activeEffectId: null, cardName: "Steady Hand", casterPlayerId: "ada" }, targetPlayer: "ada", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: 2 } }),
+      step({ sourceCast: { castId: "C2", activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "cass", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: -3 } }),
+      step({ detail: { kind: "lowest_gains_highest_modifier" }, sourceCast: { castId: "C6", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" }, targetPlayer: "ben", before: { type: "modifier", value: 2 }, after: { type: "modifier", value: 6 } }),
+      step({ sourceCast: { castId: "C7", activeEffectId: null, cardName: "Second Wind", casterPlayerId: "cass" }, targetPlayer: "cass", before: { type: "modifier", value: -3 }, after: { type: "modifier", value: -1 } }),
+      step({ detail: { kind: "tea_maker_override", overrideReason: null, failedOverrideCondition: null, pickedBy: null, passedOver: [] }, sourceCast: { castId: null, activeEffectId: null, cardName: "Barista's Call", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "pending" }, after: { type: "status", value: "brewer" } }),
     ];
 
     const model = buildRoundRecap({ data: data({ casts, trace }), displayName });
@@ -217,8 +220,8 @@ describe("buildRoundRecap", () => {
           cast({ castId: "C2", cardName: "Counterspell", casterPlayerId: "dev", targetPlayerId: "ada", phase: "reaction", effectKind: "contested_negate" }),
         ],
         trace: [
-          step({ displayKind: "contested_negate", sourceCast: { castId: "C2", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "cast" }, after: { type: "status", value: "negated target" }, contest: { d20: 18, dc: 2 } }),
-          step({ displayKind: "flat_modifier", sourceCast: { castId: null, activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "ada", before: { type: "status", value: "negated" }, after: { type: "status", value: "negated" }, negated: true }),
+          step({ detail: { kind: "contested_negate", d20: 18, dc: 2 }, sourceCast: { castId: "C2", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "cast" }, after: { type: "status", value: "negated target" } }),
+          step({ sourceCast: { castId: null, activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "ada", before: { type: "status", value: "negated" }, after: { type: "status", value: "negated" }, negated: true }),
         ],
       }),
       displayName,
@@ -241,7 +244,7 @@ describe("buildRoundRecap", () => {
           cast({ castId: "C2", cardName: "Mirror", casterPlayerId: "ada", targetPlayerId: "ben", phase: "reaction", effectKind: "redirect" }),
         ],
         trace: [
-          step({ displayKind: "redirect", sourceCast: { castId: "C2", activeEffectId: null, cardName: "Mirror", casterPlayerId: "ada" }, targetPlayer: "ben", before: { type: "target", value: "ada" }, after: { type: "target", value: "ben" } }),
+          step({ detail: { kind: "redirect" }, sourceCast: { castId: "C2", activeEffectId: null, cardName: "Mirror", casterPlayerId: "ada" }, targetPlayer: "ben", before: { type: "target", value: "ada" }, after: { type: "target", value: "ben" } }),
         ],
       }),
       displayName,
@@ -261,8 +264,8 @@ describe("buildRoundRecap", () => {
           cast({ castId: "C2", cardName: "Counterspell", casterPlayerId: "dev", targetPlayerId: "ada", phase: "reaction", effectKind: "contested_negate" }),
         ],
         trace: [
-          step({ displayKind: "contested_negate", sourceCast: { castId: "C2", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "cast" }, after: { type: "status", value: "backfired" }, outcome: "backfired", contest: { d20: 1, dc: 5 } }),
-          step({ displayKind: "flat_modifier", sourceCast: { castId: "C2", activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "dev", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: -3 }, backfire: true }),
+          step({ detail: { kind: "contested_negate", d20: 1, dc: 5 }, sourceCast: { castId: "C2", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "cast" }, after: { type: "status", value: "backfired" }, outcome: "backfired" }),
+          step({ sourceCast: { castId: "C2", activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "dev", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: -3 }, backfire: true }),
         ],
       }),
       displayName,
@@ -281,13 +284,12 @@ describe("buildRoundRecap", () => {
         ],
         trace: [
           step({
-            displayKind: "warded",
+            detail: { kind: "warded", wardCastId: "W9", wardCardName: "Cloak of Milk" },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Scalding Pour", casterPlayerId: "ben" },
             targetPlayer: "ada",
             before: { type: "modifier", value: 4 },
             after: { type: "modifier", value: 4 },
             outcome: "blocked",
-            ward: { wardCastId: "W9", wardCardName: "Cloak of Milk" },
           }),
         ],
       }),
@@ -305,13 +307,15 @@ describe("buildRoundRecap", () => {
         casts: [cast({ castId: "C1", cardName: "Gambler's Infusion", casterPlayerId: "ada", targetPlayerId: "ada", effectKind: "advantage" })],
         trace: [
           step({
-            displayKind: "advantage",
+            detail: {
+              kind: "advantage",
+              condition: { firstDie: 17, branch: "advantage", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
+            },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Gambler's Infusion", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 17 },
             after: { type: "roll", value: 19 },
             outcome: "applied",
-            condition: { firstDie: 17, branch: "advantage", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
           }),
         ],
       }),
@@ -328,13 +332,15 @@ describe("buildRoundRecap", () => {
         casts: [cast({ castId: "C1", cardName: "Gambler's Infusion", casterPlayerId: "ada", targetPlayerId: "ada", effectKind: "advantage" })],
         trace: [
           step({
-            displayKind: "conditional_advantage",
+            detail: {
+              kind: "conditional_advantage",
+              condition: { firstDie: 9, branch: "none", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
+            },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Gambler's Infusion", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 9 },
             after: { type: "roll", value: 9 },
             outcome: "no-op",
-            condition: { firstDie: 9, branch: "none", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
           }),
         ],
       }),
@@ -352,7 +358,7 @@ describe("buildRoundRecap", () => {
         casts: [cast({ castId: "C1", cardName: "Broken Biscuit", casterPlayerId: "ben", targetPlayerId: null, effectKind: "lowest_gains_highest_modifier", phase: "reaction" })],
         trace: [
           step({
-            displayKind: "targeting_skip",
+            detail: { kind: "targeting_skip" },
             sourceCast: { castId: null, activeEffectId: "AE1", cardName: "Cloud of Cream", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "status", value: "targetable" },
@@ -360,7 +366,7 @@ describe("buildRoundRecap", () => {
             outcome: "applied",
           }),
           step({
-            displayKind: "lowest_gains_highest_modifier",
+            detail: { kind: "lowest_gains_highest_modifier" },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" },
             targetPlayer: "ben",
             before: { type: "modifier", value: 0 },
@@ -379,13 +385,12 @@ describe("buildRoundRecap", () => {
   describe("brewer immunity (issue #428)", () => {
     function immunityStep(tier: ImmunityTier, skippedCardName: string | null = null) {
       return step({
-        displayKind: "brewer_immunity",
+        detail: { kind: "brewer_immunity", tier, skippedCardName },
         sourceCast: { castId: null, activeEffectId: "AE1", cardName: "The Last Cuppa", casterPlayerId: "ada" },
         targetPlayer: "ada",
         before: { type: "status", value: "brewer" },
         after: { type: "status", value: "immune" },
         outcome: "applied",
-        immunity: { tier, skippedCardName },
       });
     }
     const only = (trace: ResolutionTraceStep[]) => {
@@ -416,13 +421,12 @@ describe("buildRoundRecap", () => {
     it("everyone immune: immunity gives way to a Tie-Break Reroll", () => {
       const { s } = only([
         step({
-          displayKind: "brewer_immunity",
+          detail: { kind: "brewer_immunity", tier: "all_immune", skippedCardName: null },
           sourceCast: { castId: null, activeEffectId: null, cardName: null, casterPlayerId: null },
           targetPlayer: null,
           before: { type: "status", value: "immune" },
           after: { type: "status", value: "tie" },
           outcome: "applied",
-          immunity: { tier: "all_immune", skippedCardName: null },
         }),
       ]);
       expect(s.sentence).toBe("Every Participant is immune — immunity gives way to a Tie-Break Reroll");
@@ -450,13 +454,12 @@ describe("buildRoundRecap", () => {
   describe("Earl of Earl Grey title transfer (issue #429)", () => {
     const transfer = (forcingCardName: string | null) =>
       step({
-        displayKind: "earl_transfer",
+        detail: { kind: "earl_transfer", newEarlPlayerId: "ben", forcingCardName },
         sourceCast: { castId: null, activeEffectId: "AE1", cardName: "Earl of Earl Grey", casterPlayerId: "ada" },
         targetPlayer: "ada",
         before: { type: "status", value: "earl" },
         after: { type: "status", value: "title passed" },
         outcome: "applied",
-        earlTransfer: { newEarlPlayerId: "ben", forcingCardName },
       });
     const render = (trace: ResolutionTraceStep[]) => {
       const casts = [cast({ castId: "C0", cardName: "Drip Tray", casterPlayerId: "ben", effectKind: "tea_maker_override" })];
@@ -497,13 +500,12 @@ describe("buildRoundRecap", () => {
   describe("Loose Leaf roll-off (issue #431)", () => {
     const rolloff = (over: Partial<ResolutionTraceStep> = {}) =>
       step({
-        displayKind: "named_tea_maker_rolloff",
+        detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"] },
         sourceCast: { castId: "C0", activeEffectId: null, cardName: "Loose Leaf", casterPlayerId: "ada" },
         targetPlayer: "ada",
         before: { type: "status", value: "brewer" },
         after: { type: "status", value: "rolloff" },
         outcome: "applied",
-        rolloffOpponents: ["ben"],
         ...over,
       });
     const render = (trace: ResolutionTraceStep[], over: Partial<RoundRecapData> = {}) => {
@@ -519,7 +521,7 @@ describe("buildRoundRecap", () => {
     });
 
     it("names every roller tied at second-lowest when they all roll off", () => {
-      const [s] = render([rolloff({ rolloffOpponents: ["ben", "cass"] })]).phases.flatMap((p) => p.steps);
+      const [s] = render([rolloff({ detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben", "cass"] } })]).phases.flatMap((p) => p.steps);
       expect(s!.sentence).toBe(
         "Ada played Loose Leaf — Ada is named Tea Maker, so Ada, Ben and Cass roll off; the lowest roll brews",
       );
@@ -527,7 +529,11 @@ describe("buildRoundRecap", () => {
 
     it("says it did nothing when there's no distinct second-lowest roller", () => {
       const [s] = render([
-        rolloff({ outcome: "no-op", after: { type: "status", value: "no effect" }, rolloffOpponents: [] }),
+        rolloff({
+          outcome: "no-op",
+          after: { type: "status", value: "no effect" },
+          detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: [] },
+        }),
       ]).phases.flatMap((p) => p.steps);
       expect(s!.sentence).toBe("Ada played Loose Leaf — no effect: there's no second-lowest roller to roll off against");
     });
@@ -535,9 +541,16 @@ describe("buildRoundRecap", () => {
     it("a roll-off decided at a later Layer isn't reported as a tie for lowest", () => {
       expect(render([rolloff()], { layerZeroOutcome: "tie" }).endedInTieBreak).toBe(false);
       expect(
-        render([rolloff({ outcome: "no-op", after: { type: "status", value: "no effect" }, rolloffOpponents: [] })], {
-          layerZeroOutcome: "tie",
-        }).endedInTieBreak,
+        render(
+          [
+            rolloff({
+              outcome: "no-op",
+              after: { type: "status", value: "no effect" },
+              detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: [] },
+            }),
+          ],
+          { layerZeroOutcome: "tie" },
+        ).endedInTieBreak,
       ).toBe(true);
     });
 
@@ -562,12 +575,11 @@ describe("buildRoundRecap", () => {
   describe("Liquid Courage spend (issue #439)", () => {
     const spend = (over: Partial<ResolutionTraceStep> = {}) =>
       step({
-        displayKind: "dice_modifier",
+        detail: { kind: "dice_modifier", courageToken: true },
         sourceCast: { castId: "C0", activeEffectId: null, cardName: "Liquid Courage", casterPlayerId: "ada" },
         targetPlayer: "ada",
         before: { type: "modifier", value: 0 },
         after: { type: "modifier", value: 5 },
-        courageToken: true,
         ...over,
       });
     const render = (trace: ResolutionTraceStep[]) => {
@@ -581,7 +593,7 @@ describe("buildRoundRecap", () => {
     });
 
     it("a plain dice_modifier step keeps the card sentence", () => {
-      const [s] = render([spend({ courageToken: false })]).phases.flatMap((p) => p.steps);
+      const [s] = render([spend({ detail: { kind: "dice_modifier", courageToken: false } })]).phases.flatMap((p) => p.steps);
       expect(s!.sentence).toBe("Ada played Liquid Courage on Ada");
     });
 
@@ -594,7 +606,7 @@ describe("buildRoundRecap", () => {
   describe("Brew IOU / Brew Debt (issue #432)", () => {
     const debt = (after: "owes" | "brewer") =>
       step({
-        displayKind: "brew_debt",
+        detail: { kind: "brew_debt" },
         sourceCast: { castId: "C0", activeEffectId: null, cardName: "Brew IOU", casterPlayerId: "ada" },
         targetPlayer: "ada",
         before: { type: "status", value: after === "owes" ? "clear" : "owes" },
@@ -623,7 +635,7 @@ describe("buildRoundRecap", () => {
 
   describe("Roll Exemption (issue #433)", () => {
     const skip = step({
-      displayKind: "roll_exemption",
+      detail: { kind: "roll_exemption" },
       sourceCast: { castId: "C0", activeEffectId: null, cardName: "Loaf of Lipton", casterPlayerId: "ada" },
       targetPlayer: "ada",
       before: { type: "status", value: "rolls" },
@@ -648,7 +660,7 @@ describe("buildRoundRecap", () => {
           casts: [cast({ castId: "C1", cardName: "Tea Heist", casterPlayerId: "ada", targetPlayerId: "ben", effectKind: "card_heist" })],
           trace: [
             step({
-              displayKind: "card_heist",
+              detail: { kind: "card_heist", heistReason: null },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "Tea Heist", casterPlayerId: "ada" },
               targetPlayer: "ben",
               before: { type: "status", value: "held" },
@@ -674,14 +686,14 @@ describe("buildRoundRecap", () => {
     });
 
     it("fizzled: the victim played the card first", () => {
-      const s = only(heist("fizzled", { heistReason: "victim_played_first" }));
+      const s = only(heist("fizzled", { detail: { kind: "card_heist", heistReason: "victim_played_first" } }));
       expect(s.sentence).toBe("Ada played Tea Heist on Ben — fizzled: Ben played the card first");
       expect(s.statusLabel).toBe("fizzled");
       expect(s.statusKind).toBe("no-op");
     });
 
     it("fizzled: the thief's hand is full", () => {
-      expect(only(heist("fizzled", { heistReason: "thief_hand_full" })).sentence).toBe(
+      expect(only(heist("fizzled", { detail: { kind: "card_heist", heistReason: "thief_hand_full" } })).sentence).toBe(
         "Ada played Tea Heist on Ben — fizzled: Ada's hand is full",
       );
     });
@@ -714,7 +726,7 @@ describe("buildRoundRecap", () => {
   describe("Marked for Brew (issue #436)", () => {
     const mark = (after: "marked" | "redirected" | "fizzled") =>
       step({
-        displayKind: "draw_redirect",
+        detail: { kind: "draw_redirect", redirectTrigger: null },
         sourceCast: { castId: "C1", activeEffectId: null, cardName: "Marked for Brew", casterPlayerId: "ada" },
         targetPlayer: "ben",
         before: { type: "status", value: after === "marked" ? null : "marked" },
@@ -760,12 +772,11 @@ describe("buildRoundRecap", () => {
           casts,
           trace: [
             step({
-              displayKind: "draw_redirect",
+              detail: { kind: "draw_redirect", redirectTrigger: "next_draw" },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "Stale Biscuit", casterPlayerId: "ada" },
               targetPlayer: "ben",
               before: { type: "status", value: null },
               after: { type: "status", value: "marked" },
-              redirectTrigger: "next_draw",
             }),
           ],
         }),
@@ -795,13 +806,23 @@ describe("buildRoundRecap", () => {
   });
 
   describe("Last Drip (issue #426)", () => {
+    type OverrideDetail = Extract<TraceStepDetail, { kind: "tea_maker_override" }>;
+    const overrideDetail = (over: Partial<Omit<OverrideDetail, "kind">> = {}): OverrideDetail => ({
+      kind: "tea_maker_override",
+      overrideReason: null,
+      failedOverrideCondition: null,
+      pickedBy: null,
+      passedOver: [],
+      ...over,
+    });
+
     function lastDrip(over: Partial<ResolutionTraceStep>, recap: Partial<RoundRecapData> = {}) {
       return buildRoundRecap({
         data: data({
           casts: [cast({ castId: "C1", cardName: "Last Drip", casterPlayerId: "ada", targetPlayerId: null, effectKind: "tea_maker_override" })],
           trace: [
             step({
-              displayKind: "tea_maker_override",
+              detail: overrideDetail(),
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "Last Drip", casterPlayerId: "ada" },
               targetPlayer: "ben",
               before: { type: "status", value: "pending" },
@@ -822,29 +843,31 @@ describe("buildRoundRecap", () => {
     });
 
     it("inert with no previous round: a no-effect step saying why", () => {
-      const s = only(lastDrip({ ...inert, targetPlayer: null, overrideReason: "no_previous_round" }));
+      const s = only(lastDrip({ ...inert, targetPlayer: null, detail: overrideDetail({ overrideReason: "no_previous_round" }) }));
       expect(s.sentence).toBe("Ada played Last Drip — no effect: there's no previous round");
       expect(s.statusLabel).toBe("no effect");
       expect(s.statusKind).toBe("no-op");
     });
 
     it("inert when the previous winner isn't taking part", () => {
-      expect(only(lastDrip({ ...inert, overrideReason: "target_absent" })).sentence).toBe(
+      expect(only(lastDrip({ ...inert, detail: overrideDetail({ overrideReason: "target_absent" }) })).sentence).toBe(
         "Ada played Last Drip — no effect: Ben isn't in this round",
       );
     });
 
     it("falls through: names who was passed over and why, then who brews", () => {
       expect(
-        only(lastDrip({ passedOver: [{ playerId: "cass", reason: "absent" }] })).sentence,
+        only(lastDrip({ detail: overrideDetail({ passedOver: [{ playerId: "cass", reason: "absent" }] }) })).sentence,
       ).toBe("Ada played Last Drip — Cass isn't in this round, so it falls to Ben, who brews (no modifier gain)");
       expect(
         only(
           lastDrip({
-            passedOver: [
-              { playerId: "cass", reason: "absent" },
-              { playerId: "dev", reason: "roll_exempt" },
-            ],
+            detail: overrideDetail({
+              passedOver: [
+                { playerId: "cass", reason: "absent" },
+                { playerId: "dev", reason: "roll_exempt" },
+              ],
+            }),
           }),
         ).sentence,
       ).toBe(
@@ -857,11 +880,13 @@ describe("buildRoundRecap", () => {
         lastDrip({
           ...inert,
           targetPlayer: null,
-          overrideReason: "no_eligible_roller",
-          passedOver: [
-            { playerId: "cass", reason: "absent" },
-            { playerId: "dev", reason: "roll_exempt" },
-          ],
+          detail: overrideDetail({
+            overrideReason: "no_eligible_roller",
+            passedOver: [
+              { playerId: "cass", reason: "absent" },
+              { playerId: "dev", reason: "roll_exempt" },
+            ],
+          }),
         }),
       );
       expect(s.sentence).toBe(
@@ -888,7 +913,7 @@ describe("buildRoundRecap", () => {
     });
 
     it("provisional: neither the brewer nor the inert step is shown", () => {
-      for (const over of [{}, { ...inert, overrideReason: "target_absent" as const }]) {
+      for (const over of [{}, { ...inert, detail: overrideDetail({ overrideReason: "target_absent" }) }]) {
         const model = lastDrip(over, { resolved: false, provisional: true, layerZeroOutcome: null });
         expect(model.phases.map((p) => p.label)).not.toContain("Outcome");
       }
@@ -920,7 +945,13 @@ describe("buildRoundRecap", () => {
           casts: [cast({ castId: "C1", cardName: "PG Tipped", casterPlayerId: "ada", targetPlayerId: "ben", effectKind: "tea_maker_override" })],
           trace: [
             step({
-              displayKind: "tea_maker_override",
+              detail: {
+                kind: "tea_maker_override",
+                overrideReason: null,
+                failedOverrideCondition: null,
+                pickedBy: null,
+                passedOver: [],
+              },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "PG Tipped", casterPlayerId: "ada" },
               targetPlayer: "ben",
               before: { type: "status", value: "pending" },
@@ -933,12 +964,16 @@ describe("buildRoundRecap", () => {
       });
     }
     const only = (model: ReturnType<typeof buildRoundRecap>) => model.phases.flatMap((p) => p.steps)[0]!;
-    const notMet = (targetRoll: number | null, casterRoll: number | null) =>
-      ({
-        outcome: "no-op",
+    const notMet = (targetRoll: number | null, casterRoll: number | null): Partial<ResolutionTraceStep> => ({
+      outcome: "no-op",
+      detail: {
+        kind: "tea_maker_override",
         overrideReason: "condition_not_met",
         failedOverrideCondition: { condition: "target_below_caster", targetRoll, casterRoll },
-      }) as const;
+        pickedBy: null,
+        passedOver: [],
+      },
+    });
 
     it("condition met: the target brews with no modifier gain", () => {
       const s = only(pgTipped("brewer (no modifier gain)"));
@@ -995,7 +1030,13 @@ describe("buildRoundRecap", () => {
           casts: [cast({ castId: "C1", cardName: "Tea Party Revolt", casterPlayerId: "ada", targetPlayerId: "ben", effectKind: "tea_maker_override" })],
           trace: [
             step({
-              displayKind: "tea_maker_override",
+              detail: {
+                kind: "tea_maker_override",
+                overrideReason: null,
+                failedOverrideCondition: null,
+                pickedBy: null,
+                passedOver: [],
+              },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "Tea Party Revolt", casterPlayerId: "ada" },
               targetPlayer: "ben",
               before: { type: "status", value: "pending" },
@@ -1011,19 +1052,51 @@ describe("buildRoundRecap", () => {
     const inert = { targetPlayer: null, after: { type: "status", value: "no effect" }, outcome: "no-op" } as const;
 
     it("the lowest roller's pick brews, and the sentence says who picked", () => {
-      const s = only(revolt({ pickedBy: "cass" }));
+      const s = only(
+        revolt({
+          detail: {
+            kind: "tea_maker_override",
+            overrideReason: null,
+            failedOverrideCondition: null,
+            pickedBy: "cass",
+            passedOver: [],
+          },
+        }),
+      );
       expect(s.sentence).toBe("Ada played Tea Party Revolt — Cass, the lowest roller, picks Ben to brew");
       expect(s.statusKind).toBe("applied");
     });
 
     it("a stalled pick: a no-effect step saying the pick was never made", () => {
-      const s = only(revolt({ ...inert, overrideReason: "pick_abandoned" }));
+      const s = only(
+        revolt({
+          ...inert,
+          detail: {
+            kind: "tea_maker_override",
+            overrideReason: "pick_abandoned",
+            failedOverrideCondition: null,
+            pickedBy: null,
+            passedOver: [],
+          },
+        }),
+      );
       expect(s.sentence).toBe("Ada played Tea Party Revolt — no effect: the lowest roller never picked who brews");
       expect(s.statusKind).toBe("no-op");
     });
 
     it("a pick still outstanding (provisional): says it's waiting", () => {
-      const s = only(revolt({ ...inert, overrideReason: "pick_pending" }));
+      const s = only(
+        revolt({
+          ...inert,
+          detail: {
+            kind: "tea_maker_override",
+            overrideReason: "pick_pending",
+            failedOverrideCondition: null,
+            pickedBy: null,
+            passedOver: [],
+          },
+        }),
+      );
       expect(s.sentence).toBe("Ada played Tea Party Revolt — no effect: the lowest roller hasn't picked yet");
     });
 
@@ -1051,13 +1124,12 @@ describe("buildRoundRecap", () => {
         casts: [cast({ castId: "C1", cardName: "Calami-Tea", casterPlayerId: "ada", targetPlayerId: "cass", effectKind: "per_round_dice_tick" })],
         trace: [
           step({
-            displayKind: "dice_tick",
+            detail: { kind: "dice_tick", die: 4, rolled: 3 },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Calami-Tea", casterPlayerId: "ada" },
             targetPlayer: "cass",
             before: { type: "roll", value: 14 },
             after: { type: "roll", value: 11 },
             outcome: "applied",
-            diceTick: { die: 4, rolled: 3 },
           }),
         ],
       }),
@@ -1074,13 +1146,12 @@ describe("buildRoundRecap", () => {
         casts: [cast({ castId: "C1", cardName: "Calami-Tea", casterPlayerId: "ada", targetPlayerId: "cass", effectKind: "per_round_dice_tick" })],
         trace: [
           step({
-            displayKind: "dice_tick",
+            detail: { kind: "dice_tick", die: 4, rolled: 4 },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Calami-Tea", casterPlayerId: "ada" },
             targetPlayer: "cass",
             before: { type: "roll", value: 3 },
             after: { type: "roll", value: 1 },
             outcome: "applied",
-            diceTick: { die: 4, rolled: 4 },
           }),
         ],
       }),
@@ -1125,7 +1196,7 @@ describe("buildRoundRecap", () => {
     expect(liveModel.phases.flatMap((p) => p.steps).map((s) => s.castId)).toEqual(["C1", "C2"]);
 
     const trace: ResolutionTraceStep[] = [
-      step({ displayKind: "contested_negate", sourceCast: { castId: "C2", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "cast" }, after: { type: "status", value: "no effect" }, outcome: "no-op" }),
+      step({ detail: { kind: "contested_negate", d20: null, dc: null }, sourceCast: { castId: "C2", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "cast" }, after: { type: "status", value: "no effect" }, outcome: "no-op" }),
       step({ displayKind: "flat_modifier", sourceCast: { castId: "C1", activeEffectId: null, cardName: "Slow Pour", casterPlayerId: "ada" }, targetPlayer: "ada", before: { type: "modifier", value: 1 }, after: { type: "modifier", value: 3 } }),
     ];
     const resolvedModel = buildRoundRecap({ data: data({ resolved: true, casts, trace }), displayName });
@@ -1400,7 +1471,7 @@ describe("buildRoundRecap rows", () => {
         trace: [
           step({ targetPlayer: "ada", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: 3 } }),
           step({
-            displayKind: "roll_flip",
+            detail: { kind: "roll_flip" },
             sourceCast: { castId: "C9", activeEffectId: null, cardName: "Topsy Turvy", casterPlayerId: "ben" },
             targetPlayer: "ben",
             before: { type: "roll", value: 10 },
@@ -1436,14 +1507,13 @@ describe("buildRoundRecap rows", () => {
         layers: layer0(lr("ada", 10), lr("ben", 10)),
         trace: [
           step({
-            displayKind: "redirect",
+            detail: { kind: "redirect" },
             sourceCast: { castId: "C7", activeEffectId: null, cardName: "Mug Swap", casterPlayerId: "ada" },
             targetPlayer: "ben",
             before: { type: "target", value: "ada" },
             after: { type: "target", value: "ben" },
           }),
           step({
-            displayKind: "flat_modifier",
             sourceCast: { castId: null, activeEffectId: null, cardName: "Bad Brew", casterPlayerId: "cass" },
             targetPlayer: "ada",
             before: { type: "status", value: "negated" },
@@ -1451,12 +1521,11 @@ describe("buildRoundRecap rows", () => {
             negated: true,
           }),
           step({
-            displayKind: "warded",
+            detail: { kind: "warded", wardCastId: "W1", wardCardName: "Bag for Life" },
             targetPlayer: "ben",
             before: { type: "modifier", value: 0 },
             after: { type: "modifier", value: -2 },
             outcome: "blocked",
-            ward: { wardCastId: "W1", wardCardName: "Bag for Life" },
           }),
         ],
       }),
@@ -1478,7 +1547,7 @@ describe("buildRoundRecap rows", () => {
         layers: layer0(lr("ada", 10)),
         trace: [
           step({
-            displayKind: "redirect",
+            detail: { kind: "redirect" },
             targetPlayer: "ben",
             before: { type: "target", value: "ada" },
             after: { type: "target", value: "ada" },
@@ -1497,19 +1566,16 @@ describe("buildRoundRecap rows", () => {
         layers: layer0(lr("ada", 10)),
         trace: [
           step({
-            displayKind: "persistent_modifier_transfer",
+            detail: { kind: "persistent_modifier_transfer", restOfDay: true },
             targetPlayer: "ada",
             before: { type: "modifier", value: 4 },
             after: { type: "modifier", value: 3 },
-            restOfDay: true,
           }),
           step({
-            displayKind: "dice_tick",
+            detail: { kind: "dice_tick", die: null, rolled: null },
             targetPlayer: "ada",
             before: { type: "roll", value: 10 },
             after: { type: "roll", value: 10 },
-            diceTick: null,
-            compel: null,
           }),
         ],
       }),
@@ -1565,7 +1631,13 @@ describe("buildRoundRecap rows", () => {
         trace: [
           step({ targetPlayer: "ada", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: 3 } }),
           step({
-            displayKind: "tea_maker_override",
+            detail: {
+              kind: "tea_maker_override",
+              overrideReason: null,
+              failedOverrideCondition: null,
+              pickedBy: null,
+              passedOver: [],
+            },
             targetPlayer: "ada",
             before: { type: "status", value: "pending" },
             after: { type: "status", value: "brewer" },
@@ -1702,7 +1774,13 @@ describe("buildRoundRecap: the reaction window's not-heard-from line (issue #411
           step({ sourceCast: { castId: "C1", activeEffectId: null, cardName: "Lucky Sip", casterPlayerId: "cass" } }),
           step({ sourceCast: { castId: "C2", activeEffectId: null, cardName: "Mug Shot", casterPlayerId: "cass" } }),
           step({
-            displayKind: "tea_maker_override",
+            detail: {
+              kind: "tea_maker_override",
+              overrideReason: null,
+              failedOverrideCondition: null,
+              pickedBy: null,
+              passedOver: [],
+            },
             sourceCast: { castId: null, activeEffectId: null, cardName: null, casterPlayerId: null },
             before: { type: "status", value: null },
             after: { type: "status", value: null },
@@ -1728,23 +1806,21 @@ describe("buildRoundRecap: Brewmageddon (issue #440)", () => {
     cast({ castId: BM, cardName: "Brewmageddon", casterPlayerId: "ada", targetPlayerId: null, effectKind: "compel_cast" });
   const compelStep = (compelledPlayerIds: string[]) =>
     step({
-      displayKind: "compel_cast",
+      detail: { kind: "compel_cast", compelledPlayerIds },
       sourceCast: { castId: BM, activeEffectId: null, cardName: "Brewmageddon", casterPlayerId: "ada" },
       targetPlayer: null,
       before: { type: "status", value: "cast" },
       after: { type: "status", value: "compelled" },
       outcome: compelledPlayerIds.length > 0 ? "applied" : "no-op",
-      compel: { compelledPlayerIds, compelledByCastId: null, reason: null },
     });
   const forfeitStep = (castId: string, player: string, cardName: string, reason: ForfeitReason) =>
     step({
-      displayKind: "forfeit",
+      detail: { kind: "forfeit", compelledByCastId: BM, reason },
       sourceCast: { castId, activeEffectId: null, cardName, casterPlayerId: player },
       targetPlayer: player,
       before: { type: "status", value: "held" },
       after: { type: "status", value: "forfeited" },
       outcome: "no-op",
-      compel: { compelledPlayerIds: [], compelledByCastId: BM, reason },
     });
 
   it("the Brewmageddon step names who it compelled", () => {
@@ -1806,7 +1882,7 @@ describe("buildRoundRecap: Brewmageddon (issue #440)", () => {
           compelStep(["ben", "cass"]),
           forfeitStep("F1", "cass", "Greater Detox", "no_legal_target"),
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: "S1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ben" },
             targetPlayer: "ben",
             before: { type: "roll", value: 6 },
@@ -1878,7 +1954,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 2, 0, 2)),
         trace: [
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Fortune's Flavour", casterPlayerId: "ben" },
             targetPlayer: "ada",
             before: { type: "roll", value: 2 },
@@ -1911,7 +1987,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 14, 0, 6)),
         trace: [
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 14 },
@@ -1948,7 +2024,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
           layers: layer0(lr("ada", kept, 0, discarded)),
           trace: [
             step({
-              displayKind: "disadvantage",
+              detail: { kind: "disadvantage", condition: null },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "Slipped Spoon", casterPlayerId: "ben" },
               targetPlayer: "ada",
               before: { type: "roll", value: discarded },
@@ -1989,7 +2065,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 11, 0, null)),
         trace: [
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 11 },
@@ -1997,7 +2073,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
             outcome: "no-op",
           }),
           step({
-            displayKind: "disadvantage",
+            detail: { kind: "disadvantage", condition: null },
             sourceCast: { castId: "C2", activeEffectId: null, cardName: "Slipped Spoon", casterPlayerId: "ben" },
             targetPlayer: "ada",
             before: { type: "roll", value: 11 },
@@ -2025,7 +2101,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 2, 0, 2), lr("cass", 10)),
         trace: [
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: null, activeEffectId: "AE1", cardName: "Prophe-Tea", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 2 },
@@ -2033,7 +2109,6 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
             outcome: "no-op",
           }),
           step({
-            displayKind: "flat_modifier",
             sourceCast: { castId: "C9", activeEffectId: null, cardName: "Lucky Sip", casterPlayerId: "cass" },
             targetPlayer: "cass",
             before: { type: "modifier", value: 0 },
@@ -2073,7 +2148,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 10, 0, null)),
         trace: [
           step({
-            displayKind: "fixed_roll",
+            detail: { kind: "fixed_roll" },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Steady Hand", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 4 },
@@ -2081,7 +2156,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
             outcome: "applied",
           }),
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: "C2", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 10 },
@@ -2122,7 +2197,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 11, 0, null)),
         trace: [
           step({
-            displayKind: "advantage",
+            detail: { kind: "advantage", condition: null },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 11 },
@@ -2130,7 +2205,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
             outcome: "no-op",
           }),
           step({
-            displayKind: "disadvantage",
+            detail: { kind: "disadvantage", condition: null },
             sourceCast: { castId: "C2", activeEffectId: null, cardName: "Slipped Spoon", casterPlayerId: "ben" },
             targetPlayer: "ada",
             before: { type: "status", value: "negated" },
@@ -2165,13 +2240,15 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 17, 0, 17)),
         trace: [
           step({
-            displayKind: "advantage",
+            detail: {
+              kind: "advantage",
+              condition: { firstDie: 17, branch: "advantage", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
+            },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Gambler's Infusion", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 17 },
             after: { type: "roll", value: 17 },
             outcome: "no-op",
-            condition: { firstDie: 17, branch: "advantage", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
           }),
         ],
       }),
@@ -2197,13 +2274,15 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
         layers: layer0(lr("ada", 9, 0, null)),
         trace: [
           step({
-            displayKind: "conditional_advantage",
+            detail: {
+              kind: "conditional_advantage",
+              condition: { firstDie: 9, branch: "none", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
+            },
             sourceCast: { castId: "C2", activeEffectId: null, cardName: "Gambler's Infusion", casterPlayerId: "ada" },
             targetPlayer: "ada",
             before: { type: "roll", value: 9 },
             after: { type: "roll", value: 9 },
             outcome: "no-op",
-            condition: { firstDie: 9, branch: "none", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
           }),
         ],
       }),
@@ -2216,5 +2295,102 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
     );
     expect(unmetStep).toMatchObject({ statusLabel: "no effect", statusKind: "no-op" });
     expect(unmet.castStrip[0]!.state).toBe("no-op");
+  });
+});
+
+describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue #468)", () => {
+  it("reads contested_negate, tea_maker_override, named_tea_maker_rolloff, and persistent_modifier_transfer from step.detail even when legacy fields are unset", () => {
+    const model = buildRoundRecap({
+      data: data({
+        layerZeroOutcome: "tie",
+        casts: [
+          cast({ castId: "C1", cardName: "Counterspell", casterPlayerId: "dev", phase: "reaction" }),
+        ],
+        summary: [
+          { playerId: "ada", roll: 10, snapshot: 4, composed: 4, total: 14, nat: null, diceReduced: false },
+        ],
+        layers: [{ layer: 0, rolls: [{ playerId: "ada", value: 10, modifierSnapshot: 4, discardedValue: null, enteredByAdmin: false }] }],
+        trace: [
+          step({
+            displayKind: "contested_negate",
+            detail: { kind: "contested_negate", d20: 17, dc: 12 },
+            contest: null,
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "cast" },
+            after: { type: "status", value: "negated target" },
+          }),
+          step({
+            displayKind: "persistent_modifier_transfer",
+            detail: { kind: "persistent_modifier_transfer", restOfDay: true },
+            restOfDay: false,
+            targetPlayer: "ada",
+            before: { type: "modifier", value: 4 },
+            after: { type: "modifier", value: 3 },
+          }),
+          step({
+            displayKind: "tea_maker_override",
+            detail: {
+              kind: "tea_maker_override",
+              overrideReason: "condition_not_met",
+              failedOverrideCondition: { condition: "target_below_caster", targetRoll: 15, casterRoll: 9 },
+              pickedBy: null,
+              passedOver: [],
+            },
+            overrideReason: null,
+            failedOverrideCondition: null,
+            sourceCast: { castId: "C2", activeEffectId: null, cardName: "PG Tipped", casterPlayerId: "ben" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "pending" },
+            after: { type: "status", value: "condition not met" },
+            outcome: "no-op",
+          }),
+          step({
+            displayKind: "named_tea_maker_rolloff",
+            detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"] },
+            rolloffOpponents: [],
+            sourceCast: { castId: "C3", activeEffectId: null, cardName: "Mug-off", casterPlayerId: "cass" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "brewer" },
+            after: { type: "status", value: "rolloff" },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const steps = model.phases.flatMap((p) => p.steps);
+    expect(steps[0]!.sentence).toContain("(rolled 17 vs DC 12)");
+    expect(steps[2]!.sentence).toContain("Ada rolled 15, not lower than Ben's 9");
+    expect(steps[2]!.statusLabel).toBe("condition not met");
+    expect(steps[3]!.sentence).toContain("Ada and Ben roll off");
+    expect(model.endedInTieBreak).toBe(false);
+    expect(model.rows[0]!.terms[0]).toMatchObject({
+      displayKind: "persistent_modifier_transfer",
+      restOfDay: true,
+      delta: null,
+    });
+  });
+
+  it("renders an unknown detail variant gracefully using its rawKind", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [cast({ castId: "C1", cardName: "", casterPlayerId: "ada" })],
+        trace: [
+          step({
+            displayKind: "future_magic_thing",
+            detail: { kind: "unknown", rawKind: "future_magic_thing" },
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: null, casterPlayerId: "ada" },
+            targetPlayer: "ben",
+            before: { type: "status", value: "a" },
+            after: { type: "status", value: "b" },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [rendered] = model.phases.flatMap((p) => p.steps);
+    expect(rendered!.sentence).toBe("future magic thing");
   });
 });
