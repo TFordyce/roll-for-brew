@@ -247,4 +247,76 @@ public class ActiveEffectsTests
         var expected = string.CompareOrdinal(a.Id.ToString("N"), b.Id.ToString("N")) > 0 ? a.Id : b.Id;
         Assert.Equal([expected], w.Live(w.Round(10)).Select(x => x.Id));
     }
+
+    [Fact]
+    public void Unbounded_effect_reports_null_rounds_remaining()
+    {
+        var w = new World();
+        var r1 = w.Round(0, "resolved", null, "t");
+        w.Effect(w.Cast(r1));
+        var live = Assert.Single(w.Live(w.Round(10, "open", null, "t")));
+        Assert.Null(live.RoundsRemaining);
+    }
+
+    [Fact]
+    public void Duration_clock_reports_remaining_participated_rounds_including_carried_effects()
+    {
+        var w = new World();
+        var earlier = w.OtherRoom();
+        var r0 = w.Round(0, "resolved", earlier, "t");
+        w.Effect(w.Cast(r0), room: earlier, remaining: 4);
+        w.Round(10, "resolved", earlier, "other");
+        w.Round(20, "resolved", earlier, "t");
+
+        Assert.Equal(4, Assert.Single(w.Live(r0, earlier)).RoundsRemaining);
+        var now = w.Round(30, "open", null, "t");
+        var carried = Assert.Single(w.Live(now));
+        Assert.Equal(w.Room, carried.RoomId);
+        Assert.Equal(2, carried.RoundsRemaining);
+    }
+
+    [Fact]
+    public void Participated_rounds_after_cast_reports_countdown_starting_after_cast_round()
+    {
+        var w = new World();
+        var earlier = w.OtherRoom();
+        var r0 = w.Round(0, "resolved", earlier, "t");
+        w.Effect(w.Cast(r0), room: earlier, ep: """{"participated_rounds_after_cast":5}""");
+        var r1 = w.Round(10, "resolved", null, "t");
+        w.Round(20, "resolved", null, "other");
+        var r2 = w.Round(30, "open", null, "t");
+
+        Assert.Equal(5, Assert.Single(w.Live(r0, earlier)).RoundsRemaining);
+        Assert.Equal(5, Assert.Single(w.Live(r1)).RoundsRemaining);
+        Assert.Equal(4, Assert.Single(w.Live(r2)).RoundsRemaining);
+    }
+
+    [Fact]
+    public void Participated_rounds_from_cast_reports_countdown_including_cast_round()
+    {
+        var w = new World();
+        var earlier = w.OtherRoom();
+        var r0 = w.Round(0, "resolved", earlier, "t");
+        w.Effect(w.Cast(r0), room: earlier, kind: "courage_token", ep: """{"participated_rounds_from_cast":3}""");
+        var r1 = w.Round(10, "resolved", null, "t");
+        var r2 = w.Round(20, "open", null, "t");
+
+        Assert.Equal(3, Assert.Single(w.Live(r0, earlier)).RoundsRemaining);
+        Assert.Equal(2, Assert.Single(w.Live(r1)).RoundsRemaining);
+        Assert.Equal(1, Assert.Single(w.Live(r2)).RoundsRemaining);
+    }
+
+    [Fact]
+    public void Rounds_remaining_preserves_from_over_after_over_duration_precedence()
+    {
+        var w = new World();
+        var r0 = w.Round(0, "resolved", null, "t");
+        var fromAndAfter = w.Effect(w.Cast(r0), ep: """{"participated_rounds_from_cast":4,"participated_rounds_after_cast":5}""", remaining: 6);
+        var afterAndDuration = w.Effect(w.Cast(r0), ep: """{"participated_rounds_after_cast":5}""", remaining: 6);
+        var r1 = w.Round(10, "open", null, "t");
+
+        var byId = w.Live(r1).ToDictionary(x => x.Id, x => x.RoundsRemaining);
+        Assert.Equal(3, byId[fromAndAfter.Id]);
+        Assert.Equal(5, byId[afterAndDuration.Id]);
+    }
 }
