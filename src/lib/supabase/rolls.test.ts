@@ -56,6 +56,7 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
     };
     const steps = parseResolutionTrace([
       rawStep({ display_kind: "roll_pair_transform", op: "min" }),
+      rawStep({ display_kind: "roll_pair_transform", op: "invalid_op" }),
       rawStep({ display_kind: "conditional_advantage", condition }),
       rawStep({
         display_kind: "advantage",
@@ -68,7 +69,10 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
     expect(steps[0]!.detail).toEqual({ kind: "roll_pair_transform", pairOp: "min" });
     expect(steps[0]!.pairOp).toBe("min");
 
-    expect(steps[1]!.detail).toEqual({
+    expect(steps[1]!.detail).toEqual({ kind: "roll_pair_transform", pairOp: null });
+    expect(steps[1]!.pairOp).toBeNull();
+
+    expect(steps[2]!.detail).toEqual({
       kind: "conditional_advantage",
       condition: {
         firstDie: 11,
@@ -77,9 +81,9 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
         disadvantageAtOrBelow: 6,
       },
     });
-    expect(steps[1]!.condition?.firstDie).toBe(11);
+    expect(steps[2]!.condition?.firstDie).toBe(11);
 
-    expect(steps[2]!.detail).toEqual({
+    expect(steps[3]!.detail).toEqual({
       kind: "advantage",
       condition: {
         firstDie: 16,
@@ -89,11 +93,11 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
       },
     });
 
-    expect(steps[3]!.detail).toEqual({ kind: "dice_tick", die: 4, rolled: 3 });
-    expect(steps[3]!.diceTick).toEqual({ die: 4, rolled: 3 });
+    expect(steps[4]!.detail).toEqual({ kind: "dice_tick", die: 4, rolled: 3 });
+    expect(steps[4]!.diceTick).toEqual({ die: 4, rolled: 3 });
 
-    expect(steps[4]!.detail).toEqual({ kind: "dice_tick", die: 4, rolled: null });
-    expect(steps[4]!.diceTick).toBeNull();
+    expect(steps[5]!.detail).toEqual({ kind: "dice_tick", die: 4, rolled: null });
+    expect(steps[5]!.diceTick).toBeNull();
   });
 
   it("parses flat_modifier, dice_modifier, and persistent modifier variants", () => {

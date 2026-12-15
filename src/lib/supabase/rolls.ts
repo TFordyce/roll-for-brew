@@ -75,6 +75,8 @@ export type FailedOverrideCondition = {
   casterRoll: number | null;
 };
 
+export type RollPairOp = "swap" | "min" | "max";
+
 export type TraceStepDetail =
   | { kind: "advantage"; condition: TraceStepCondition | null }
   | { kind: "disadvantage"; condition: TraceStepCondition | null }
@@ -82,7 +84,7 @@ export type TraceStepDetail =
   | { kind: "forced_reroll" }
   | { kind: "roll_flip" }
   | { kind: "roll_swap" }
-  | { kind: "roll_pair_transform"; pairOp: string | null }
+  | { kind: "roll_pair_transform"; pairOp: RollPairOp | null }
   | { kind: "fixed_roll" }
   | { kind: "dice_tick"; die: number | null; rolled: number | null }
   | { kind: "flat_modifier"; courageToken: boolean }
@@ -137,7 +139,7 @@ export type ResolutionTraceStep = {
   contest: { d20: number | null; dc: number | null } | null;
   ward: { wardCastId: string | null; wardCardName: string | null } | null;
   restOfDay: boolean;
-  pairOp: string | null;
+  pairOp: RollPairOp | null;
   condition: TraceStepCondition | null;
   diceTick: { die: number | null; rolled: number } | null;
   compel: {
@@ -258,19 +260,18 @@ function parseFailedOverrideCondition(raw: RawTraceStep): FailedOverrideConditio
   };
 }
 
-function parseTraceStepDetail(
-  raw: RawTraceStep,
-  condition: TraceStepCondition | null,
-  failedOverrideCondition: FailedOverrideCondition | null,
-  passedOver: LastDripPassedOver[],
-): TraceStepDetail {
+function parsePairOp(raw: string | null | undefined): RollPairOp | null {
+  return raw === "swap" || raw === "min" || raw === "max" ? raw : null;
+}
+
+function parseTraceStepDetail(raw: RawTraceStep): TraceStepDetail {
   switch (raw.display_kind) {
     case "advantage":
-      return { kind: "advantage", condition };
+      return { kind: "advantage", condition: parseCondition(raw.condition) };
     case "disadvantage":
-      return { kind: "disadvantage", condition };
+      return { kind: "disadvantage", condition: parseCondition(raw.condition) };
     case "conditional_advantage":
-      return { kind: "conditional_advantage", condition };
+      return { kind: "conditional_advantage", condition: parseCondition(raw.condition) };
     case "forced_reroll":
       return { kind: "forced_reroll" };
     case "roll_flip":
@@ -278,7 +279,7 @@ function parseTraceStepDetail(
     case "roll_swap":
       return { kind: "roll_swap" };
     case "roll_pair_transform":
-      return { kind: "roll_pair_transform", pairOp: raw.op ?? null };
+      return { kind: "roll_pair_transform", pairOp: parsePairOp(raw.op) };
     case "fixed_roll":
       return { kind: "fixed_roll" };
     case "dice_tick":
@@ -335,9 +336,9 @@ function parseTraceStepDetail(
       return {
         kind: "tea_maker_override",
         overrideReason: raw.override_reason ?? null,
-        failedOverrideCondition,
+        failedOverrideCondition: parseFailedOverrideCondition(raw),
         pickedBy: raw.picked_by ?? null,
-        passedOver,
+        passedOver: parseLastDripPassedOver(raw.passed_over),
       };
     case "compel_cast":
       return { kind: "compel_cast", compelledPlayerIds: raw.compelled_player_ids ?? [] };
@@ -361,13 +362,11 @@ function parseTraceStepDetail(
 }
 
 function toTraceStep(raw: RawTraceStep): ResolutionTraceStep {
-  const condition = parseCondition(raw.condition);
-  const failedOverrideCondition = parseFailedOverrideCondition(raw);
-  const passedOver = parseLastDripPassedOver(raw.passed_over);
+  const detail = parseTraceStepDetail(raw);
   return {
     index: raw.index,
     displayKind: raw.display_kind,
-    detail: parseTraceStepDetail(raw, condition, failedOverrideCondition, passedOver),
+    detail,
     sourceCast: {
       castId: raw.source_cast?.cast_id ?? null,
       activeEffectId: raw.source_cast?.active_effect_id ?? null,
@@ -381,40 +380,48 @@ function toTraceStep(raw: RawTraceStep): ResolutionTraceStep {
     negated: raw.negated ?? false,
     backfire: raw.backfire ?? false,
     contest:
-      raw.dc_d20 != null || raw.dc != null
-        ? { d20: raw.dc_d20 ?? null, dc: raw.dc ?? null }
+      detail.kind === "contested_negate" && (detail.d20 != null || detail.dc != null)
+        ? { d20: detail.d20, dc: detail.dc }
         : null,
     ward:
-      raw.ward_cast_id != null || raw.ward_card_name != null
-        ? { wardCastId: raw.ward_cast_id ?? null, wardCardName: raw.ward_card_name ?? null }
+      detail.kind === "warded" && (detail.wardCastId != null || detail.wardCardName != null)
+        ? { wardCastId: detail.wardCastId, wardCardName: detail.wardCardName }
         : null,
-    restOfDay: raw.rest_of_day ?? false,
-    pairOp: raw.op ?? null,
-    condition,
+    restOfDay:
+      (detail.kind === "persistent_modifier_transfer" || detail.kind === "persistent_modifier_spend") &&
+      detail.restOfDay,
+    pairOp: detail.kind === "roll_pair_transform" ? detail.pairOp : null,
+    condition:
+      detail.kind === "advantage" || detail.kind === "disadvantage" || detail.kind === "conditional_advantage"
+        ? detail.condition
+        : null,
     diceTick:
-      raw.rolled != null ? { die: raw.die ?? null, rolled: raw.rolled } : null,
-    compel:
-      raw.display_kind === "compel_cast" || raw.display_kind === "forfeit"
-        ? {
-            compelledPlayerIds: raw.compelled_player_ids ?? [],
-            compelledByCastId: raw.compelled_by ?? null,
-            reason: raw.reason ?? null,
-          }
+      detail.kind === "dice_tick" && detail.rolled != null
+        ? { die: detail.die, rolled: detail.rolled }
         : null,
-    heistReason: raw.heist_reason ?? null,
-    redirectTrigger: raw.redirect_trigger ?? null,
-    overrideReason: raw.override_reason ?? null,
-    failedOverrideCondition,
-    immunity: raw.immunity_tier
-      ? { tier: raw.immunity_tier, skippedCardName: raw.skipped_card_name ?? null }
-      : null,
-    pickedBy: raw.picked_by ?? null,
-    earlTransfer: raw.new_earl_player_id
-      ? { newEarlPlayerId: raw.new_earl_player_id, forcingCardName: raw.forcing_card_name ?? null }
-      : null,
-    rolloffOpponents: raw.rolloff_opponent_ids ?? [],
-    passedOver,
-    courageToken: raw.courage_token ?? false,
+    compel:
+      detail.kind === "compel_cast"
+        ? { compelledPlayerIds: detail.compelledPlayerIds, compelledByCastId: null, reason: null }
+        : detail.kind === "forfeit"
+          ? { compelledPlayerIds: [], compelledByCastId: detail.compelledByCastId, reason: detail.reason }
+          : null,
+    heistReason: detail.kind === "card_heist" ? detail.heistReason : null,
+    redirectTrigger: detail.kind === "draw_redirect" ? detail.redirectTrigger : null,
+    overrideReason: detail.kind === "tea_maker_override" ? detail.overrideReason : null,
+    failedOverrideCondition: detail.kind === "tea_maker_override" ? detail.failedOverrideCondition : null,
+    immunity:
+      detail.kind === "brewer_immunity" && detail.tier
+        ? { tier: detail.tier, skippedCardName: detail.skippedCardName }
+        : null,
+    pickedBy: detail.kind === "tea_maker_override" ? detail.pickedBy : null,
+    earlTransfer:
+      detail.kind === "earl_transfer" && detail.newEarlPlayerId
+        ? { newEarlPlayerId: detail.newEarlPlayerId, forcingCardName: detail.forcingCardName }
+        : null,
+    rolloffOpponents: detail.kind === "named_tea_maker_rolloff" ? detail.rolloffOpponents : [],
+    passedOver: detail.kind === "tea_maker_override" ? detail.passedOver : [],
+    courageToken:
+      (detail.kind === "flat_modifier" || detail.kind === "dice_modifier") && detail.courageToken,
   };
 }
 
