@@ -3,6 +3,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseResolutionTrace } from "./rolls";
 
+const EXPECTED_COMMON_KEYS = [
+  "after",
+  "backfire",
+  "before",
+  "detail",
+  "displayKind",
+  "index",
+  "negated",
+  "outcome",
+  "sourceCast",
+  "targetPlayer",
+];
+
 function rawStep(overrides: Record<string, unknown> = {}) {
   return {
     index: 0,
@@ -21,16 +34,23 @@ function rawStep(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
-  it("parses contested_negate into detail while keeping legacy contest field", () => {
+describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail", () => {
+  it("emits only the common top-level fields plus detail (no legacy nullable fields)", () => {
     const [step] = parseResolutionTrace([
-      rawStep({ display_kind: "contested_negate", dc_d20: 14, dc: 10 }),
+      rawStep({
+        display_kind: "contested_negate",
+        dc_d20: 14,
+        dc: 10,
+        ward_card_name: "ignored",
+        rest_of_day: true,
+        courage_token: true,
+      }),
     ]);
+    expect(Object.keys(step!).sort()).toEqual(EXPECTED_COMMON_KEYS);
     expect(step!.detail).toEqual({ kind: "contested_negate", d20: 14, dc: 10 });
-    expect(step!.contest).toEqual({ d20: 14, dc: 10 });
   });
 
-  it("parses warded into detail while keeping legacy ward field", () => {
+  it("parses warded into detail", () => {
     const [step] = parseResolutionTrace([
       rawStep({
         display_kind: "warded",
@@ -44,7 +64,6 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
       wardCastId: "W1",
       wardCardName: "Tea Cozy",
     });
-    expect(step!.ward).toEqual({ wardCastId: "W1", wardCardName: "Tea Cozy" });
   });
 
   it("parses roll_pair_transform, conditional_advantage, advantage, and dice_tick", () => {
@@ -67,11 +86,7 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
     ]);
 
     expect(steps[0]!.detail).toEqual({ kind: "roll_pair_transform", pairOp: "min" });
-    expect(steps[0]!.pairOp).toBe("min");
-
     expect(steps[1]!.detail).toEqual({ kind: "roll_pair_transform", pairOp: null });
-    expect(steps[1]!.pairOp).toBeNull();
-
     expect(steps[2]!.detail).toEqual({
       kind: "conditional_advantage",
       condition: {
@@ -81,8 +96,6 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
         disadvantageAtOrBelow: 6,
       },
     });
-    expect(steps[2]!.condition?.firstDie).toBe(11);
-
     expect(steps[3]!.detail).toEqual({
       kind: "advantage",
       condition: {
@@ -92,12 +105,8 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
         disadvantageAtOrBelow: 6,
       },
     });
-
     expect(steps[4]!.detail).toEqual({ kind: "dice_tick", die: 4, rolled: 3 });
-    expect(steps[4]!.diceTick).toEqual({ die: 4, rolled: 3 });
-
     expect(steps[5]!.detail).toEqual({ kind: "dice_tick", die: 4, rolled: null });
-    expect(steps[5]!.diceTick).toBeNull();
   });
 
   it("parses flat_modifier, dice_modifier, and persistent modifier variants", () => {
@@ -110,11 +119,8 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
 
     expect(steps[0]!.detail).toEqual({ kind: "flat_modifier", courageToken: false });
     expect(steps[1]!.detail).toEqual({ kind: "dice_modifier", courageToken: true });
-    expect(steps[1]!.courageToken).toBe(true);
     expect(steps[2]!.detail).toEqual({ kind: "persistent_modifier_transfer", restOfDay: true });
-    expect(steps[2]!.restOfDay).toBe(true);
     expect(steps[3]!.detail).toEqual({ kind: "persistent_modifier_spend", restOfDay: true });
-    expect(steps[3]!.restOfDay).toBe(true);
   });
 
   it("parses compel_cast, forfeit, card_heist, and draw_redirect", () => {
@@ -126,20 +132,9 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
     ]);
 
     expect(steps[0]!.detail).toEqual({ kind: "compel_cast", compelledPlayerIds: ["ada", "ben"] });
-    expect(steps[0]!.compel?.compelledPlayerIds).toEqual(["ada", "ben"]);
-
     expect(steps[1]!.detail).toEqual({ kind: "forfeit", compelledByCastId: "BM1", reason: "timeout" });
-    expect(steps[1]!.compel).toEqual({
-      compelledPlayerIds: [],
-      compelledByCastId: "BM1",
-      reason: "timeout",
-    });
-
     expect(steps[2]!.detail).toEqual({ kind: "card_heist", heistReason: "thief_hand_full" });
-    expect(steps[2]!.heistReason).toBe("thief_hand_full");
-
     expect(steps[3]!.detail).toEqual({ kind: "draw_redirect", redirectTrigger: "next_draw" });
-    expect(steps[3]!.redirectTrigger).toBe("next_draw");
   });
 
   it("parses Outcome Recap-phase variants: brewer_immunity, earl_transfer, named_tea_maker_rolloff, tea_maker_override", () => {
@@ -174,24 +169,15 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
       tier: "declared_number",
       skippedCardName: "Steeped",
     });
-    expect(steps[0]!.immunity).toEqual({ tier: "declared_number", skippedCardName: "Steeped" });
-
     expect(steps[1]!.detail).toEqual({
       kind: "earl_transfer",
       newEarlPlayerId: "ben",
       forcingCardName: "Barista's Call",
     });
-    expect(steps[1]!.earlTransfer).toEqual({
-      newEarlPlayerId: "ben",
-      forcingCardName: "Barista's Call",
-    });
-
     expect(steps[2]!.detail).toEqual({
       kind: "named_tea_maker_rolloff",
       rolloffOpponents: ["ben", "cass"],
     });
-    expect(steps[2]!.rolloffOpponents).toEqual(["ben", "cass"]);
-
     expect(steps[3]!.detail).toEqual({
       kind: "tea_maker_override",
       overrideReason: "condition_not_met",
@@ -203,13 +189,6 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
       pickedBy: "ada",
       passedOver: [{ playerId: "dev", reason: "absent" }],
     });
-    expect(steps[3]!.failedOverrideCondition).toEqual({
-      condition: "target_below_caster",
-      targetRoll: 14,
-      casterRoll: 8,
-    });
-    expect(steps[3]!.pickedBy).toBe("ada");
-    expect(steps[3]!.passedOver).toEqual([{ playerId: "dev", reason: "absent" }]);
   });
 
   it("parses all payload-less emitted display_kinds into their matching detail variants", () => {
@@ -235,15 +214,19 @@ describe("parseResolutionTrace: TraceStepDetail discriminated union", () => {
     expect(steps.map((s) => s.detail)).toEqual(simpleKinds.map((kind) => ({ kind })));
   });
 
-  it("falls back to { kind: 'unknown', rawKind } for unrecognised display_kind without throwing", () => {
+  it("falls back to { kind: 'unknown', rawKind } for unrecognised and Object.prototype display_kinds without throwing", () => {
     const steps = parseResolutionTrace([
       rawStep({ display_kind: "future_unrecognised_kind" }),
       rawStep({ display_kind: "unknown" }),
+      rawStep({ display_kind: "toString" }),
+      rawStep({ display_kind: "constructor" }),
     ]);
 
     expect(steps[0]!.detail).toEqual({ kind: "unknown", rawKind: "future_unrecognised_kind" });
     expect(steps[0]!.displayKind).toBe("future_unrecognised_kind");
     expect(steps[1]!.detail).toEqual({ kind: "unknown", rawKind: "unknown" });
+    expect(steps[2]!.detail).toEqual({ kind: "unknown", rawKind: "toString" });
+    expect(steps[3]!.detail).toEqual({ kind: "unknown", rawKind: "constructor" });
   });
 
   it("parses every step in the snapshot corpus into a matching detail variant", () => {

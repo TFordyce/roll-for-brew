@@ -1,5 +1,20 @@
-import type { LastDripPassedOver, LastDripPassedOverReason, LastDripPreview } from "@/lib/supabase/rolls";
 import { joinNames } from "@/lib/game/displayName";
+
+export type LastDripPassedOverReason = "absent" | "roll_exempt";
+
+export type LastDripPassedOver = { playerId: string; reason: LastDripPassedOverReason };
+
+export type RawLastDripPassedOver = { player_id: string; reason: LastDripPassedOverReason };
+
+export function parseLastDripPassedOver(raw: RawLastDripPassedOver[] | null | undefined): LastDripPassedOver[] {
+  return (raw ?? []).map((p) => ({ playerId: p.player_id, reason: p.reason }));
+}
+
+export type LastDripPreview = {
+  targetPlayerId: string | null;
+  reason: "no_previous_round" | "no_eligible_roller" | null;
+  passedOver: LastDripPassedOver[];
+};
 
 
 const PASSED_OVER_TEXT: Record<LastDripPassedOverReason, (name: string) => string> = {

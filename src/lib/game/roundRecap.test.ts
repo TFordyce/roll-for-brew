@@ -65,23 +65,6 @@ function step(overrides: Partial<ResolutionTraceStep> = {}): ResolutionTraceStep
     outcome: "applied",
     negated: false,
     backfire: false,
-    contest: null,
-    ward: null,
-    restOfDay: false,
-    pairOp: null,
-    condition: null,
-    diceTick: null,
-    compel: null,
-    heistReason: null,
-    redirectTrigger: null,
-    overrideReason: null,
-    failedOverrideCondition: null,
-    immunity: null,
-    pickedBy: null,
-    earlTransfer: null,
-    rolloffOpponents: [],
-    passedOver: [],
-    courageToken: false,
     ...overrides,
   };
 }
@@ -446,8 +429,15 @@ describe("buildRoundRecap", () => {
           skipped_card_name: "Drip Tray",
         },
       ]);
-      expect(parsed!.immunity).toEqual({ tier: "tea_maker_override", skippedCardName: "Drip Tray" });
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.immunity).toBeNull();
+      expect(parsed!.detail).toEqual({
+        kind: "brewer_immunity",
+        tier: "tea_maker_override",
+        skippedCardName: "Drip Tray",
+      });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -492,8 +482,15 @@ describe("buildRoundRecap", () => {
           forcing_card_name: "Drip Tray",
         },
       ]);
-      expect(parsed!.earlTransfer).toEqual({ newEarlPlayerId: "ben", forcingCardName: "Drip Tray" });
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.earlTransfer).toBeNull();
+      expect(parsed!.detail).toEqual({
+        kind: "earl_transfer",
+        newEarlPlayerId: "ben",
+        forcingCardName: "Drip Tray",
+      });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -567,8 +564,11 @@ describe("buildRoundRecap", () => {
           rolloff_opponent_ids: ["ben", "cass"],
         },
       ]);
-      expect(parsed!.rolloffOpponents).toEqual(["ben", "cass"]);
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.rolloffOpponents).toEqual([]);
+      expect(parsed!.detail).toEqual({ kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben", "cass"] });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -598,8 +598,14 @@ describe("buildRoundRecap", () => {
     });
 
     it("reads courage_token off the raw Trace step", () => {
-      expect(parseResolutionTrace([{ ...step(), display_kind: "dice_modifier", courage_token: true }])[0]!.courageToken).toBe(true);
-      expect(parseResolutionTrace([{ ...step(), display_kind: "dice_modifier" }])[0]!.courageToken).toBe(false);
+      expect(parseResolutionTrace([{ ...step(), display_kind: "dice_modifier", courage_token: true }])[0]!.detail).toEqual({
+        kind: "dice_modifier",
+        courageToken: true,
+      });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "dice_modifier" }])[0]!.detail).toEqual({
+        kind: "dice_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -718,8 +724,11 @@ describe("buildRoundRecap", () => {
           heist_reason: "victim_played_first",
         },
       ]);
-      expect(parsed!.heistReason).toBe("victim_played_first");
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.heistReason).toBeNull();
+      expect(parsed!.detail).toEqual({ kind: "card_heist", heistReason: "victim_played_first" });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -800,8 +809,11 @@ describe("buildRoundRecap", () => {
           redirect_trigger: "next_draw",
         },
       ]);
-      expect(parsed!.redirectTrigger).toBe("next_draw");
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.redirectTrigger).toBeNull();
+      expect(parsed!.detail).toEqual({ kind: "draw_redirect", redirectTrigger: "next_draw" });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -908,8 +920,17 @@ describe("buildRoundRecap", () => {
           passed_over: [{ player_id: "cass", reason: "roll_exempt" }],
         },
       ]);
-      expect(parsed!.passedOver).toEqual([{ playerId: "cass", reason: "roll_exempt" }]);
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.passedOver).toEqual([]);
+      expect(parsed!.detail).toEqual({
+        kind: "tea_maker_override",
+        overrideReason: null,
+        failedOverrideCondition: null,
+        pickedBy: null,
+        passedOver: [{ playerId: "cass", reason: "roll_exempt" }],
+      });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
 
     it("provisional: neither the brewer nor the inert step is shown", () => {
@@ -932,9 +953,17 @@ describe("buildRoundRecap", () => {
           override_reason: "no_previous_round",
         },
       ]);
-      expect(parsed!.overrideReason).toBe("no_previous_round");
-      expect(parsed!.failedOverrideCondition).toBeNull();
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.overrideReason).toBeNull();
+      expect(parsed!.detail).toEqual({
+        kind: "tea_maker_override",
+        overrideReason: "no_previous_round",
+        failedOverrideCondition: null,
+        pickedBy: null,
+        passedOver: [],
+      });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -1013,13 +1042,21 @@ describe("buildRoundRecap", () => {
           caster_roll: 9,
         },
       ]);
-      expect(parsed!.overrideReason).toBe("condition_not_met");
-      expect(parsed!.failedOverrideCondition).toEqual({
-        condition: "target_below_caster",
-        targetRoll: 12,
-        casterRoll: 9,
+      expect(parsed!.detail).toEqual({
+        kind: "tea_maker_override",
+        overrideReason: "condition_not_met",
+        failedOverrideCondition: {
+          condition: "target_below_caster",
+          targetRoll: 12,
+          casterRoll: 9,
+        },
+        pickedBy: null,
+        passedOver: [],
       });
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.failedOverrideCondition).toBeNull();
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -1113,8 +1150,17 @@ describe("buildRoundRecap", () => {
           picked_by: "cass",
         },
       ]);
-      expect(parsed!.pickedBy).toBe("cass");
-      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.pickedBy).toBeNull();
+      expect(parsed!.detail).toEqual({
+        kind: "tea_maker_override",
+        overrideReason: null,
+        failedOverrideCondition: null,
+        pickedBy: "cass",
+        passedOver: [],
+      });
+      expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
+        kind: "flat_modifier",
+        courageToken: false,
+      });
     });
   });
 
@@ -2299,7 +2345,7 @@ describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => 
 });
 
 describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue #468)", () => {
-  it("reads contested_negate, tea_maker_override, named_tea_maker_rolloff, and persistent_modifier_transfer from step.detail even when legacy fields are unset", () => {
+  it("reads contested_negate, tea_maker_override, named_tea_maker_rolloff, and persistent_modifier_transfer from step.detail", () => {
     const model = buildRoundRecap({
       data: data({
         layerZeroOutcome: "tie",
@@ -2314,7 +2360,6 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
           step({
             displayKind: "contested_negate",
             detail: { kind: "contested_negate", d20: 17, dc: 12 },
-            contest: null,
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Counterspell", casterPlayerId: "dev" },
             targetPlayer: "ada",
             before: { type: "status", value: "cast" },
@@ -2323,7 +2368,6 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
           step({
             displayKind: "persistent_modifier_transfer",
             detail: { kind: "persistent_modifier_transfer", restOfDay: true },
-            restOfDay: false,
             targetPlayer: "ada",
             before: { type: "modifier", value: 4 },
             after: { type: "modifier", value: 3 },
@@ -2337,8 +2381,6 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
               pickedBy: null,
               passedOver: [],
             },
-            overrideReason: null,
-            failedOverrideCondition: null,
             sourceCast: { castId: "C2", activeEffectId: null, cardName: "PG Tipped", casterPlayerId: "ben" },
             targetPlayer: "ada",
             before: { type: "status", value: "pending" },
@@ -2348,7 +2390,6 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
           step({
             displayKind: "named_tea_maker_rolloff",
             detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"] },
-            rolloffOpponents: [],
             sourceCast: { castId: "C3", activeEffectId: null, cardName: "Mug-off", casterPlayerId: "cass" },
             targetPlayer: "ada",
             before: { type: "status", value: "brewer" },
