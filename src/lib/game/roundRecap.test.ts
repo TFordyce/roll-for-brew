@@ -1597,8 +1597,8 @@ describe("buildRoundRecap rows", () => {
 });
 
 
-function lr(playerId: string, value: number, modifierSnapshot = 0) {
-  return { playerId, value, modifierSnapshot, discardedValue: null, enteredByAdmin: false };
+function lr(playerId: string, value: number, modifierSnapshot = 0, discardedValue: number | null = null) {
+  return { playerId, value, modifierSnapshot, discardedValue, enteredByAdmin: false };
 }
 const parts = (layer: number, ...ids: string[]) => ids.map((playerId) => ({ layer, playerId }));
 
@@ -1859,5 +1859,362 @@ describe("buildRoundRecap: Brewmageddon (issue #440)", () => {
       "Ben played Sugar Rush on Ben (compelled by Brewmageddon)",
       "Cass forfeited Greater Detox to Brewmageddon",
     ]);
+  });
+});
+
+describe("buildRoundRecap: advantage and disadvantage dice (issue #621)", () => {
+  it("matching dice (Fortune's Flavour): names both dice and kept die, step and cast resolve to applied", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C1",
+            cardName: "Fortune's Flavour",
+            casterPlayerId: "ben",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+        ],
+        layers: layer0(lr("ada", 2, 0, 2)),
+        trace: [
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Fortune's Flavour", casterPlayerId: "ben" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 2 },
+            after: { type: "roll", value: 2 },
+            outcome: "no-op",
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [s] = model.phases.flatMap((p) => p.steps);
+    expect(s!.sentence).toBe("Ben played Fortune's Flavour — Ada rolled 2 and 2, kept 2");
+    expect(s).toMatchObject({ statusLabel: "applied", statusKind: "applied" });
+    expect(model.castStrip[0]!.state).toBe("applied");
+  });
+
+  it("normal advantage (Sugar Rush): reads dice from layer-0 roll even when before == after", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C1",
+            cardName: "Sugar Rush",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+        ],
+        layers: layer0(lr("ada", 14, 0, 6)),
+        trace: [
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 14 },
+            after: { type: "roll", value: 14 },
+            outcome: "no-op",
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [s] = model.phases.flatMap((p) => p.steps);
+    expect(s!.sentence).toBe("Ada played Sugar Rush — Ada rolled 6 and 14, kept 14");
+    expect(s).toMatchObject({ statusLabel: "applied", statusKind: "applied" });
+    expect(model.castStrip[0]!.state).toBe("applied");
+  });
+
+  it("disadvantage (Slipped Spoon): names both dice for normal and matching rolls and resolves to applied", () => {
+    for (const [kept, discarded, outcome] of [
+      [4, 16, "applied"],
+      [7, 7, "no-op"],
+    ] as const) {
+      const model = buildRoundRecap({
+        data: data({
+          casts: [
+            cast({
+              castId: "C1",
+              cardName: "Slipped Spoon",
+              casterPlayerId: "ben",
+              targetPlayerId: "ada",
+              effectKind: "disadvantage",
+            }),
+          ],
+          layers: layer0(lr("ada", kept, 0, discarded)),
+          trace: [
+            step({
+              displayKind: "disadvantage",
+              sourceCast: { castId: "C1", activeEffectId: null, cardName: "Slipped Spoon", casterPlayerId: "ben" },
+              targetPlayer: "ada",
+              before: { type: "roll", value: discarded },
+              after: { type: "roll", value: kept },
+              outcome,
+            }),
+          ],
+        }),
+        displayName,
+      });
+
+      const [s] = model.phases.flatMap((p) => p.steps);
+      expect(s!.sentence).toBe(`Ben played Slipped Spoon — Ada rolled ${discarded} and ${kept}, kept ${kept}`);
+      expect(s).toMatchObject({ statusLabel: "applied", statusKind: "applied" });
+      expect(model.castStrip[0]!.state).toBe("applied");
+    }
+  });
+
+  it("cancelled advantage + disadvantage: explains single die rolled and both steps/casts resolve to applied", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C1",
+            cardName: "Sugar Rush",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+          cast({
+            castId: "C2",
+            cardName: "Slipped Spoon",
+            casterPlayerId: "ben",
+            targetPlayerId: "ada",
+            effectKind: "disadvantage",
+          }),
+        ],
+        layers: layer0(lr("ada", 11, 0, null)),
+        trace: [
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 11 },
+            after: { type: "roll", value: 11 },
+            outcome: "no-op",
+          }),
+          step({
+            displayKind: "disadvantage",
+            sourceCast: { castId: "C2", activeEffectId: null, cardName: "Slipped Spoon", casterPlayerId: "ben" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 11 },
+            after: { type: "roll", value: 11 },
+            outcome: "no-op",
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const steps = model.phases.flatMap((p) => p.steps);
+    expect(steps.map((s) => s.sentence)).toEqual([
+      "Ada played Sugar Rush — Ada rolls with advantage, but it cancels with disadvantage; one die rolled",
+      "Ben played Slipped Spoon — Ada rolls with disadvantage, but it cancels with advantage; one die rolled",
+    ]);
+    expect(steps.every((s) => s.statusLabel === "applied" && s.statusKind === "applied")).toBe(true);
+    expect(model.castStrip.map((c) => c.state)).toEqual(["applied", "applied"]);
+  });
+
+  it("rest-of-day (persistent) advantage: names both dice with applied status and no cast-strip change", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [cast({ castId: "C9", cardName: "Lucky Sip", casterPlayerId: "cass", targetPlayerId: "cass" })],
+        layers: layer0(lr("ada", 2, 0, 2), lr("cass", 10)),
+        trace: [
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: null, activeEffectId: "AE1", cardName: "Prophe-Tea", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 2 },
+            after: { type: "roll", value: 2 },
+            outcome: "no-op",
+          }),
+          step({
+            displayKind: "flat_modifier",
+            sourceCast: { castId: "C9", activeEffectId: null, cardName: "Lucky Sip", casterPlayerId: "cass" },
+            targetPlayer: "cass",
+            before: { type: "modifier", value: 0 },
+            after: { type: "modifier", value: 3 },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const adv = model.phases.flatMap((p) => p.steps).find((s) => s.displayKind === "advantage")!;
+    expect(adv.castId).toBeNull();
+    expect(adv.sentence).toBe("Prophe-Tea — Ada rolled 2 and 2, kept 2");
+    expect(adv).toMatchObject({ statusLabel: "applied", statusKind: "applied" });
+    expect(model.castStrip.map((c) => c.castId)).toEqual(["C9"]);
+  });
+
+  it("fixed-roll suppression (no discarded die, not cancelled): keeps existing wording and no-op status", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C1",
+            cardName: "Steady Hand",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "fixed_roll",
+          }),
+          cast({
+            castId: "C2",
+            cardName: "Sugar Rush",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+        ],
+        layers: layer0(lr("ada", 10, 0, null)),
+        trace: [
+          step({
+            displayKind: "fixed_roll",
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Steady Hand", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 4 },
+            after: { type: "roll", value: 10 },
+            outcome: "applied",
+          }),
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: "C2", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 10 },
+            after: { type: "roll", value: 10 },
+            outcome: "no-op",
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const adv = model.phases.flatMap((p) => p.steps).find((s) => s.displayKind === "advantage")!;
+    expect(adv.sentence).toBe("Ada played Sugar Rush — Ada rolls with advantage");
+    expect(adv).toMatchObject({ statusLabel: "no effect", statusKind: "no-op" });
+    expect(model.castStrip.find((c) => c.castId === "C2")!.state).toBe("no-op");
+  });
+
+  it("negated disadvantage does not trigger cancellation on advantage", () => {
+    const model = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C1",
+            cardName: "Sugar Rush",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+          cast({
+            castId: "C2",
+            cardName: "Slipped Spoon",
+            casterPlayerId: "ben",
+            targetPlayerId: "ada",
+            effectKind: "disadvantage",
+            negated: true,
+          }),
+        ],
+        layers: layer0(lr("ada", 11, 0, null)),
+        trace: [
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Sugar Rush", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 11 },
+            after: { type: "roll", value: 11 },
+            outcome: "no-op",
+          }),
+          step({
+            displayKind: "disadvantage",
+            sourceCast: { castId: "C2", activeEffectId: null, cardName: "Slipped Spoon", casterPlayerId: "ben" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "negated" },
+            after: { type: "status", value: "negated" },
+            outcome: "no-op",
+            negated: true,
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [adv, dis] = model.phases.flatMap((p) => p.steps);
+    expect(adv!.sentence).toBe("Ada played Sugar Rush — Ada rolls with advantage");
+    expect(adv).toMatchObject({ statusLabel: "no effect", statusKind: "no-op" });
+    expect(dis!.sentence).toBe("Ada's disadvantage was negated");
+    expect(dis).toMatchObject({ statusLabel: "negated", statusKind: "negated" });
+  });
+
+  it("Gambler's Infusion: met threshold with matching dice names both dice; unmet keeps conditional_advantage", () => {
+    const met = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C1",
+            cardName: "Gambler's Infusion",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+        ],
+        layers: layer0(lr("ada", 17, 0, 17)),
+        trace: [
+          step({
+            displayKind: "advantage",
+            sourceCast: { castId: "C1", activeEffectId: null, cardName: "Gambler's Infusion", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 17 },
+            after: { type: "roll", value: 17 },
+            outcome: "no-op",
+            condition: { firstDie: 17, branch: "advantage", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [metStep] = met.phases.flatMap((p) => p.steps);
+    expect(metStep!.sentence).toBe("Ada played Gambler's Infusion — Ada rolled 17 and 17, kept 17");
+    expect(metStep).toMatchObject({ statusLabel: "applied", statusKind: "applied" });
+    expect(met.castStrip[0]!.state).toBe("applied");
+
+    const unmet = buildRoundRecap({
+      data: data({
+        casts: [
+          cast({
+            castId: "C2",
+            cardName: "Gambler's Infusion",
+            casterPlayerId: "ada",
+            targetPlayerId: "ada",
+            effectKind: "advantage",
+          }),
+        ],
+        layers: layer0(lr("ada", 9, 0, null)),
+        trace: [
+          step({
+            displayKind: "conditional_advantage",
+            sourceCast: { castId: "C2", activeEffectId: null, cardName: "Gambler's Infusion", casterPlayerId: "ada" },
+            targetPlayer: "ada",
+            before: { type: "roll", value: 9 },
+            after: { type: "roll", value: 9 },
+            outcome: "no-op",
+            condition: { firstDie: 9, branch: "none", advantageAtOrAbove: 15, disadvantageAtOrBelow: 5 },
+          }),
+        ],
+      }),
+      displayName,
+    });
+
+    const [unmetStep] = unmet.phases.flatMap((p) => p.steps);
+    expect(unmetStep!.sentence).toBe(
+      "Ada played Gambler's Infusion — Ada's first die was 9; neither threshold met, the roll stands",
+    );
+    expect(unmetStep).toMatchObject({ statusLabel: "no effect", statusKind: "no-op" });
+    expect(unmet.castStrip[0]!.state).toBe("no-op");
   });
 });

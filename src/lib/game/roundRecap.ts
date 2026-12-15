@@ -5,7 +5,7 @@ import type {
   RoundRecapData,
   ScrappedGeneration,
 } from "@/lib/supabase/roundRecap";
-import type { CompletedLayer, ForfeitReason, OverrideNoopReason, ResolutionTraceStep } from "@/lib/supabase/rolls";
+import type { CompletedLayer, ForfeitReason, LayerRoll, OverrideNoopReason, ResolutionTraceStep } from "@/lib/supabase/rolls";
 import { classifyRollCalculation } from "@/lib/game/rollCalculation";
 import { joinNames } from "@/lib/game/displayName";
 import { passedOverClause } from "@/lib/game/lastDrip";
@@ -241,9 +241,12 @@ function termsFor(
   return terms;
 }
 
-function buildRows(data: RoundRecapData, displayName: (playerId: string) => string): RollRow[] {
-  const layerZero = data.layers.find((l) => l.layer === 0)?.rolls ?? [];
-  const rollByPlayer = new Map(layerZero.map((r) => [r.playerId, r]));
+function buildRows(
+  data: RoundRecapData,
+  displayName: (playerId: string) => string,
+  layerZero: LayerRoll[],
+  rollByPlayer: Map<string, LayerRoll>,
+): RollRow[] {
 
   if (data.summary) {
     return data.summary.map((entry) => {
@@ -298,6 +301,54 @@ function fmt(value: number | string | null): string {
   return String(value);
 }
 
+type AdvantageResolution =
+  | { kind: "dice"; kept: number; discarded: number }
+  | { kind: "cancelled" };
+
+type AdvantageContext = {
+  rollByPlayer: Map<string, LayerRoll>;
+  cancelledTargets: Set<string>;
+};
+
+function buildAdvantageContext(
+  trace: ResolutionTraceStep[],
+  rollByPlayer: Map<string, LayerRoll>,
+): AdvantageContext {
+  const advTargets = new Set<string>();
+  const disadvTargets = new Set<string>();
+  for (const step of trace) {
+    if (!step.targetPlayer || step.negated || step.backfire) continue;
+    if (step.outcome === "blocked" || step.outcome === "backfired") continue;
+    if (step.displayKind === "advantage") advTargets.add(step.targetPlayer);
+    else if (step.displayKind === "disadvantage") disadvTargets.add(step.targetPlayer);
+  }
+  const cancelledTargets = new Set<string>();
+  for (const pid of advTargets) {
+    if (disadvTargets.has(pid) && (rollByPlayer.get(pid)?.discardedValue ?? null) === null) {
+      cancelledTargets.add(pid);
+    }
+  }
+  return { rollByPlayer, cancelledTargets };
+}
+
+function advantageResolutionFor(
+  step: ResolutionTraceStep,
+  adv: AdvantageContext,
+): AdvantageResolution | null {
+  if (step.displayKind !== "advantage" && step.displayKind !== "disadvantage") return null;
+  if (!step.targetPlayer || step.negated || step.backfire) return null;
+  if (step.outcome === "blocked" || step.outcome === "backfired") return null;
+
+  const roll = adv.rollByPlayer.get(step.targetPlayer);
+  if (roll && roll.discardedValue !== null) {
+    return { kind: "dice", kept: roll.value, discarded: roll.discardedValue };
+  }
+  if (adv.cancelledTargets.has(step.targetPlayer)) {
+    return { kind: "cancelled" };
+  }
+  return null;
+}
+
 function sentenceFor(
   step: ResolutionTraceStep,
   names: {
@@ -311,6 +362,7 @@ function sentenceFor(
     rolloffOpponents: string[];
     passedOver: string;
   },
+  advantage: AdvantageResolution | null,
 ): string {
   const { t, c, k } = names;
   const played = k ? `${c} played ${k}` : c;
@@ -321,9 +373,20 @@ function sentenceFor(
 
   switch (step.displayKind) {
     case "advantage":
-      return `${played} — ${t} rolls with advantage`;
-    case "disadvantage":
-      return `${played} — ${t} rolls with disadvantage`;
+    case "disadvantage": {
+      const lead =
+        step.sourceCast.castId !== null && c
+          ? played
+          : k || (step.displayKind === "advantage" ? "Advantage" : "Disadvantage");
+      if (advantage?.kind === "dice") {
+        return `${lead} — ${t} rolled ${advantage.discarded} and ${advantage.kept}, kept ${advantage.kept}`;
+      }
+      if (advantage?.kind === "cancelled") {
+        const other = step.displayKind === "advantage" ? "disadvantage" : "advantage";
+        return `${lead} — ${t} rolls with ${step.displayKind}, but it cancels with ${other}; one die rolled`;
+      }
+      return `${lead} — ${t} rolls with ${step.displayKind}`;
+    }
     case "conditional_advantage":
       return step.condition
         ? `${played} — ${t}'s first die was ${step.condition.firstDie}; neither threshold met, the roll stands`
@@ -466,8 +529,12 @@ function sentenceFor(
   }
 }
 
-function statusFor(step: ResolutionTraceStep): { label: string; kind: CastState } {
+function statusFor(
+  step: ResolutionTraceStep,
+  advantage: AdvantageResolution | null,
+): { label: string; kind: CastState } {
   if (step.negated) return { label: "negated", kind: "negated" };
+  if (advantage) return { label: "applied", kind: "applied" };
   if (step.displayKind === "roll_frozen") return { label: "frozen", kind: "no-op" };
   if (step.displayKind === "roll_exemption") return { label: "skipped", kind: "applied" };
   if (step.displayKind === "forfeit") return { label: "forfeited", kind: "no-op" };
@@ -514,14 +581,18 @@ function phaseForStep(step: ResolutionTraceStep, castById: Map<string, RoundReca
   return "Before the roll";
 }
 
-function resolvedCastState(cast: RoundRecapCast, steps: ResolutionTraceStep[]): CastState {
+function resolvedCastState(
+  cast: RoundRecapCast,
+  steps: ResolutionTraceStep[],
+  adv: AdvantageContext,
+): CastState {
   if (cast.negated) return "negated";
   if (cast.redirectedToCastId) return "redirected";
 
   const own = steps.filter((s) => s.sourceCast.castId === cast.castId);
   if (own.some((s) => s.outcome === "backfired" || s.backfire)) return "backfired";
   if (own.some((s) => s.outcome === "blocked")) return "blocked";
-  if (own.some((s) => s.outcome === "applied")) return "applied";
+  if (own.some((s) => s.outcome === "applied" || advantageResolutionFor(s, adv) !== null)) return "applied";
   return "no-op";
 }
 
@@ -590,7 +661,9 @@ export function buildRoundRecap({
     casts.length === 0 &&
     data.trace.length > 0 &&
     (traceOnly || data.trace.some((s) => TRACE_ONLY_KINDS.has(s.displayKind)));
-  const rows = buildRows(data, displayName);
+  const layerZero = data.layers.find((l) => l.layer === 0)?.rolls ?? [];
+  const rollByPlayer = new Map(layerZero.map((r) => [r.playerId, r]));
+  const rows = buildRows(data, displayName, layerZero, rollByPlayer);
 
   if (casts.length === 0 && !traceDriven && data.reactionSkips.length === 0) {
     return {
@@ -605,6 +678,7 @@ export function buildRoundRecap({
   }
 
   const castById = new Map(casts.map((c) => [c.castId, c]));
+  const advContext = buildAdvantageContext(data.trace, rollByPlayer);
 
   const compelledByOf = (castId: string | null): string | undefined => {
     const compelledByCastId = castId ? castById.get(castId)?.compelledByCastId : null;
@@ -624,7 +698,7 @@ export function buildRoundRecap({
         ? c.onStack
           ? "on-stack"
           : "armed"
-        : resolvedCastState(c, data.trace),
+        : resolvedCastState(c, data.trace, advContext),
       ...(compelledBy ? { compelledBy } : {}),
     };
   });
@@ -660,7 +734,8 @@ export function buildRoundRecap({
           ? displayName(step.sourceCast.casterPlayerId)
           : "";
         const k = step.sourceCast.cardName ?? "";
-        const status = statusFor(step);
+        const advantage = advantageResolutionFor(step, advContext);
+        const status = statusFor(step, advantage);
         const beforeAfter: BeforeAfter | null =
           step.before.type === "status"
             ? null
@@ -671,17 +746,21 @@ export function buildRoundRecap({
                 unchanged: step.before.value === step.after.value,
               };
         const compelledBy = compelledByOf(step.sourceCast.castId);
-        const sentence = sentenceFor(step, {
-          t,
-          c: cName,
-          k,
-          compelled: (step.compel?.compelledPlayerIds ?? []).map(displayName),
-          compelledBy: compelledBy ?? BREWMAGEDDON,
-          pickedBy: step.pickedBy ? displayName(step.pickedBy) : null,
-          newEarl: step.earlTransfer ? displayName(step.earlTransfer.newEarlPlayerId) : "",
-          rolloffOpponents: step.rolloffOpponents.map(displayName),
-          passedOver: passedOverClause(step.passedOver, displayName),
-        });
+        const sentence = sentenceFor(
+          step,
+          {
+            t,
+            c: cName,
+            k,
+            compelled: (step.compel?.compelledPlayerIds ?? []).map(displayName),
+            compelledBy: compelledBy ?? BREWMAGEDDON,
+            pickedBy: step.pickedBy ? displayName(step.pickedBy) : null,
+            newEarl: step.earlTransfer ? displayName(step.earlTransfer.newEarlPlayerId) : "",
+            rolloffOpponents: step.rolloffOpponents.map(displayName),
+            passedOver: passedOverClause(step.passedOver, displayName),
+          },
+          advantage,
+        );
         return {
           phase: phaseForStep(step, castById),
           displayIndex: String(i + 1),
