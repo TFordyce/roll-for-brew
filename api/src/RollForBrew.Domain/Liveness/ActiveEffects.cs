@@ -49,20 +49,30 @@ public static class ActiveEffects
             if (Param(src.CastInputs, "consumed_by_round") is not null) continue;
             if (Param(src.CastInputs, "consumed_by_draw") is not null) continue;
 
-            if (sae.RoundsRemaining is { } remaining
-                && Elapsed(sae.TargetPlayerId, srcRound.StartedAt, asOfStarted) >= remaining) continue;
+            int? durationLeft = null;
+            if (sae.RoundsRemaining is { } remaining)
+            {
+                durationLeft = remaining - Elapsed(sae.TargetPlayerId, srcRound.StartedAt, asOfStarted);
+                if (durationLeft <= 0) continue;
+            }
 
+            int? afterLeft = null;
             if (after is not null)
             {
                 DateTimeOffset? firstAfter = s.Rounds
                     .Where(nr => rooms[nr.RoomId].IsTest == asOfIsTest && nr.StartedAt > srcRound.StartedAt)
                     .Select(nr => (DateTimeOffset?)nr.StartedAt)
                     .Min();
-                if (Elapsed(sae.TargetPlayerId, firstAfter, asOfStarted) >= int.Parse(after)) continue;
+                afterLeft = int.Parse(after) - Elapsed(sae.TargetPlayerId, firstAfter, asOfStarted);
+                if (afterLeft <= 0) continue;
             }
 
-            if (from is not null
-                && Elapsed(sae.TargetPlayerId, srcRound.StartedAt, asOfStarted) >= int.Parse(from)) continue;
+            int? fromLeft = null;
+            if (from is not null)
+            {
+                fromLeft = int.Parse(from) - Elapsed(sae.TargetPlayerId, srcRound.StartedAt, asOfStarted);
+                if (fromLeft <= 0) continue;
+            }
 
             if (sae.EffectKind == "courage_token"
                 && s.SpellCasts.Any(sp =>
@@ -81,7 +91,7 @@ public static class ActiveEffects
             if (sae.EndedInRoundId is { } endedId
                 && rounds.TryGetValue(endedId, out var ended) && ended.StartedAt <= asOfStarted) continue;
 
-            live.Add(sae);
+            live.Add(sae with { RoundsRemaining = fromLeft ?? afterLeft ?? durationLeft });
         }
 
         static bool IsEarl(ActiveEffectRow e) => e.EffectKind == "brewer_immunity" && Param(e.EffectParams, "mode") == "earl";

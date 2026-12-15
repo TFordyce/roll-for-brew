@@ -91,38 +91,9 @@ public static class ViewerReadsBuilder
             .OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id, Jb.UuidOrder).FirstOrDefault();
         if (latest is null) return [];
 
-        var rooms = s.Rooms.ToDictionary(r => r.Id);
-        var rounds = s.Rounds.ToDictionary(r => r.Id);
-        var casts = s.SpellCasts.ToDictionary(c => c.Id);
-
-        // _rr_participated_rounds_elapsed, counted in rooms of this room's kind.
-        int Elapsed(string player, DateTimeOffset? from, DateTimeOffset to)
-        {
-            if (from is null) return 0;
-            var mine = s.RoundParticipants.Where(p => p.PlayerId == player).Select(p => p.RoundId).ToHashSet();
-            return s.Rounds.Count(r => mine.Contains(r.Id) && rooms[r.RoomId].IsTest == room.IsTest
-                && r.Status == "resolved" && r.StartedAt >= from && r.StartedAt < to);
-        }
-
-        int? RoundsLeft(ActiveEffectRow e, DateTimeOffset castRoundStarted)
-        {
-            if (ActiveEffects.Param(e.EffectParams, "participated_rounds_from_cast") is { } from)
-                return Math.Max(int.Parse(from) - Elapsed(e.TargetPlayerId, castRoundStarted, latest.StartedAt), 0);
-            if (ActiveEffects.Param(e.EffectParams, "participated_rounds_after_cast") is { } after)
-            {
-                DateTimeOffset? firstAfter = s.Rounds
-                    .Where(r => rooms[r.RoomId].IsTest == room.IsTest && r.StartedAt > castRoundStarted)
-                    .Select(r => (DateTimeOffset?)r.StartedAt).Min();
-                return Math.Max(int.Parse(after) - Elapsed(e.TargetPlayerId, firstAfter, latest.StartedAt), 0);
-            }
-            if (e.RoundsRemaining is not { } remaining) return null;
-            return Math.Max(remaining - Elapsed(e.TargetPlayerId, castRoundStarted, latest.StartedAt), 0);
-        }
-
         return [.. from e in ActiveEffects.AsOf(s, s.RoomId, latest.Id)
             join c in s.SpellCards on e.CardId equals c.Id
-            let src = casts[e.SourceCastId]
-            select new EffectBadgeRow(e.Id, e.TargetPlayerId, c.Name, c.Tier, c.Polarity, RoundsLeft(e, rounds[src.RoundId].StartedAt))];
+            select new EffectBadgeRow(e.Id, e.TargetPlayerId, c.Name, c.Tier, c.Polarity, e.RoundsRemaining)];
     }
 
     /// <summary>get_my_pending_spell_dice: dice cast on the viewer this round, not yet rolled, oldest first.</summary>
