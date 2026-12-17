@@ -36,11 +36,17 @@ export function AnimatedDie({
   track,
   onDismiss,
   interactive = true,
+  muted = false,
+  fullFlightOnMount = false,
 }: {
   state: LiveDieState;
   track: DiceFlightTrack;
   onDismiss?: () => void;
   interactive?: boolean;
+  /** Visually dims the die once settled (used for the discarded advantage/disadvantage die). */
+  muted?: boolean;
+  /** Play the full throw from 0ms even if mounted already in the landed state. */
+  fullFlightOnMount?: boolean;
 }) {
   const reducedMotion = useReducedMotion();
   const spinRef = useRef<HTMLSpanElement | null>(null);
@@ -80,7 +86,9 @@ export function AnimatedDie({
     const keyframes = flightWaapiKeyframes(track);
     // keep at least half the flight so a tiny track can never slice to nothing
     const fromMs =
-      state.phase === "landed" ? Math.min(MOUNTED_LANDED_MS, track.durationMs / 2) : 0;
+      state.phase === "landed" && !fullFlightOnMount
+        ? Math.min(MOUNTED_LANDED_MS, track.durationMs / 2)
+        : 0;
     const flight = el.animate(sliceKeyframes(keyframes, track.durationMs, fromMs), {
       duration: track.durationMs - fromMs,
       easing: "linear",
@@ -124,12 +132,15 @@ export function AnimatedDie({
   }, [state, startSettle]);
 
   const landed = state.phase === "landed";
+  const showMuted = muted && revealedValue !== undefined;
   const face = (
     <span
       ref={spinRef}
-      className="absolute inset-0 block [transform-style:preserve-3d]"
+      className={`absolute inset-0 block [transform-style:preserve-3d] transition-opacity duration-300 ${
+        showMuted ? "opacity-70" : ""
+      }`}
     >
-      <DieFaces value={revealedValue} />
+      <DieFaces value={revealedValue} muted={showMuted} />
     </span>
   );
 

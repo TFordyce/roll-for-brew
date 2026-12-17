@@ -5626,6 +5626,7 @@
           "isTied",
           "ownRoll",
           "layerZeroOwnRoll",
+          "layerZeroOwnDiscardedRoll",
           "isExpectedToRoll",
           "isPlayersTurnToRoll",
           "needsRollInput",
@@ -5701,6 +5702,15 @@
             "format": "int32"
           },
           "layerZeroOwnRoll": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "layerZeroOwnDiscardedRoll": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",

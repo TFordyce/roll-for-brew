@@ -33,6 +33,7 @@ export function RoundReveal({
   participants,
   selfPlayerId,
   ownRoll,
+  ownDiscardedRoll = null,
   hasOpenReactionWindow,
   die,
   onLayerZeroRolls,
@@ -44,6 +45,7 @@ export function RoundReveal({
   participants: RoundRevealParticipant[];
   selfPlayerId: string;
   ownRoll: number | null;
+  ownDiscardedRoll?: number | null;
   hasOpenReactionWindow: boolean;
   die: DiceRevealController;
   /** Every layer-0 roll the moment it is revealed, for the dice table. */
@@ -100,7 +102,7 @@ export function RoundReveal({
     setRolls(revealedRolls);
     onLayerZeroRolls?.(revealedRolls);
     const ownRollRevealed = revealedRolls.find((r) => r.playerId === selfPlayerId);
-    if (ownRollRevealed) die.rollResolved(ownRollRevealed.value);
+    if (ownRollRevealed) die.rollResolved(ownRollRevealed.value, ownRollRevealed.discardedValue);
   }
 
   useRoomChannel(roomId, roundId, {
@@ -152,8 +154,8 @@ export function RoundReveal({
   // number the roller already had). The broadcast resolve below stays as a
   // harmless confirmation; the machine follows it if the values ever diverge.
   useEffect(() => {
-    if (ownRoll !== null) die.rollResolved(ownRoll);
-  }, [ownRoll, die.rollResolved]);
+    if (ownRoll !== null) die.rollResolved(ownRoll, ownDiscardedRoll);
+  }, [ownRoll, ownDiscardedRoll, die.rollResolved]);
 
   useEffect(() => {
     if (ownResolverRow) die.resolverOutputArrived(ownResolverRow.roll);
@@ -198,7 +200,9 @@ export function RoundReveal({
           {participants.map((p) => {
             const revealedValue = revealedValueByPlayerId.get(p.playerId);
             const value = revealedValue ?? (p.playerId === selfPlayerId ? ownRoll : null);
-            const discardedValue = discardedValueByPlayerId.get(p.playerId) ?? null;
+            const discardedValue =
+              discardedValueByPlayerId.get(p.playerId) ??
+              (p.playerId === selfPlayerId ? ownDiscardedRoll : null);
             const enteredByAdmin = enteredByAdminByPlayerId.get(p.playerId) ?? false;
             const isBrewer = brewerId === p.playerId && !provisional;
             const rerollChain = recap

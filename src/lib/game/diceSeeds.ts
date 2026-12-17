@@ -18,8 +18,17 @@ import { type DiceFlightTrack, type DiceObstacle, simulateD20Throw } from "./dic
 const TRACK_CACHE_LIMIT = 64;
 const trackCache = new Map<string, DiceFlightTrack>();
 
-export function throwSeed(roundId: string, layer: number, playerId: string): number {
-  return hashString(`${roundId}:${layer}:${playerId}`);
+export function throwSeed(
+  roundId: string,
+  layer: number,
+  playerId: string,
+  dieIndex: number = 0,
+): number {
+  return hashString(
+    dieIndex === 0
+      ? `${roundId}:${layer}:${playerId}`
+      : `${roundId}:${layer}:${playerId}:${dieIndex}`,
+  );
 }
 
 export function computeThrowTrack(
@@ -49,12 +58,17 @@ export function deriveThrowTrack(
   layer: number,
   playerId: string,
   obstacles: readonly DiceObstacle[] = [],
+  dieIndex: number = 0,
 ): DiceFlightTrack {
-  const key = `${roundId}:${layer}:${playerId}|${obstacleSignature(obstacles)}`;
+  const idPart =
+    dieIndex === 0
+      ? `${roundId}:${layer}:${playerId}`
+      : `${roundId}:${layer}:${playerId}:${dieIndex}`;
+  const key = `${idPart}|${obstacleSignature(obstacles)}`;
   const cached = trackCache.get(key);
   if (cached) return cached;
 
-  const track = computeThrowTrack(throwSeed(roundId, layer, playerId), obstacles);
+  const track = computeThrowTrack(throwSeed(roundId, layer, playerId, dieIndex), obstacles);
   if (trackCache.size >= TRACK_CACHE_LIMIT) {
     const oldest = trackCache.keys().next().value;
     if (oldest !== undefined) trackCache.delete(oldest);

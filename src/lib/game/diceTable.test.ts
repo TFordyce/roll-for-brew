@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DIE_GAP_PX,
   DIE_MIN_PX,
+  DISCARDED_DIE_SCALE,
   MAX_TABLE_ROWS,
   TABLE_BOTTOM_PAD_PX,
   canonicalParticipantOrder,
   computeTableLayout,
+  discardedSlotFor,
+  discardedTableObstacles,
   tableObstacles,
 } from "./diceTable";
 import { DIE_SIZE_PX } from "./d20Geometry";
@@ -214,5 +217,34 @@ describe("tableObstacles (issue #613)", () => {
 
     expect(obstacle!.x).toBeCloseTo((neighbour.x - slot.x) / scale);
     expect(obstacle!.z).toBeCloseTo((neighbour.y - slot.y) / scale);
+  });
+});
+
+describe("discardedSlotFor and discardedTableObstacles", () => {
+  it("returns null / empty when the player is not on the table", () => {
+    const layout = layoutFor(2, 1376, 900);
+    expect(discardedSlotFor(layout, "missing")).toBeNull();
+    expect(discardedTableObstacles(layout, "missing")).toEqual([]);
+  });
+
+  it.each(VIEWPORTS)("keeps the discarded die on screen and scaled down at $name", ({ width, height }) => {
+    for (const count of [1, 2, 8, 12]) {
+      const layout = layoutFor(count, width, height);
+      for (const slot of layout.slots) {
+        const disc = discardedSlotFor(layout, slot.playerId)!;
+        const half = disc.dieSizePx / 2;
+
+        expect(disc.dieSizePx).toBe(Math.round(layout.dieSizePx * DISCARDED_DIE_SCALE));
+        expect(disc.x - half).toBeGreaterThanOrEqual(0);
+        expect(disc.x + half).toBeLessThanOrEqual(width);
+        expect(disc.y - half).toBeGreaterThanOrEqual(0);
+        expect(disc.y + half).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  it("includes every primary slot (including the player's own kept die) as an obstacle", () => {
+    const layout = layoutFor(3, 1376, 900);
+    expect(discardedTableObstacles(layout, "player-01")).toHaveLength(3);
   });
 });

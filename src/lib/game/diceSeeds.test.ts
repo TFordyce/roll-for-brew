@@ -25,6 +25,15 @@ describe("throwSeed", () => {
     // `${roundId}:${layer}:${playerId}` could otherwise let the parts slide.
     expect(throwSeed("round-1", 0, "player:a")).not.toBe(throwSeed("round-1:0", 0, "player"));
   });
+
+  it("gives the secondary (discarded) die a distinct, stable seed", () => {
+    const primary = throwSeed("round-1", 0, "player-a");
+    const secondary = throwSeed("round-1", 0, "player-a", 1);
+
+    expect(throwSeed("round-1", 0, "player-a", 0)).toBe(primary);
+    expect(secondary).not.toBe(primary);
+    expect(throwSeed("round-1", 0, "player-a", 1)).toBe(secondary);
+  });
 });
 
 describe("computeThrowTrack", () => {

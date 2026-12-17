@@ -19,6 +19,8 @@ export const DIE_GAP_PX = 12;
 export const TABLE_SIDE_PAD_PX = 16;
 export const TABLE_BOTTOM_PAD_PX = 16;
 export const MAX_TABLE_ROWS = 3;
+export const DISCARDED_DIE_SCALE = 0.8;
+const DISCARDED_OFFSET_RATIO = 0.48;
 
 // Tried in order until the table fits the strip. A narrower die and a tighter
 // gap buy another column before the table is allowed to grow a row.
@@ -35,6 +37,15 @@ export type DiceTableSlot = {
   readonly column: number;
 };
 
+export type DiscardedDieSlot = {
+  readonly playerId: string;
+  /** Centre of the discarded die, in viewport pixels. */
+  readonly x: number;
+  /** Centre of the discarded die, in viewport pixels. */
+  readonly y: number;
+  readonly dieSizePx: number;
+};
+
 export type DiceTableLayout = {
   readonly dieSizePx: number;
   readonly gapPx: number;
@@ -42,6 +53,7 @@ export type DiceTableLayout = {
   readonly tableHeightPx: number;
   readonly rows: number;
   readonly perRow: number;
+  readonly viewport: ViewportSize;
   readonly slots: readonly DiceTableSlot[];
 };
 
@@ -134,7 +146,50 @@ export function computeTableLayout({
     };
   });
 
-  return { dieSizePx: dieSize, gapPx: gap, tableHeightPx, rows, perRow, slots };
+  return {
+    dieSizePx: dieSize,
+    gapPx: gap,
+    tableHeightPx,
+    rows,
+    perRow,
+    viewport: { width, height },
+    slots,
+  };
+}
+
+// Where a player's discarded advantage/disadvantage die rests: tucked slightly
+// behind and to the right of their kept die, scaled down so the kept die stays
+// visually primary and no other player's slot has to move when it appears.
+export function discardedSlotFor(
+  layout: DiceTableLayout,
+  playerId: string,
+): DiscardedDieSlot | null {
+  const slot = layout.slots.find((s) => s.playerId === playerId);
+  if (!slot) return null;
+  const dieSizePx = Math.round(layout.dieSizePx * DISCARDED_DIE_SCALE);
+  const offset = Math.round(layout.dieSizePx * DISCARDED_OFFSET_RATIO);
+  const half = dieSizePx / 2;
+  return {
+    playerId,
+    x: clamp(slot.x + offset, half, Math.max(half, layout.viewport.width - half)),
+    y: clamp(slot.y - offset, half, Math.max(half, layout.viewport.height - half)),
+    dieSizePx,
+  };
+}
+
+// Obstacles for a player's discarded die: every primary slot on the table
+// (including their own kept die), expressed in the discarded die's own scale.
+export function discardedTableObstacles(
+  layout: DiceTableLayout,
+  playerId: string,
+): DiceObstacle[] {
+  const discSlot = discardedSlotFor(layout, playerId);
+  if (!discSlot) return [];
+  const scale = discSlot.dieSizePx / DIE_SIZE_PX;
+  return layout.slots.map((other) => ({
+    x: (other.x - discSlot.x) / scale,
+    z: (other.y - discSlot.y) / scale,
+  }));
 }
 
 // The dice this one can carom off, as offsets from its own slot, in die-space

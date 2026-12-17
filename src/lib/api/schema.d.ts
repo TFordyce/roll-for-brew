@@ -2002,6 +2002,8 @@ export interface components {
             ownRoll: null | number | string;
             /** Format: int32 */
             layerZeroOwnRoll: null | number | string;
+            /** Format: int32 */
+            layerZeroOwnDiscardedRoll: null | number | string;
             isExpectedToRoll: boolean;
             isPlayersTurnToRoll: boolean;
             needsRollInput: boolean;

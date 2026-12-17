@@ -8,12 +8,12 @@ export type DiceRevealEntrance = "landing" | "static";
 export type DiceRevealState =
   | { phase: "idle" }
   | { phase: "rolling" }
-  | { phase: "landed"; value: number; entrance: DiceRevealEntrance }
+  | { phase: "landed"; value: number; discardedValue?: number; entrance: DiceRevealEntrance }
   | { phase: "dismissed" };
 
 export type DiceRevealEvent =
   | { type: "rollSubmitted" }
-  | { type: "rollResolved"; value: number }
+  | { type: "rollResolved"; value: number; discardedValue?: number | null }
   | { type: "resolverOutputArrived"; value: number }
   | { type: "dismiss" };
 
@@ -39,11 +39,21 @@ export function transitionDiceReveal(
     return state.phase === "idle" ? { phase: "rolling" } : state;
   }
   if (event.type === "rollResolved") {
+    const discarded = event.discardedValue ?? null;
     if (state.phase === "rolling") {
-      return { phase: "landed", value: event.value, entrance: reducedMotion ? "static" : "landing" };
+      const entrance: DiceRevealEntrance = reducedMotion ? "static" : "landing";
+      return discarded !== null
+        ? { phase: "landed", value: event.value, discardedValue: discarded, entrance }
+        : { phase: "landed", value: event.value, entrance };
     }
-    if (state.phase === "landed" && state.value !== event.value) {
-      return { ...state, value: event.value };
+    if (state.phase === "landed") {
+      const nextDiscarded = discarded ?? state.discardedValue ?? null;
+      const curDiscarded = state.discardedValue ?? null;
+      if (state.value !== event.value || curDiscarded !== nextDiscarded) {
+        return nextDiscarded !== null
+          ? { phase: "landed", value: event.value, discardedValue: nextDiscarded, entrance: state.entrance }
+          : { phase: "landed", value: event.value, entrance: state.entrance };
+      }
     }
     return state;
   }
@@ -58,7 +68,7 @@ export function transitionDiceReveal(
 
 export type DiceRevealInputs = {
   rollSubmitted: () => void;
-  rollResolved: (value: number) => void;
+  rollResolved: (value: number, discardedValue?: number | null) => void;
   resolverOutputArrived: (value: number) => void;
   dismiss: () => void;
 };
@@ -82,7 +92,8 @@ export function createDiceRevealController(options: {
     getState: () => state,
     reset: () => adopt(initialDiceRevealState),
     rollSubmitted: () => dispatch({ type: "rollSubmitted" }),
-    rollResolved: (value: number) => dispatch({ type: "rollResolved", value }),
+    rollResolved: (value: number, discardedValue?: number | null) =>
+      dispatch({ type: "rollResolved", value, discardedValue }),
     resolverOutputArrived: (value: number) => dispatch({ type: "resolverOutputArrived", value }),
     dismiss: () => dispatch({ type: "dismiss" }),
   };

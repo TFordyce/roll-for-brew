@@ -66,10 +66,12 @@ public static class RoomViewProjector
         var canDeclareLate = isClosed && !hasDeclared && rolls.Count == 0;
 
         int? OwnRollAt(int l) => rolls.Where(ro => ro.PlayerId == me && ro.Layer == l).Select(ro => (int?)ro.Value).FirstOrDefault();
+        int? OwnDiscardedAt(int l) => rolls.Where(ro => ro.PlayerId == me && ro.Layer == l).Select(ro => ro.DiscardedValue).FirstOrDefault();
         int? ownRoll = active is null ? null
             : isTiePhase ? (isTied ? OwnRollAt(layer) : null)
             : isClosed && hasDeclared ? OwnRollAt(0) : null;
         int? layerZeroOwnRoll = !isTiePhase ? ownRoll : isClosed && hasDeclared ? OwnRollAt(0) : null;
+        int? layerZeroOwnDiscardedRoll = active is not null && isClosed && hasDeclared ? OwnDiscardedAt(0) : null;
 
         var compelledRound = isClosed && layer == 0 ? active : null;
         var step = r.CompelledStep;
@@ -180,7 +182,7 @@ public static class RoomViewProjector
                 NeedMoreToClose: isOpen && isStarter ? Math.Max(0, 2 - participants.Count) : 0,
                 CanDeclareLate: canDeclareLate,
                 CanStartRound: active is null,
-                IsTied: isTied, OwnRoll: ownRoll, LayerZeroOwnRoll: layerZeroOwnRoll,
+                IsTied: isTied, OwnRoll: ownRoll, LayerZeroOwnRoll: layerZeroOwnRoll, LayerZeroOwnDiscardedRoll: layerZeroOwnDiscardedRoll,
                 IsExpectedToRoll: isExpectedToRoll, IsPlayersTurnToRoll: isPlayersTurn, NeedsRollInput: needsRollInput,
                 RollInputMode: rollInputMode,
                 OrderRoundId: orderRoundId, MyOrderForRound: myOrderForRound, MyMostRecentOrder: myMostRecent,

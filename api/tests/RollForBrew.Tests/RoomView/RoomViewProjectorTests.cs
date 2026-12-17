@@ -505,4 +505,20 @@ public class RoomViewProjectorTests
         Assert.True(asBob.Viewer.IsPlayersTurnToRoll);
         Assert.Null(asBob.Viewer.OwnRoll);
     }
+
+    [Fact]
+    public void Layer_zero_own_discarded_roll_surfaces_for_the_roller_and_stays_null_for_others()
+    {
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob");
+        f.Rolls.Add(Roll("ann", 17, discarded: 4));
+
+        var asAnn = f.Project();
+        Assert.Equal(17, asAnn.Viewer.LayerZeroOwnRoll);
+        Assert.Equal(4, asAnn.Viewer.LayerZeroOwnDiscardedRoll);
+
+        f.Viewer = "bob";
+        var asBob = f.Project();
+        Assert.Null(asBob.Viewer.LayerZeroOwnRoll);
+        Assert.Null(asBob.Viewer.LayerZeroOwnDiscardedRoll);
+    }
 }
