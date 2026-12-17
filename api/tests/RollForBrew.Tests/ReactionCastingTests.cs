@@ -15,7 +15,6 @@ public class ReactionCastingTests
     private static readonly Guid Window = Guid.NewGuid();
     private static readonly Guid Instance = Guid.NewGuid();
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
-    private static readonly OpenWindow Open = new(Window, 0);
 
     private static readonly SpellCardRow BrewtalSwap = Card("Brew-tal Swap", "OPPONENT", tier: "rare");
     private static readonly SpellCardRow SavingSteep = Card("Saving Steep", "CARD", tier: "rare");
@@ -81,7 +80,7 @@ public class ReactionCastingTests
         IEnumerable<DeckInstanceRow>? more = null, IEnumerable<SpellCastRow>? casts = null, int casterModifier = 0)
     {
         var (s, held) = Holding(card, more, casts, casterModifier);
-        return ReactionCasting.Cast(s, Round, "p-a", held, Open, req ?? new ReactionCastRequest(), dice ?? new NoDiceRoller());
+        return ReactionCasting.Cast(s, Round, "p-a", held, req ?? new ReactionCastRequest(), dice ?? new NoDiceRoller());
     }
 
     private static List<SpellCastRow> Rows(Decision<Guid?> d) => [.. d.Writes.OfType<InsertSpellCast>().Select(w => w.Row)];
@@ -135,10 +134,10 @@ public class ReactionCastingTests
     public void The_entry_checks_refuse_with_their_codes()
     {
         var (s, held) = Holding(BrewtalSwap);
-        Assert.Equal("no_open_reaction_window", Code(() => ReactionCasting.Cast(s, Round, "p-a", held, null, new("p-b"), new NoDiceRoller())));
-        Assert.Equal("no_open_reaction_window", Code(() => ReactionCasting.Cast(null, Round, "p-a", held, Open, new("p-b"), new NoDiceRoller())));
-        Assert.Equal("not_round_participant", Code(() => ReactionCasting.Cast(s, Round, "p-z", held, Open, new("p-b"), new NoDiceRoller())));
-        Assert.Equal("no_held_card", Code(() => ReactionCasting.Cast(s, Round, "p-a", null, Open, new("p-b"), new NoDiceRoller())));
+        Assert.Equal("no_open_reaction_window", Code(() => ReactionCasting.Cast(s with { ReactionWindows = [] }, Round, "p-a", held, new("p-b"), new NoDiceRoller())));
+        Assert.Equal("no_open_reaction_window", Code(() => ReactionCasting.Cast(null, Round, "p-a", held, new("p-b"), new NoDiceRoller())));
+        Assert.Equal("not_round_participant", Code(() => ReactionCasting.Cast(s, Round, "p-z", held, new("p-b"), new NoDiceRoller())));
+        Assert.Equal("no_held_card", Code(() => ReactionCasting.Cast(s, Round, "p-a", null, new("p-b"), new NoDiceRoller())));
         Assert.Equal("not_a_reaction_card", Code(() => Cast(Action, new ReactionCastRequest("p-b"))));
         Assert.Equal("invalid_cast_target", Code(() => Cast(SavingSteep)));
         Assert.Equal("target_cast_not_found", Code(() => Cast(SavingSteep, new ReactionCastRequest(TargetCastId: Guid.NewGuid()))));
@@ -297,7 +296,7 @@ public class ReactionCastingTests
     public void Keeping_the_new_card_returns_the_held_one_and_holds_the_pending_one()
     {
         var s = Snapshot(deck: [new DeckInstanceRow(Instance, Holder.Id, "held", "p-a"), new DeckInstanceRow(Pending, Holder.Id, "pending_swap", "p-a")]);
-        var d = ReactionCasting.ResolveCardSwap(s, Round, keepNew: true, Instance, Pending, Open);
+        var d = ReactionCasting.ResolveCardSwap(s, Round, keepNew: true, Instance, Pending);
         Assert.Equal<Write>([new ReturnCardToDeck(Instance), new HoldPendingCard(Pending)], d.Writes);
         Assert.Null(d.Result);
         Assert.Equal("room-changed", Assert.Single(d.Events).Name);
@@ -308,12 +307,12 @@ public class ReactionCastingTests
     {
         // p-a holds a Reaction card and is offered an Action one: keeping the new card leaves no Reaction Source.
         var s = Snapshot(deck: [new DeckInstanceRow(Instance, Holder.Id, "held", "p-a"), new DeckInstanceRow(Pending, Action.Id, "pending_swap", "p-a")]);
-        var d = ReactionCasting.ResolveCardSwap(s, Round, keepNew: true, Instance, Pending, Open);
+        var d = ReactionCasting.ResolveCardSwap(s, Round, keepNew: true, Instance, Pending);
         Assert.Equal<Write>([new ReturnCardToDeck(Instance), new HoldPendingCard(Pending), new CloseReactionWindow(Window)], d.Writes);
         Assert.Equal(Round, d.Result);
 
         // Keeping the old card keeps the Reaction Source, so the window stays open.
-        var keep = ReactionCasting.ResolveCardSwap(s, Round, keepNew: false, Instance, Pending, Open);
+        var keep = ReactionCasting.ResolveCardSwap(s, Round, keepNew: false, Instance, Pending);
         Assert.Equal<Write>([new ReturnCardToDeck(Pending)], keep.Writes);
         Assert.Null(keep.Result);
     }
@@ -321,15 +320,15 @@ public class ReactionCastingTests
     [Fact]
     public void A_swap_with_no_live_round_or_no_open_window_only_changes_the_hand()
     {
-        Assert.Equal<Write>([new ReturnCardToDeck(Pending)], ReactionCasting.ResolveCardSwap(null, null, false, null, Pending, null).Writes);
-        Assert.Equal<Write>([new HoldPendingCard(Pending)], ReactionCasting.ResolveCardSwap(null, null, true, null, Pending, null).Writes);
-        var s = Snapshot(deck: [new DeckInstanceRow(Pending, Action.Id, "pending_swap", "p-a")]);
-        Assert.Null(ReactionCasting.ResolveCardSwap(s, Round, true, null, Pending, null).Result);
+        Assert.Equal<Write>([new ReturnCardToDeck(Pending)], ReactionCasting.ResolveCardSwap(null, null, false, null, Pending).Writes);
+        Assert.Equal<Write>([new HoldPendingCard(Pending)], ReactionCasting.ResolveCardSwap(null, null, true, null, Pending).Writes);
+        var s = Snapshot(deck: [new DeckInstanceRow(Pending, Action.Id, "pending_swap", "p-a")]) with { ReactionWindows = [] };
+        Assert.Null(ReactionCasting.ResolveCardSwap(s, Round, true, null, Pending).Result);
     }
 
     [Fact]
     public void A_swap_with_no_pending_decision_is_refused()
     {
-        Assert.Equal("no_pending_swap_decision", Code(() => ReactionCasting.ResolveCardSwap(null, null, true, Instance, null, null)));
+        Assert.Equal("no_pending_swap_decision", Code(() => ReactionCasting.ResolveCardSwap(null, null, true, Instance, null)));
     }
 }

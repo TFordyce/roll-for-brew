@@ -26,47 +26,31 @@ public static class RoundRecapReader
     public static Task<JsonObject> Read(RoomStore store, Caller caller, Guid roundId, CancellationToken ct = default) =>
         store.Read(caller, async session =>
         {
-            var viewer = await session.CurrentPlayerId(roundId, ct: ct);
-            var (roomId, stored) = await RoundHead(session, roundId, ct)
+            var (roomId, isTest, stored) = await RoundHead(session, roundId, ct)
                 ?? throw ProblemException.FromInfo(ProblemCatalog.FromSqlState("RFB18")!, null);
+            var viewer = await session.CurrentPlayerId(roundId, roomId, isTest, ct);
             var snapshot = await session.Load(roomId, ct);
             var round = snapshot.Rounds.First(r => r.Id == roundId);
             if (!RoundRecapPreview.MayRead(snapshot, round, viewer))
                 throw new ProblemException("recap_not_in_room", ProblemClass.Auth, "You are not in this round's room.");
-            return RoundRecapPreview.Build(snapshot, round, stored, await ReactionSkips(session, roundId, ct));
+            return RoundRecapPreview.Build(snapshot, round, stored);
         }, ct);
 
-    private static async Task<(Guid RoomId, StoredResolution Stored)?> RoundHead(StoreSession session, Guid roundId, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand(
-            "select room_id, resolution_trace::text, resolution_summary::text from public.rounds where id = @round", session.Connection, session.Transaction);
-        cmd.Parameters.AddWithValue("round", roundId);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        if (!await r.ReadAsync(ct)) return null;
-        return (r.GetGuid(0), new StoredResolution(Json(r, 1), Json(r, 2)));
-
-        static JsonElement? Json(NpgsqlDataReader r, int column) =>
-            r.IsDBNull(column) ? null : JsonSerializer.Deserialize<JsonElement>(r.GetString(column));
-    }
-
-    /// <summary>Who the round's latest Layer 0 window stopped waiting on, and why.</summary>
-    private static async Task<IReadOnlyList<ReactionSkip>> ReactionSkips(StoreSession session, Guid roundId, CancellationToken ct)
+    private static async Task<(Guid RoomId, bool IsTest, StoredResolution Stored)?> RoundHead(
+        StoreSession session, Guid roundId, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            select p.player_id, p.reason
-              from public.spell_reaction_passes p
-             where p.reason <> 'pass'
-               and p.window_id = (
-                 select w.id from public.spell_reaction_windows w
-                  where w.round_id = @round and w.layer = 0
-                  order by w.opened_at desc
-                  limit 1)
-             order by p.player_id
+            select r.room_id, rm.is_test, r.resolution_trace::text, r.resolution_summary::text
+              from public.rounds r
+              join public.rooms rm on rm.id = r.room_id
+             where r.id = @round
             """, session.Connection, session.Transaction);
         cmd.Parameters.AddWithValue("round", roundId);
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        var skips = new List<ReactionSkip>();
-        while (await r.ReadAsync(ct)) skips.Add(new ReactionSkip(r.GetString(0), r.GetString(1)));
-        return skips;
+        if (!await r.ReadAsync(ct)) return null;
+        return (r.GetGuid(0), r.GetBoolean(1), new StoredResolution(Json(r, 2), Json(r, 3)));
+
+        static JsonElement? Json(NpgsqlDataReader r, int column) =>
+            r.IsDBNull(column) ? null : JsonSerializer.Deserialize<JsonElement>(r.GetString(column));
     }
 }

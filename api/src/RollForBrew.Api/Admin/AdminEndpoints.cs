@@ -2,9 +2,10 @@ using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Draws;
-using RollForBrew.Api.ModifierAdjustments;
 using RollForBrew.Api.RoundCommands;
 using RollForBrew.Domain.Commands;
+using RollForBrew.Domain.Queries;
+using RollForBrew.Domain.Resolver;
 
 namespace RollForBrew.Api.Admin;
 
@@ -142,33 +143,12 @@ public static class AdminEndpoints
                 """, ("player", target)) as string;
         }
 
-        var plan = CardAllocation.Decide(
+        var decision = DrawLanding.PlanAllocation(
             new AllocationFacts(targetExists, instance, location, holderName, mark, freeSlot, heldCard, targetIsTest is true, beneficiaryIsTest),
-            target, body.MarkChoice);
-
-        var landed = plan.InstanceId;
-        if (plan.TestCopy)
-            landed = (Guid)(await Scalar(s, ct, """
-                insert into public.spell_deck_instances (card_id, location, held_by_player, is_test_copy)
-                values (@card, @slot, @player, true)
-                returning id
-                """, ("card", cardId), ("slot", plan.Slot), ("player", plan.Recipient)))!;
-        else
-            await Exec(s, ct, "update public.spell_deck_instances set location = @slot, held_by_player = @player where id = @id",
-                ("slot", plan.Slot), ("player", plan.Recipient), ("id", plan.InstanceId));
-        var drawId = (Guid)(await Scalar(s, ct, """
-            insert into public.spell_draws (player_id, card_instance_id, trigger)
-            values (@player, @instance, 'admin_allocation')
-            returning id
-            """, ("player", plan.Recipient), ("instance", landed)))!;
-        if (plan.SpendMark is { } cast)
-            await Exec(s, ct, """
-                update public.spell_casts
-                   set cast_inputs = coalesce(cast_inputs, '{}'::jsonb)
-                                     || jsonb_build_object('consumed_by_draw', @draw, 'draw_redirect_outcome', @outcome::text)
-                 where id = @cast
-                """, ("draw", drawId), ("outcome", plan.Outcome!), ("cast", cast));
-        return new AllocationResponse(landed, plan.Recipient, plan.Outcome, plan.TestCopy);
+            cardId, target, body.MarkChoice);
+        foreach (var write in decision.Writes)
+            await WritePersister.Apply(s, write, ct);
+        return new AllocationResponse(decision.InstanceId, decision.RecipientPlayerId, decision.DrawRedirectOutcome, decision.IsTestCopy);
     }
 
     /// <summary>SQL <c>admin_unassign_spell_card</c>: a held or pending-swap card back to the deck.
@@ -278,12 +258,12 @@ public static class AdminEndpoints
             ("actor", caller), ("reason", trimmed), ("brewer", (object?)brewer ?? DBNull.Value), ("gain", reverted));
         await Exec(s, ct, "delete from public.rounds where id = @id", ("id", roundId));
 
-        // _rr_recompute_modifier_cache (ported at #664): the cache goes back to what the remaining history sums to.
-        foreach (var player in affected)
+        // _rr_recompute_modifier_cache: recompute via Domain's RoundQueries.ModifierCache over one snapshot load.
+        if (affected.Count > 0)
         {
-            var parts = await ModAdjReads.Sums(s, room, player, ct);
-            await Exec(s, ct, "update public.room_players set modifier = @value where room_id = @room and player_id = @player",
-                ("room", room), ("player", player), ("value", parts.CupsMade + parts.Adjustments + parts.SpellEffects));
+            var snap = await s.Load(room, ct);
+            foreach (var player in affected)
+                await WritePersister.Apply(s, new SetRoomPlayerModifier(room, player, RoundQueries.ModifierCache(snap, room, player)), ct);
         }
         return await s.BumpAndAnnounce(room, Announce.BestEffort, ct);
     }

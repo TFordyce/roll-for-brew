@@ -184,8 +184,6 @@ public class SpellDiceTests
         return (gift, token);
     }
 
-    private static readonly OpenWindow Layer0 = new(Window, 0);
-
     [Fact]
     public void A_spend_writes_a_caster_pending_die_on_the_gifting_card_and_bumps_the_poll()
     {
@@ -193,7 +191,7 @@ public class SpellDiceTests
         var id = Guid.NewGuid();
         var s = Snapshot(casts: [gift], effects: [token], rolls: AllRolled());
 
-        var d = SpellDice.SpendCourageToken(s, Round, "p-b", Layer0, () => id);
+        var d = SpellDice.SpendCourageToken(s, Round, "p-b", () => id);
 
         Assert.Equal(id, d.Result);
         var row = Assert.IsType<InsertSpellCast>(d.Writes[0]).Row;
@@ -214,7 +212,7 @@ public class SpellDiceTests
         var (otherGift, otherToken) = Token("p-c", PrevRound, Now.AddHours(-2));
         var s = Snapshot(casts: [gift, otherGift], effects: [token, otherToken], rolls: AllRolled());
 
-        var d = SpellDice.SpendCourageToken(s, Round, "p-b", Layer0);
+        var d = SpellDice.SpendCourageToken(s, Round, "p-b");
 
         Assert.Equal<Write>([new BumpReactionPoll(Window)], d.Writes.Skip(1).ToList());
     }
@@ -223,7 +221,7 @@ public class SpellDiceTests
     public void The_recipient_may_spend_a_token_gifted_in_this_round()
     {
         var (gift, token) = Token("p-b", Round, Now);
-        var d = SpellDice.SpendCourageToken(Snapshot(casts: [gift], effects: [token], rolls: AllRolled()), Round, "p-b", Layer0);
+        var d = SpellDice.SpendCourageToken(Snapshot(casts: [gift], effects: [token], rolls: AllRolled()), Round, "p-b");
         Assert.Equal(gift.Id.ToString(), Assert.IsType<InsertSpellCast>(d.Writes[0]).Row.CastInputs.Text("courage_token_cast_id"));
     }
 
@@ -234,15 +232,15 @@ public class SpellDiceTests
         var (newGift, newToken) = Token("p-b", PrevRound, Now.AddHours(-1), """{"dice": "1d8"}""");
         var s = Snapshot(casts: [oldGift, newGift], effects: [newToken, oldToken], rolls: AllRolled());
 
-        var first = Assert.IsType<InsertSpellCast>(SpellDice.SpendCourageToken(s, Round, "p-b", Layer0).Writes[0]).Row;
+        var first = Assert.IsType<InsertSpellCast>(SpellDice.SpendCourageToken(s, Round, "p-b").Writes[0]).Row;
         Assert.Equal(oldGift.Id.ToString(), first.CastInputs.Text("courage_token_cast_id"));
 
         var after = s with { SpellCasts = [.. s.SpellCasts, first] };
-        var second = Assert.IsType<InsertSpellCast>(SpellDice.SpendCourageToken(after, Round, "p-b", Layer0).Writes[0]).Row;
+        var second = Assert.IsType<InsertSpellCast>(SpellDice.SpendCourageToken(after, Round, "p-b").Writes[0]).Row;
         Assert.Equal((newGift.Id.ToString(), "1d8"), (second.CastInputs.Text("courage_token_cast_id"), ((JsonElement?)second.EffectParams).Text("dice")));
 
         var spent = after with { SpellCasts = [.. after.SpellCasts, second] };
-        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(spent, Round, "p-b", Layer0)));
+        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(spent, Round, "p-b")));
     }
 
     [Fact]
@@ -251,12 +249,12 @@ public class SpellDiceTests
         var (gift, token) = Token("p-b", PrevRound, Now.AddHours(-2));
         var s = Snapshot(casts: [gift], effects: [token], rolls: AllRolled());
 
-        Assert.Equal("no_open_reaction_window", Code(() => SpellDice.SpendCourageToken(s, Round, "p-b", null)));
-        Assert.Equal("not_round_participant", Code(() => SpellDice.SpendCourageToken(s, Round, "p-z", Layer0)));
-        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s, Round, "p-b", new OpenWindow(Window, 1))));
-        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s with { Rolls = [Roll("p-a", 3)] }, Round, "p-b", Layer0)));
-        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s, Round, "p-a", Layer0)));
-        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s with { SpellCasts = [gift with { Negated = true }] }, Round, "p-b", Layer0)));
+        Assert.Equal("no_open_reaction_window", Code(() => SpellDice.SpendCourageToken(s with { ReactionWindows = [] }, Round, "p-b")));
+        Assert.Equal("not_round_participant", Code(() => SpellDice.SpendCourageToken(s, Round, "p-z")));
+        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s with { ReactionWindows = [new ReactionWindowRow(Window, Round, 1, "open")] }, Round, "p-b")));
+        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s with { Rolls = [Roll("p-a", 3)] }, Round, "p-b")));
+        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s, Round, "p-a")));
+        Assert.Equal("no_courage_token_play", Code(() => SpellDice.SpendCourageToken(s with { SpellCasts = [gift with { Negated = true }] }, Round, "p-b")));
     }
 }
 

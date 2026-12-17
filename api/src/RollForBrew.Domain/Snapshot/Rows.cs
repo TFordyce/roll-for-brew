@@ -58,3 +58,6 @@ public sealed record ReactionSkipVoteRow(Guid WindowId, int PollRound, string Pl
 /// <summary>A Round Replay decision the caster still owes (0090). The stall clock auto-declines it
 /// after 5 minutes (#561).</summary>
 public sealed record PendingRoundReplayRow(Guid RoundId, Guid RoomId, string CasterId, DateTimeOffset CreatedAt);
+
+/// <summary>A player's earned-but-undrawn crit card slot for a round (<c>pending_spell_draws</c>).</summary>
+public sealed record PendingSpellDrawRow(Guid RoundId, string PlayerId, string Trigger, DateTimeOffset CreatedAt = default);
