@@ -8,7 +8,6 @@ substitutions:
   _CORS_ORIGINS: ""
 
 options:
-  machineType: E2_STANDARD_2
   logging: CLOUD_LOGGING_ONLY
 
 steps:
