@@ -27,6 +27,8 @@ const FACE_PLANES = D20_FACES.map((face) => {
 const LIGHT = normalize({ x: -0.45, y: -0.7, z: 0.55 });
 const EMBER: [number, number, number] = [122, 59, 46];
 const EMBER_BRIGHT: [number, number, number] = [179, 84, 63];
+const MUTED: [number, number, number] = [74, 64, 58];
+const MUTED_BRIGHT: [number, number, number] = [104, 92, 84];
 
 function shaded(rgb: [number, number, number], brightness: number): string {
   return `rgb(${rgb.map((c) => Math.round(c * brightness)).join(",")})`;
@@ -53,27 +55,38 @@ function faceBasis(vertices: Vec3[], face: readonly [number, number, number]): B
 
 const FACE_WIDTH_PX = (Math.sqrt(3) / 2) * EDGE_PX;
 
-const FACE_STYLES: CSSProperties[] = FACE_PLANES.map(({ basis, inradius }, index) => {
-  const brightness = 0.58 + 0.42 * Math.max(0, dot(basis.z, LIGHT));
-  return {
-    width: FACE_WIDTH_PX,
-    height: EDGE_PX,
-    left: (DIE_SIZE_PX - FACE_WIDTH_PX) / 2,
-    top: (DIE_SIZE_PX - EDGE_PX) / 2,
-    clipPath: "polygon(100% 50%, 0% 100%, 0% 0%)",
-    transform: `matrix3d(${basis.x.x},${basis.x.y},${basis.x.z},0,${basis.y.x},${basis.y.y},${basis.y.z},0,${basis.z.x},${basis.z.y},${basis.z.z},0,0,0,0,1) translateZ(${inradius * EDGE_PX}px)`,
-    backgroundColor: shaded(index === 0 ? EMBER_BRIGHT : EMBER, brightness),
-  };
-});
+function buildFaceStyles(
+  body: [number, number, number],
+  front: [number, number, number],
+): CSSProperties[] {
+  return FACE_PLANES.map(({ basis, inradius }, index) => {
+    const brightness = 0.58 + 0.42 * Math.max(0, dot(basis.z, LIGHT));
+    return {
+      width: FACE_WIDTH_PX,
+      height: EDGE_PX,
+      left: (DIE_SIZE_PX - FACE_WIDTH_PX) / 2,
+      top: (DIE_SIZE_PX - EDGE_PX) / 2,
+      clipPath: "polygon(100% 50%, 0% 100%, 0% 0%)",
+      transform: `matrix3d(${basis.x.x},${basis.x.y},${basis.x.z},0,${basis.y.x},${basis.y.y},${basis.y.z},0,${basis.z.x},${basis.z.y},${basis.z.z},0,0,0,0,1) translateZ(${inradius * EDGE_PX}px)`,
+      backgroundColor: shaded(index === 0 ? front : body, brightness),
+    };
+  });
+}
 
-export function DieFaces({ value }: { value?: number }) {
+const FACE_STYLES: CSSProperties[] = buildFaceStyles(EMBER, EMBER_BRIGHT);
+const MUTED_FACE_STYLES: CSSProperties[] = buildFaceStyles(MUTED, MUTED_BRIGHT);
+
+export function DieFaces({ value, muted = false }: { value?: number; muted?: boolean }) {
+  const styles = muted ? MUTED_FACE_STYLES : FACE_STYLES;
   return (
     <>
-      {FACE_STYLES.map((style, index) => (
+      {styles.map((style, index) => (
         <span key={index} className="absolute block" style={style}>
           {index === 0 && value !== undefined ? (
             <span
-              className="absolute font-display font-semibold text-parchment text-[9px]"
+              className={`absolute font-display font-semibold text-[9px] ${
+                muted ? "text-parchment-dim" : "text-parchment"
+              }`}
               style={{
                 left: "33%",
                 top: "50%",

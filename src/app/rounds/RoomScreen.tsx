@@ -211,7 +211,12 @@ export function RoomScreen({
         });
         sharedDiceRef.current = [
           ...sharedDiceRef.current,
-          { playerId: roll.playerId, value: roll.value, owesThrow: play },
+          {
+            playerId: roll.playerId,
+            value: roll.value,
+            discardedValue: roll.discardedValue,
+            owesThrow: play,
+          },
         ];
         changed = true;
       }
@@ -376,6 +381,11 @@ export function RoomScreen({
                   roundId={revealRoundId}
                   selfPlayerId={selfPlayerId}
                   ownRoll={viewer.layerZeroOwnRoll === null ? null : Number(viewer.layerZeroOwnRoll)}
+                  ownDiscardedRoll={
+                    viewer.layerZeroOwnDiscardedRoll === null
+                      ? null
+                      : Number(viewer.layerZeroOwnDiscardedRoll)
+                  }
                   hasOpenReactionWindow={reaction !== null}
                   participants={active ? revealParticipants : (heldReveal?.participants ?? [])}
                   die={die}

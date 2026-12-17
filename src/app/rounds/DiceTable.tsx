@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type DiceTableLayout, type DiceTableSlot, tableObstacles } from "@/lib/game/diceTable";
+import {
+  type DiceTableLayout,
+  type DiceTableSlot,
+  discardedSlotFor,
+  discardedTableObstacles,
+  tableObstacles,
+} from "@/lib/game/diceTable";
 import { deriveThrowTrack } from "@/lib/game/diceSeeds";
 import type { DiceObstacle } from "@/lib/game/dicePhysics";
 import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
@@ -13,6 +19,7 @@ import { DIE_SIZE_PX, DieFaces } from "./DieFaces";
 export type SharedDie = {
   readonly playerId: string;
   readonly value: number;
+  readonly discardedValue?: number | null;
   /** True while this client still owes the throw; false once it has played. */
   readonly owesThrow: boolean;
 };
@@ -49,6 +56,17 @@ export function DiceTable({
       ? deriveThrowTrack(roundId, 0, selfPlayerId, tableObstacles(layout, selfPlayerId))
       : null;
 
+  const selfDiscardedValue =
+    selfDie && selfDie.phase === "landed" && selfDie.discardedValue !== undefined
+      ? selfDie.discardedValue
+      : null;
+  const selfDiscardedSlot =
+    selfDiscardedValue !== null ? discardedSlotFor(layout, selfPlayerId) : null;
+  const selfDiscardedTrack =
+    selfDiscardedValue !== null && selfDiscardedSlot
+      ? deriveThrowTrack(roundId, 0, selfPlayerId, discardedTableObstacles(layout, selfPlayerId), 1)
+      : null;
+
   const shared = sharedDice
     .filter((die) => !(selfDie && die.playerId === selfPlayerId))
     .map((die) => ({ die, slot: slotByPlayerId.get(die.playerId) }))
@@ -63,26 +81,67 @@ export function DiceTable({
         // viewer's own die arrives through the shared batch — it must still be
         // the one die that can be dismissed.
         const isSelf = die.playerId === selfPlayerId;
+        const discSlot =
+          die.discardedValue != null ? discardedSlotFor(layout, die.playerId) : null;
         return (
-          <Slot key={die.playerId} slot={slot} layout={layout}>
-            {die.owesThrow && !reducedMotion ? (
-              <SharedDiePlayback
-                roundId={roundId}
-                playerId={die.playerId}
-                value={die.value}
-                obstacles={tableObstacles(layout, die.playerId)}
-                interactive={isSelf}
-                onDismiss={isSelf ? onDismiss : undefined}
-              />
-            ) : (
-              <SettledDie value={die.value} />
-            )}
-          </Slot>
+          <div key={die.playerId}>
+            {die.discardedValue != null && discSlot ? (
+              <Slot x={discSlot.x} y={discSlot.y} dieSizePx={discSlot.dieSizePx}>
+                {die.owesThrow && !reducedMotion ? (
+                  <SharedDiePlayback
+                    roundId={roundId}
+                    playerId={die.playerId}
+                    value={die.discardedValue}
+                    obstacles={discardedTableObstacles(layout, die.playerId)}
+                    dieIndex={1}
+                    muted
+                    interactive={isSelf}
+                    onDismiss={isSelf ? onDismiss : undefined}
+                  />
+                ) : (
+                  <SettledDie value={die.discardedValue} muted />
+                )}
+              </Slot>
+            ) : null}
+
+            <Slot x={slot.x} y={slot.y} dieSizePx={layout.dieSizePx}>
+              {die.owesThrow && !reducedMotion ? (
+                <SharedDiePlayback
+                  roundId={roundId}
+                  playerId={die.playerId}
+                  value={die.value}
+                  obstacles={tableObstacles(layout, die.playerId)}
+                  interactive={isSelf}
+                  onDismiss={isSelf ? onDismiss : undefined}
+                />
+              ) : (
+                <SettledDie value={die.value} />
+              )}
+            </Slot>
+          </div>
         );
       })}
 
+      {selfDiscardedSlot && selfDiscardedTrack && selfDie && selfDie.phase === "landed" && selfDiscardedValue !== null ? (
+        <Slot
+          x={selfDiscardedSlot.x}
+          y={selfDiscardedSlot.y}
+          dieSizePx={selfDiscardedSlot.dieSizePx}
+        >
+          <span className="pointer-events-auto block">
+            <AnimatedDie
+              state={{ phase: "landed", value: selfDiscardedValue, entrance: selfDie.entrance }}
+              track={selfDiscardedTrack}
+              onDismiss={onDismiss}
+              muted
+              fullFlightOnMount
+            />
+          </span>
+        </Slot>
+      ) : null}
+
       {selfSlot && selfDie && selfTrack ? (
-        <Slot slot={selfSlot} layout={layout}>
+        <Slot x={selfSlot.x} y={selfSlot.y} dieSizePx={layout.dieSizePx}>
           <span className="pointer-events-auto block">
             <AnimatedDie state={selfDie} track={selfTrack} onDismiss={onDismiss} />
           </span>
@@ -93,24 +152,26 @@ export function DiceTable({
 }
 
 function Slot({
-  slot,
-  layout,
+  x,
+  y,
+  dieSizePx,
   children,
 }: {
-  slot: DiceTableSlot;
-  layout: DiceTableLayout;
+  x: number;
+  y: number;
+  dieSizePx: number;
   children: React.ReactNode;
 }) {
-  const scale = layout.dieSizePx / DIE_SIZE_PX;
+  const scale = dieSizePx / DIE_SIZE_PX;
 
   return (
     <div
       className="absolute"
       style={{
-        left: slot.x - layout.dieSizePx / 2,
-        top: slot.y - layout.dieSizePx / 2,
-        width: layout.dieSizePx,
-        height: layout.dieSizePx,
+        left: x - dieSizePx / 2,
+        top: y - dieSizePx / 2,
+        width: dieSizePx,
+        height: dieSizePx,
       }}
     >
       <span
@@ -135,6 +196,8 @@ function SharedDiePlayback({
   playerId,
   value,
   obstacles,
+  dieIndex = 0,
+  muted = false,
   interactive,
   onDismiss,
 }: {
@@ -142,10 +205,12 @@ function SharedDiePlayback({
   playerId: string;
   value: number;
   obstacles: readonly DiceObstacle[];
+  dieIndex?: number;
+  muted?: boolean;
   interactive: boolean;
   onDismiss?: () => void;
 }) {
-  const track = deriveThrowTrack(roundId, 0, playerId, obstacles);
+  const track = deriveThrowTrack(roundId, 0, playerId, obstacles, dieIndex);
   const [landed, setLanded] = useState(false);
 
   useEffect(() => {
@@ -157,21 +222,22 @@ function SharedDiePlayback({
     <AnimatedDie
       state={landed ? { phase: "landed", value, entrance: "landing" } : { phase: "rolling" }}
       track={track}
+      muted={muted}
       interactive={interactive}
       onDismiss={onDismiss}
     />
   );
 }
 
-function SettledDie({ value }: { value: number }) {
+function SettledDie({ value, muted = false }: { value: number; muted?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className="relative block [perspective:220px]"
+      className={`relative block [perspective:220px] ${muted ? "opacity-70" : ""}`}
       style={{ width: DIE_SIZE_PX, height: DIE_SIZE_PX }}
     >
       <span className="absolute inset-0 block [transform-style:preserve-3d]">
-        <DieFaces value={value} />
+        <DieFaces value={value} muted={muted} />
       </span>
     </span>
   );

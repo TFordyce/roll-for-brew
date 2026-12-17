@@ -37,8 +37,8 @@ public sealed class ViewFixture
     public static RoundParticipantRow Participant(string player, Guid? round = null, DateTimeOffset? at = null, DateTimeOffset? excluded = null) =>
         new(round ?? RoundId, player, at ?? T0, excluded);
 
-    public static RollRow Roll(string player, int value, int layer = 0, Guid? round = null, int generation = 1) =>
-        new(round ?? RoundId, player, layer, value, "in_app", 0, T0.AddSeconds(30), null, false, generation);
+    public static RollRow Roll(string player, int value, int layer = 0, Guid? round = null, int generation = 1, int? discarded = null) =>
+        new(round ?? RoundId, player, layer, value, "in_app", 0, T0.AddSeconds(30), discarded, false, generation);
 
     public ViewFixture With(Func<ViewerReads, ViewerReads> reads) { Reads = reads(Reads); return this; }
     public ViewFixture WithExtras(Func<ViewExtras, ViewExtras> f) { Extras = f(Extras); return this; }

@@ -187,6 +187,39 @@ describe("dice reveal state machine (issue #603)", () => {
       phase: "rolling",
     });
   });
+
+  it("carries the discarded value for advantage and disadvantage rolls", () => {
+    const rolling = transitionDiceReveal(initialDiceRevealState, { type: "rollSubmitted" }, false);
+    const landed = transitionDiceReveal(
+      rolling,
+      { type: "rollResolved", value: 18, discardedValue: 5 },
+      false,
+    );
+
+    expect(landed).toEqual({
+      phase: "landed",
+      value: 18,
+      discardedValue: 5,
+      entrance: "landing",
+    });
+  });
+
+  it("picks up a late-arriving discarded value from the authoritative broadcast", () => {
+    const landed = transitionDiceReveal(
+      transitionDiceReveal(initialDiceRevealState, { type: "rollSubmitted" }, false),
+      { type: "rollResolved", value: 18 },
+      false,
+    );
+
+    expect(
+      transitionDiceReveal(landed, { type: "rollResolved", value: 18, discardedValue: 5 }, false),
+    ).toEqual({
+      phase: "landed",
+      value: 18,
+      discardedValue: 5,
+      entrance: "landing",
+    });
+  });
 });
 
 function Probe() {

@@ -27,8 +27,10 @@ public class RoomViewSecrecyTests
     public void Other_players_roll_values_never_appear_before_resolution()
     {
         var f = RolledRound("ann", ("ann", 5, 0), ("bob", 19, 0), ("cat", 20, 0));
+        f.Rolls[1] = Roll("bob", 19, 0, discarded: 11);
         var leaves = IntegerLeaves(JsonDocument.Parse(f.Json()).RootElement).ToList();
         Assert.DoesNotContain(19L, leaves);
+        Assert.DoesNotContain(11L, leaves);
         Assert.DoesNotContain(20L, leaves);
         Assert.Contains(5L, leaves);
     }

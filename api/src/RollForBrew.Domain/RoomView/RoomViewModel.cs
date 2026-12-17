@@ -54,6 +54,7 @@ public sealed record ViewerPart(
     bool IsTied,
     int? OwnRoll,
     int? LayerZeroOwnRoll,
+    int? LayerZeroOwnDiscardedRoll,
     bool IsExpectedToRoll,
     bool IsPlayersTurnToRoll,
     bool NeedsRollInput,
