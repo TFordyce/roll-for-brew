@@ -1,5 +1,4 @@
 using System.Text.Json;
-using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Liveness;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -289,12 +288,32 @@ public static class RoundQueries
             && ((JsonElement?)c.EffectParams).Text("picker") == "lowest_roller"
             && !c.Negated && c.TargetPlayerId is null && !c.CastInputs.Has("revolt_pick_abandoned"))];
 
+    /// <summary>Participants expected to roll in <paramref name="layer"/> of <paramref name="roundId"/>,
+    /// in ordinal order. At Layer 0, a payable Brew Debt leaves nobody rolling, and Roll-Exempt
+    /// participants are omitted (a counter only ends a Roll Exemption once Layer 0's window closes).</summary>
+    public static IReadOnlyList<string> ExpectedRollers(
+        RoundSnapshot s, Guid roundId, int layer, IReadOnlyList<ClrRow>? clr = null)
+    {
+        if (layer > 0)
+            return [.. s.RoundLayerParticipants
+                .Where(p => p.RoundId == roundId && p.Layer == layer && p.ExcludedAt is null)
+                .Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
+
+        if (BrewDebtDue(s, roundId) is not null) return [];
+
+        var exempt = RollExemptions(s, roundId, requireClosedWindowForCounters: true, clr)
+            .Select(e => e.PlayerId).ToHashSet();
+        return [.. s.RoundParticipants
+            .Where(p => p.RoundId == roundId && p.ExcludedAt is null && !exempt.Contains(p.PlayerId))
+            .Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>The Revolt Picker (lowest raw Layer-0 roller, ties by smallest player id), or null until
     /// every expected Layer-0 roller has rolled.</summary>
     public static string? RevoltPicker(RoundSnapshot s, Guid roundId, int? expectedRollerCount = null)
     {
         var rolls = s.Rolls.Where(r => r.RoundId == roundId && r.Layer == 0).ToList();
-        var expected = expectedRollerCount ?? LayerReadiness.Of(s, roundId, 0).ExpectedRollerIds.Count;
+        var expected = expectedRollerCount ?? ExpectedRollers(s, roundId, 0).Count;
         if (rolls.Count < expected) return null;
         return rolls.OrderBy(r => r.Value).ThenBy(r => r.PlayerId, StringComparer.Ordinal).FirstOrDefault()?.PlayerId;
     }

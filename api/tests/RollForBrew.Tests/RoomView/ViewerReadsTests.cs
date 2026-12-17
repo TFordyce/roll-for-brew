@@ -43,13 +43,10 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
         Assert.Equal(1, live[sc.EffectKettle]);   // 2 rounds, C played r1 since
         Assert.Null(live[sc.EffectCuppa]);
 
-        // Only polarised effects surface as roster badges.
-        var polarisedIds = loaded.Snapshot.SpellCards.Where(c => c.Polarity is not null).Select(c => c.Id).ToHashSet();
-        var expectedBadgeIds = ActiveEffects.AsOf(loaded.Snapshot, sc.R1, sc.Round2)
-            .Where(e => polarisedIds.Contains(e.CardId)).Select(e => e.Id).ToHashSet();
-        var badges = v.Room.Roster.SelectMany(r => r.EffectBadges).ToList();
-        Assert.Equal(expectedBadgeIds, badges.Select(b => b.EffectId).ToHashSet());
-        Assert.All(badges, b => Assert.Equal(live[b.EffectId], b.RoundsRemaining));
+        // Only polarised effects (Liquid Courage) surface as roster badges.
+        var badge = Assert.Single(v.Room.Roster.SelectMany(r => r.EffectBadges));
+        Assert.Equal((sc.EffectCourage, "Liquid Courage", "positive", 1),
+            (badge.EffectId, badge.CardName, badge.Polarity, badge.RoundsRemaining));
     }
 
     [Fact]
@@ -61,10 +58,9 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
         Assert.Equal(5, live[sc.EffectMark]);
         Assert.Equal(3, live[sc.EffectCourage]);
 
-        var polarisedIds = loaded.Snapshot.SpellCards.Where(c => c.Polarity is not null).Select(c => c.Id).ToHashSet();
-        var expectedBadgeIds = ActiveEffects.AsOf(loaded.Snapshot, sc.R0, sc.Round0)
-            .Where(e => polarisedIds.Contains(e.CardId)).Select(e => e.Id).ToHashSet();
-        Assert.Equal(expectedBadgeIds, v.Room.Roster.SelectMany(r => r.EffectBadges).Select(b => b.EffectId).ToHashSet());
+        var badge = Assert.Single(v.Room.Roster.SelectMany(r => r.EffectBadges));
+        Assert.Equal((sc.EffectCourage, "Liquid Courage", "positive", 3),
+            (badge.EffectId, badge.CardName, badge.Polarity, badge.RoundsRemaining));
         Assert.Equal(["Lucky Sip"], (await sc.Project(sc.D, sc.R0)).View.Viewer.HeldCards.Select(c => c.CardName));
     }
 

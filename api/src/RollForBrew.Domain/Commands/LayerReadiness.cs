@@ -48,7 +48,7 @@ public static class LayerReadiness
         var rolled = s.Rolls.Where(r => r.RoundId == roundId && r.Layer == layer)
             .OrderBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
         var clr = layer == 0 ? RoundQueries.CastLogResolution(s, roundId) : [];
-        var expected = ExpectedRollers(s, roundId, layer, clr);
+        var expected = RoundQueries.ExpectedRollers(s, roundId, layer, clr);
 
         var holds = new List<LayerHold>();
         if (layer == 0)
@@ -89,22 +89,4 @@ public static class LayerReadiness
 
     private static List<string> Casters(IEnumerable<SpellCastRow> casts) =>
         [.. casts.Select(c => c.CasterId).Distinct().Order(StringComparer.Ordinal)];
-
-    private static IReadOnlyList<string> ExpectedRollers(RoundSnapshot s, Guid roundId, int layer, IReadOnlyList<ClrRow> clr)
-    {
-        if (layer > 0)
-            return [.. s.RoundLayerParticipants
-                .Where(p => p.RoundId == roundId && p.Layer == layer && p.ExcludedAt is null)
-                .Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
-
-        if (RoundQueries.BrewDebtDue(s, roundId) is not null) return [];
-
-        // A counter can itself be countered until the window closes, so a countered exemption
-        // only ends once it has: the caster rolls late from then on.
-        var exempt = RoundQueries.RollExemptions(s, roundId, requireClosedWindowForCounters: true, clr)
-            .Select(e => e.PlayerId).ToHashSet();
-        return [.. s.RoundParticipants
-            .Where(p => p.RoundId == roundId && p.ExcludedAt is null && !exempt.Contains(p.PlayerId))
-            .Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
-    }
 }

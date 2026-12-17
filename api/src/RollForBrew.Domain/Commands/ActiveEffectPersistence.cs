@@ -43,7 +43,7 @@ public static class ActiveEffectPersistence
 
             var blocked = candidates.Any(e =>
                 e.TargetPlayerId == targetPlayerId && e.EffectKind == "ward"
-                && WardWardsWard(e.EffectParams, effectParams)
+                && WardRules.Overlaps(e.EffectParams, effectParams)
                 && (pending.Cast(e.SourceCastId) is not { } wc
                     || source is null
                     || wc.RoundId != newRound
@@ -55,10 +55,6 @@ public static class ActiveEffectPersistence
             roomId, targetPlayerId, casterId, sourceCastId, cardId, effectKind!,
             effectParams is { } ep ? ep.GetRawText() : "null", duration, effectParams.Flag("undispellable"));
     }
-
-    /// <summary>_rr_ward_wards_ward: the earlier ward's domain and polarity sets each share a value with the later one's.</summary>
-    public static bool WardWardsWard(JsonElement? earlier, JsonElement? later) =>
-        WardRules.Overlaps(earlier, later);
 
     /// <summary>_fan_out_table_placeholder_casts: each TABLE or ALL_OTHER_PLAYERS placeholder of the round
     /// (of one card instance, when given) becomes one targeted row per round participant (all but the caster
