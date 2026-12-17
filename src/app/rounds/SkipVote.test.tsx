@@ -9,8 +9,6 @@ vi.mock("@/app/rounds/actions", () => ({
   castReactionSpellCardAction: vi.fn(),
   spendCourageTokenAction: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/lib/supabase/useRoomChannel", () => ({ useRoomChannel: vi.fn() }));
 
 const { SkipVote } = await import("./SkipVote");
 const { ReactionBanner } = await import("./ReactionBanner");
@@ -61,7 +59,6 @@ describe("SkipVote (issue #411)", () => {
 
 describe("ReactionBanner with a Skip vote (issue #411)", () => {
   const base = {
-    roomId: "room",
     roundId: "r1",
     selfPlayerId: "me",
     heldReactionCard: null,
@@ -102,7 +99,6 @@ describe("ReactionBanner with a Skip vote (issue #411)", () => {
 
 describe("ReactionBanner with a Courage Token (issue #439)", () => {
   const base = {
-    roomId: "room",
     roundId: "r1",
     selfPlayerId: "me",
     heldReactionCard: null,
@@ -143,7 +139,6 @@ describe("ReactionBanner with a Courage Token (issue #439)", () => {
 
 describe("ReactionBanner with no legal target (issue #591)", () => {
   const base = {
-    roomId: "room",
     roundId: "r1",
     selfPlayerId: "me",
     stack: [],
@@ -209,7 +204,6 @@ describe("ReactionBanner with no legal target (issue #591)", () => {
 
 describe("ReactionBanner with Tea-tally Spent (issue #342)", () => {
   const base = {
-    roomId: "room",
     roundId: "r1",
     selfPlayerId: "me",
     stack: [],
