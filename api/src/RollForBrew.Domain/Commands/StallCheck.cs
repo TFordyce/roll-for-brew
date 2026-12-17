@@ -187,12 +187,7 @@ public sealed class StallEnforcement(Guid roundId, OpenWindow? lockedWindow, IDi
     /// <summary>The raw, unsigned total of the cast's dice, as resolve_stalled_pending_spell_dice rolled it.</summary>
     private int Roll(RoundSnapshot s, Guid castId)
     {
-        var spec = ((System.Text.Json.JsonElement?)s.SpellCasts.First(c => c.Id == castId).EffectParams).Text("dice") ?? "";
-        var m = System.Text.RegularExpressions.Regex.Match(spec, @"^(\d+)d(\d+)$");
-        if (!m.Success) throw new InvalidOperationException($"stall: bad dice spec on cast {castId}");
-        var (count, sides) = (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
-        var total = 0;
-        for (var i = 0; i < count; i++) total += dice.Roll(sides);
-        return total;
+        var spec = ((System.Text.Json.JsonElement?)s.SpellCasts.First(c => c.Id == castId).EffectParams).Text("dice");
+        return DiceSpec.Parse(spec, $"stall: cast {castId}").Roll(dice);
     }
 }

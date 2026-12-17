@@ -1,84 +1,94 @@
 using System.Text.Json;
-using RollForBrew.Api.Problems;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Liveness;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.RoomView;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Tests.RoomView;
 
-/// <summary>#665: the viewer's reads the room view used to get from 15 SQL functions, pinned on
-/// <see cref="ViewerReadsScenario"/>. Until the drop, <see cref="ViewerReadsSqlParityTests"/> also
-/// checks them against those functions.</summary>
+/// <summary>End-to-end projection tests against <see cref="ViewerReadsScenario"/> through
+/// <see cref="RoomViewProjector.Project"/>.</summary>
 public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerReadsScenario>
 {
     [Fact]
     public async Task Hand_is_held_first_then_pending_swap_with_a_sole_effect_kind()
     {
-        var (_, r) = await sc.CSharp(sc.A, sc.R1);
-        Assert.Equal(["Greater Detox", "Lesser Detox"], r.HeldCards.Select(c => c.CardName));
-        Assert.Equal(["held", "pending_swap"], r.HeldCards.Select(c => c.Location));
-        Assert.All(r.HeldCards, c => Assert.Equal("dispel", c.EffectKind));
-        Assert.Equal(sc.HeldA, r.HeldCards[0].InstanceId);
-        Assert.NotNull(r.HeldCards[0].Edition);
+        var (_, _, v) = await sc.Project(sc.A, sc.R1);
+        Assert.Equal(["Greater Detox", "Lesser Detox"], v.Viewer.HeldCards.Select(c => c.CardName));
+        Assert.Equal(["held", "pending_swap"], v.Viewer.HeldCards.Select(c => c.Location));
+        Assert.All(v.Viewer.HeldCards, c => Assert.Equal("dispel", c.EffectKind));
+        Assert.Equal(sc.HeldA, v.Viewer.HeldCards[0].InstanceId);
+        Assert.NotNull(v.Viewer.HeldCards[0].Edition);
     }
 
     [Fact]
     public async Task Pending_draw_is_the_oldest_of_a_resolved_round_with_the_rest_counted()
     {
-        var (_, r) = await sc.CSharp(sc.A, sc.R1);
-        Assert.Equal(new PendingSpellDrawRow(sc.Round0, "nat1", 1), r.PendingSpellDraw);
-        Assert.Null((await sc.CSharp(sc.B, sc.R1)).Reads.PendingSpellDraw);
+        var (_, _, v) = await sc.Project(sc.A, sc.R1);
+        var draw = v.Viewer.PendingSpellDraw!;
+        Assert.Equal((sc.Round0, "nat1", 1), (draw.RoundId, draw.Trigger, draw.OtherCount));
+        Assert.Null((await sc.Project(sc.B, sc.R1)).View.Viewer.PendingSpellDraw);
     }
 
     [Fact]
     public async Task Badges_carry_in_with_the_rounds_each_target_has_left()
     {
-        var (_, r) = await sc.CSharp(sc.B, sc.R1);
-        var left = r.EffectBadges.ToDictionary(b => b.EffectId, b => b.RoundsRemaining);
-        Assert.Equal(4, left.Count);
-        Assert.Equal(4, left[sc.EffectMark]);     // after-cast 5, B played r1 since
-        Assert.Equal(1, left[sc.EffectCourage]);  // from-cast 3, A played r0 and r1
-        Assert.Equal(1, left[sc.EffectKettle]);   // 2 rounds, C played r1 since
-        Assert.Null(left[sc.EffectCuppa]);
-        Assert.Equal([sc.EffectMark, sc.EffectCourage, sc.EffectKettle, sc.EffectCuppa], r.EffectBadges.Select(b => b.EffectId));
+        var (_, loaded, v) = await sc.Project(sc.B, sc.R1);
+        var live = ActiveEffects.AsOf(loaded.Snapshot, sc.R1, sc.Round2).ToDictionary(e => e.Id, e => e.RoundsRemaining);
+        Assert.Equal(4, live.Count);
+        Assert.Equal(4, live[sc.EffectMark]);     // after-cast 5, B played r1 since
+        Assert.Equal(1, live[sc.EffectCourage]);  // from-cast 3, A played r0 and r1
+        Assert.Equal(1, live[sc.EffectKettle]);   // 2 rounds, C played r1 since
+        Assert.Null(live[sc.EffectCuppa]);
+
+        // Only polarised effects (Liquid Courage) surface as roster badges.
+        var badge = Assert.Single(v.Room.Roster.SelectMany(r => r.EffectBadges));
+        Assert.Equal((sc.EffectCourage, "Liquid Courage", "positive", 1),
+            (badge.EffectId, badge.CardName, badge.Polarity, badge.RoundsRemaining));
     }
 
     [Fact]
     public async Task Badges_as_of_yesterdays_last_round_in_the_idle_room()
     {
-        var (_, r) = await sc.CSharp(sc.B, sc.R0);
-        Assert.Equal([sc.EffectMark, sc.EffectCourage], r.EffectBadges.Select(b => b.EffectId));
-        Assert.Equal([5, 3], r.EffectBadges.Select(b => b.RoundsRemaining));
-        Assert.Equal(["Lucky Sip"], (await sc.CSharp(sc.D, sc.R0)).Reads.HeldCards.Select(c => c.CardName));
+        var (_, loaded, v) = await sc.Project(sc.B, sc.R0);
+        var live = ActiveEffects.AsOf(loaded.Snapshot, sc.R0, sc.Round0).ToDictionary(e => e.Id, e => e.RoundsRemaining);
+        Assert.Equal(2, live.Count);
+        Assert.Equal(5, live[sc.EffectMark]);
+        Assert.Equal(3, live[sc.EffectCourage]);
+
+        var badge = Assert.Single(v.Room.Roster.SelectMany(r => r.EffectBadges));
+        Assert.Equal((sc.EffectCourage, "Liquid Courage", "positive", 3),
+            (badge.EffectId, badge.CardName, badge.Polarity, badge.RoundsRemaining));
+        Assert.Equal(["Lucky Sip"], (await sc.Project(sc.D, sc.R0)).View.Viewer.HeldCards.Select(c => c.CardName));
     }
 
     [Fact]
     public async Task A_viewer_who_is_not_a_player_in_the_room_is_refused()
     {
-        var e = await Assert.ThrowsAsync<ProblemException>(() => sc.CSharp(sc.E, sc.R1));
+        var e = await Assert.ThrowsAsync<CommandRefusal>(() => sc.Project(sc.E, sc.R1));
         Assert.Equal("not_room_member", e.Code);
         // An admin is not a player in a normal room either.
-        await Assert.ThrowsAsync<ProblemException>(() => sc.CSharp(sc.F, sc.R1));
+        await Assert.ThrowsAsync<CommandRefusal>(() => sc.Project(sc.F, sc.R1));
     }
 
     [Fact]
     public async Task An_admin_may_read_the_test_room_and_acting_as_reads_the_puppets_hand()
     {
         await sc.SetActingAs(sc.F, null);
-        var (asSelf, own) = await sc.CSharp(sc.F, sc.TestRoom);
+        var (asSelf, _, own) = await sc.Project(sc.F, sc.TestRoom);
         Assert.Equal(sc.F.PlayerId, asSelf);
-        Assert.Empty(own.HeldCards);
+        Assert.Empty(own.Viewer.HeldCards);
 
         await sc.SetActingAs(sc.F, sc.A);
         try
         {
-            var (asA, puppet) = await sc.CSharp(sc.F, sc.TestRoom);
+            var (asA, _, puppet) = await sc.Project(sc.F, sc.TestRoom);
             Assert.Equal(sc.A.PlayerId, asA);
-            Assert.Equal(["Greater Detox", "Lesser Detox"], puppet.HeldCards.Select(c => c.CardName));
+            Assert.Equal(["Greater Detox", "Lesser Detox"], puppet.Viewer.HeldCards.Select(c => c.CardName));
             // The pending draw is always the real caller's (get_my_pending_spell_draw took no room).
-            Assert.Null(puppet.PendingSpellDraw);
+            Assert.Null(puppet.Viewer.PendingSpellDraw);
         }
         finally { await sc.SetActingAs(sc.F, null); }
     }
@@ -86,65 +96,76 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
     [Fact]
     public async Task Pending_dice_are_the_unrolled_dice_cast_on_the_viewer_oldest_first()
     {
-        var (_, r) = await sc.CSharp(sc.A, sc.R1);
-        Assert.Equal([sc.CastCold, sc.CastSpend], r.PendingDice.Select(d => d.CastId));
-        Assert.Equal(["Cold Tea", "Liquid Courage"], r.PendingDice.Select(d => d.CardName));
-        Assert.Equal(["1d4", "1d6"], r.PendingDice.Select(d => d.Dice));
+        var (_, _, v) = await sc.Project(sc.A, sc.R1);
+        Assert.Equal([sc.CastCold, sc.CastSpend], v.Viewer.PendingSpellDice.Select(d => d.CastId));
+        Assert.Equal(["Cold Tea", "Liquid Courage"], v.Viewer.PendingSpellDice.Select(d => d.CardName));
+        Assert.Equal(["1d4", "1d6"], v.Viewer.PendingSpellDice.Select(d => d.Dice));
     }
 
     [Fact]
     public async Task Dispel_holder_sees_the_dispellable_tiers_but_never_an_undispellable_effect()
     {
-        var (_, r) = await sc.CSharp(sc.A, sc.R1);
-        Assert.Equal([sc.EffectMark, sc.EffectCourage, sc.EffectKettle], r.Dispellable.Select(d => d.EffectId));
-        Assert.Equal(sc.B.PlayerId, r.Dispellable[0].TargetDisplayName);
-        Assert.Empty((await sc.CSharp(sc.B, sc.R1)).Reads.Dispellable);
+        var (_, _, v) = await sc.Project(sc.A, sc.R1);
+        Assert.Equal([sc.EffectMark, sc.EffectCourage, sc.EffectKettle], v.Viewer.DispellableEffects.Select(d => d.EffectId));
+        Assert.Equal(sc.B.PlayerId, v.Viewer.DispellableEffects[0].TargetDisplayName);
+        Assert.Empty((await sc.Project(sc.B, sc.R1)).View.Viewer.DispellableEffects);
     }
 
     [Fact]
-    public async Task Heist_targets_are_the_other_players_holding_a_card()
+    public async Task Heist_targets_are_the_other_players_holding_a_card_while_action_window_is_open()
     {
-        Assert.Equal(new[] { sc.A.PlayerId, sc.C.PlayerId }.Order(StringComparer.Ordinal),
-            (await sc.CSharp(sc.B, sc.R1)).Reads.HeistTargetIds);
-        Assert.Empty((await sc.CSharp(sc.A, sc.R1)).Reads.HeistTargetIds);
+        var (_, loaded, closedView) = await sc.Project(sc.B, sc.R1);
+        // Round2 is closed and B is not compelled, so the Action cast window is closed.
+        Assert.Empty(closedView.Viewer.HeistTargetIds);
+
+        // When the round is open, Tea Heist reveals the other participants holding a card.
+        var openSnapshot = loaded.Snapshot with
+        {
+            Rounds = [.. loaded.Snapshot.Rounds.Select(r => r.Id == sc.Round2 ? r with { Status = "open", ClosedAt = null } : r)],
+        };
+        var openView = RoomViewProjector.Project(openSnapshot, loaded.Version, sc.B.PlayerId, loaded.Extras);
+        Assert.Equal(new[] { sc.A.PlayerId, sc.C.PlayerId }.Order(StringComparer.Ordinal), openView.Viewer.HeistTargetIds);
+        Assert.Empty((await sc.Project(sc.A, sc.R1)).View.Viewer.HeistTargetIds);
     }
 
     [Fact]
     public async Task Last_drip_passes_over_the_absent_and_the_exempt()
     {
-        var drip = (await sc.CSharp(sc.C, sc.R1)).Reads.LastDripPreview;
+        var drip = (await sc.Project(sc.C, sc.R1)).View.Viewer.LastDripPreview;
         Assert.NotNull(drip);
         Assert.Equal(sc.B.PlayerId, drip.TargetPlayerId);
         Assert.Null(drip.Reason);
         Assert.Equal([new PassedOverRow(sc.D.PlayerId, "absent"), new PassedOverRow(sc.C.PlayerId, "roll_exempt")], drip.PassedOver);
-        Assert.Null((await sc.CSharp(sc.A, sc.R1)).Reads.LastDripPreview);
+        Assert.Null((await sc.Project(sc.A, sc.R1)).View.Viewer.LastDripPreview);
     }
 
     [Fact]
     public async Task Pending_casts_compulsions_and_the_revolt_picker()
     {
-        var (_, c) = await sc.CSharp(sc.C, sc.R1);
-        Assert.Equal([new PendingCastRow(sc.CastYork, "Yorkshire Terror", "OPPONENT")], c.PendingCasts);
-        Assert.Equal(new CompelledCastRow("A", "Last Drip", sc.B.PlayerId), c.CompelledCast);
-        Assert.Equal(new[] { sc.A.PlayerId, sc.C.PlayerId }.Order(StringComparer.Ordinal), c.CompelledStep!.WaitingOn);
-        Assert.Null(c.CompelledStep.EndedAt);
-        Assert.Equal(sc.A.PlayerId, c.RevoltPickerId);
+        var (_, _, c) = await sc.Project(sc.C, sc.R1);
+        Assert.Equal([new PendingCastRow(sc.CastYork, "Yorkshire Terror", "OPPONENT")], c.Viewer.PendingCasts);
+        Assert.Equal(new CompelledCastRow("A", "Last Drip", sc.B.PlayerId), c.Viewer.CompelledCast!.Mine);
+        Assert.Equal([sc.A.PlayerId], c.Viewer.CompelledCast.WaitingOnOthers);
+        Assert.Null(c.Viewer.CompelledCast.StepEndedAt);
+        Assert.Equal(sc.A.PlayerId, c.Viewer.TeaPartyRevoltPickerId);
 
-        var (_, a) = await sc.CSharp(sc.A, sc.R1);
-        Assert.Equal(new CompelledCastRow("A", "Greater Detox", sc.B.PlayerId), a.CompelledCast);
-        Assert.Empty(a.PendingCasts);
+        var (_, _, a) = await sc.Project(sc.A, sc.R1);
+        Assert.Equal(new CompelledCastRow("A", "Greater Detox", sc.B.PlayerId), a.Viewer.CompelledCast!.Mine);
+        Assert.Equal([sc.C.PlayerId], a.Viewer.CompelledCast.WaitingOnOthers);
+        Assert.Empty(a.Viewer.PendingCasts);
     }
 
     [Fact]
     public async Task Reaction_stack_courage_tokens_expected_rollers_and_the_closed_window()
     {
-        var (_, a) = await sc.CSharp(sc.A, sc.R1);
-        Assert.Equal([sc.CastBrewm, sc.CastMilk], a.ReactionStack.Select(s => s.CastId));
-        Assert.Equal([sc.B.PlayerId, sc.A.PlayerId], a.ReactionStack.Select(s => s.CasterName));
-        Assert.Equal([new CourageTokenRow(sc.EffectCourage, sc.D.PlayerId, sc.D.PlayerId, "1d6")], a.CourageTokens);
-        Assert.Equal(new[] { sc.A.PlayerId, sc.B.PlayerId }.Order(StringComparer.Ordinal), a.ExpectedRollerIds.Order(StringComparer.Ordinal));
-        Assert.NotNull(a.LayerZeroWindowClosedAt);
-        Assert.Empty((await sc.CSharp(sc.B, sc.R1)).Reads.CourageTokens);
+        var (_, loaded, a) = await sc.Project(sc.A, sc.R1);
+        Assert.Equal([sc.CastBrewm, sc.CastMilk], a.Viewer.Reaction!.Stack.Select(s => s.CastId));
+        Assert.Equal([sc.B.PlayerId, sc.A.PlayerId], a.Viewer.Reaction.Stack.Select(s => s.CasterName));
+        Assert.Equal([new CourageTokenRow(sc.EffectCourage, sc.D.PlayerId, sc.D.PlayerId, "1d6")], a.Viewer.Reaction.CourageTokens);
+        Assert.Equal(new[] { sc.A.PlayerId, sc.B.PlayerId }.Order(StringComparer.Ordinal),
+            LayerReadiness.Of(loaded.Snapshot, sc.Round2, 0).ExpectedRollerIds.Order(StringComparer.Ordinal));
+        Assert.NotNull(StallCheck.LayerZeroWindowClosedAt(loaded.Snapshot, sc.Round2));
+        Assert.Empty((await sc.Project(sc.B, sc.R1)).View.Viewer.Reaction!.CourageTokens);
     }
 
     [Fact]
@@ -153,13 +174,11 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
         await sc.SetActingAs(sc.F, sc.A);
         try
         {
-            var (_, r) = await sc.CSharp(sc.F, sc.TestRoom);
-            Assert.Empty(r.PendingCasts);
-            Assert.Null(r.CompelledCast);
-            Assert.Null(r.CompelledStep);
-            Assert.Empty(r.ReactionStack);
-            Assert.Empty(r.ExpectedRollerIds);
-            Assert.Null(r.LayerZeroWindowClosedAt);
+            var (_, _, r) = await sc.Project(sc.F, sc.TestRoom);
+            Assert.Empty(r.Viewer.PendingCasts);
+            Assert.Null(r.Viewer.CompelledCast);
+            Assert.Null(r.Viewer.Reaction);
+            Assert.Empty(r.Room.ActiveRound!.ExpectedRollerIds);
         }
         finally { await sc.SetActingAs(sc.F, null); }
     }
@@ -196,7 +215,8 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
         ];
 
         string[] playerIds = ["p-a", "p-b", "p-c"];
-        PlayerInfo[] players = [.. playerIds.Select(p => new PlayerInfo(p, p, $"{p}@x.test", null, false))];
+        var extras = new ViewExtras([.. playerIds.Select(p => new PlayerInfo(p, p, $"{p}@x.test", null, false))],
+            null, null, [], null, null);
 
         RoundSnapshot MakeSnapshot(string status, IReadOnlyList<SpellCastRow> casts, IReadOnlyList<DeckInstanceRow> deck) =>
             new(roomId, now, [new RoomRow(roomId, false)],
@@ -234,7 +254,7 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
             .OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq }).ToList();
 
         var afterClosePlaceholdersOnly = MakeSnapshot("closed", [.. placeholderCasts, .. fannedOut], placeholderDeck);
-        Assert.Empty(ViewerReadsBuilder.Build(afterClosePlaceholdersOnly, "p-a", false, players, null).PendingCasts);
+        Assert.Empty(RoomViewProjector.Project(afterClosePlaceholdersOnly, 1, "p-a", extras).Viewer.PendingCasts);
 
         // Genuine deferred single-target casts remain visible alongside the ignored placeholders.
         var (oppCasts, oppDeck) = CastPreRoll(yorkshire);
@@ -246,7 +266,7 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
             [.. placeholderCasts, .. fannedOut, .. oppCasts, .. playerCasts, .. wild6Casts],
             [.. placeholderDeck, oppDeck, playerDeck, wild6Deck]);
 
-        var pending = ViewerReadsBuilder.Build(mixed, "p-a", false, players, null).PendingCasts;
+        var pending = RoomViewProjector.Project(mixed, 1, "p-a", extras).Viewer.PendingCasts;
         Assert.Equal(
         [
             new PendingCastRow(oppCasts[0].Id, "Yorkshire Terror", "OPPONENT"),

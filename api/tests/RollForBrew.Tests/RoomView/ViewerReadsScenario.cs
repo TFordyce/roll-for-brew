@@ -172,13 +172,13 @@ public sealed class ViewerReadsScenario : IAsyncLifetime
     public Task SetActingAs(TestUser admin, TestUser? target) =>
         Db.Execute($"update public.admin_acting_as set acting_as_player_id = {(target is null ? "null" : $"'{target.PlayerId}'")} where admin_player_id = '{admin.PlayerId}'");
 
-    /// <summary>The viewer's reads as the API loads them, without the reaction-window reads
-    /// (ported at #558, not here).</summary>
-    public async Task<(string Viewer, ViewerReads Reads)> CSharp(TestUser caller, Guid room)
+    /// <summary>The projected room view as the API loads and projects it.</summary>
+    public async Task<(string Viewer, LoadedRoomView Loaded, RoomViewResponse View)> Project(TestUser caller, Guid room)
     {
         await using var ds = RoomStore.BuildDataSource(Db.ApiConnectionString);
-        var input = await new RoomStore(ds).Read(caller.Caller, s => s.LoadView(room));
-        return (input!.ViewerId, input.Reads with { ReactionWindow = null, ReactionPendingPlayers = [], SkipVote = null });
+        var loaded = (await new RoomStore(ds).Read(caller.Caller, s => s.LoadView(room)))!;
+        var view = RoomViewProjector.Project(loaded.Snapshot, loaded.Version, loaded.ViewerId, loaded.Extras);
+        return (loaded.ViewerId, loaded, view);
     }
 
     public async Task DisposeAsync() => await Db.DisposeAsync();

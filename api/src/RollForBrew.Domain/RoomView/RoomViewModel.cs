@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace RollForBrew.Domain.RoomView;
 
 
@@ -82,6 +80,30 @@ public sealed record ViewerPart(
     ReactionView? Reaction,
     PendingReplayView? PendingRoundReplay,
     Panels Panels);
+
+public sealed record HeldCard(Guid InstanceId, string Location, string CardName, string CastingTime, string Target,
+    string Tier, string EffectText, string? EffectKind, string Edition);
+
+public sealed record PendingCastRow(Guid CastId, string CardName, string Target);
+
+public sealed record PendingDieRow(Guid CastId, string CardName, string Dice);
+
+public sealed record CompelledCastRow(string CastingTime, string CardName, string BrewmageddonCasterId);
+
+public sealed record DispellableRow(Guid EffectId, string TargetPlayerId, string TargetDisplayName, string CardName, string Tier);
+
+public sealed record PassedOverRow(string PlayerId, string Reason);
+
+public sealed record LastDripPreviewRow(string? TargetPlayerId, string? Reason, IReadOnlyList<PassedOverRow>? PassedOver);
+
+public sealed record ReactionStackRow(Guid CastId, string CardName, string CasterId, string CasterName, string TargetStamp,
+    bool Negated, Guid? ParentCastId, long Seq);
+
+public sealed record PendingPlayerRow(string PlayerId, string DisplayName);
+
+public sealed record SkipVoteRow(DateTimeOffset PollRoundStartedAt, int Votes, int Threshold, bool HasVoted, bool CanVote, bool WaitedOn);
+
+public sealed record CourageTokenRow(Guid EffectId, string GiverPlayerId, string GiverDisplayName, string Dice);
 
 public sealed record MenuEntryView(string PlayerId, string DrinkType, string? Milk, string? Sugar, bool Decaf, bool NoPreferenceSet);
 

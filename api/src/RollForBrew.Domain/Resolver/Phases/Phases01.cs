@@ -50,8 +50,8 @@ internal sealed class RollExemptionPhase : EvalPhase
     public override void Run(EvalContext ctx)
     {
         var clr = Rules.CastLogResolution(ctx);
-        foreach (var ex in Rules.RollExemptions(ctx, clr).OrderBy(e => e.Player, StringComparer.Ordinal))
-            ctx.Emit("roll_exemption", new SourceCast(ex.CastId, null, ex.CardName, ex.Player), ex.Player,
+        foreach (var ex in Rules.RollExemptions(ctx, clr).OrderBy(e => e.PlayerId, StringComparer.Ordinal))
+            ctx.Emit("roll_exemption", new SourceCast(ex.CastId, null, ex.CardName, ex.PlayerId), ex.PlayerId,
                 TraceValue.Status("rolls"), TraceValue.Status("skipped"));
     }
 }
@@ -280,19 +280,7 @@ internal sealed class Phase2WardProjection : EvalPhase
     public override string Id => "2";
     public override void Run(EvalContext ctx)
     {
-        ctx.WardMap.Clear();
-        foreach (var g in ctx.LiveEffects.Where(e => e.EffectKind == "ward" && ctx.Players.Contains(e.TargetPlayerId)).GroupBy(e => e.TargetPlayerId))
-        {
-            var wards = new List<Ward>();
-            foreach (var sae in g.OrderBy(e => e.CreatedAt))
-            {
-                if (ctx.Card(sae.CardId) is not { } card) continue;
-                var wc = ctx.AllCasts.GetValueOrDefault(sae.SourceCastId);
-                JsonElement? p = sae.EffectParams;
-                wards.Add(new Ward(p.Get("domain"), p.Get("polarity"), p.Flag("block_earned_modifier"),
-                    wc is not null && wc.RoundId == ctx.RoundId ? wc.Seq : null, sae.SourceCastId, card.Name));
-            }
-            if (wards.Count > 0) ctx.WardMap[g.Key] = wards;
-        }
+        ctx.WardEffects.Clear();
+        ctx.WardEffects.AddRange(ctx.LiveEffects.Where(e => e.EffectKind == "ward" && ctx.Players.Contains(e.TargetPlayerId)));
     }
 }

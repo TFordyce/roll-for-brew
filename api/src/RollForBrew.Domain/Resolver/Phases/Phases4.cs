@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Resolver.Phases;
@@ -101,7 +102,7 @@ internal sealed class Phase4aModifiers : EvalPhase
 
     private bool WardBlocks(EvalContext ctx, ModEffect el, string target, long? ord, string caster)
     {
-        if (!ctx.WardMap.ContainsKey(target)) return false;
+        if (ctx.WardEffects.Count == 0) return false;
         var idx = ctx.Players.IndexOf(target);
         var hit = Rules.WardHit(ctx, target, "modifier", Rules.ElPolarity(el, ctx.Base[idx]), ord);
         if (hit is null) return false;
@@ -110,7 +111,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         var wbAfter = Rules.Compose(wbBefore, [el]);
         var extras = new List<(string, object?)>
         {
-            ("blocked_cast_id", el.CastId), ("ward_cast_id", hit.WardCastId), ("ward_card_name", hit.WardCardName),
+            ("blocked_cast_id", el.CastId), ("ward_cast_id", hit.CastId), ("ward_card_name", hit.CardName),
             ("target", target), ("would_be_before", wbBefore), ("would_be_after", wbAfter), ("outcome", "blocked"),
         };
         if (el.Backfire) extras.Add(("backfire", true));
@@ -183,7 +184,7 @@ internal sealed class Phase4cLowestGainsHighest : EvalPhase
             if (hit is not null)
             {
                 ctx.Emit("warded", src, pid, TraceValue.Modifier(ctx.Composed[i]), TraceValue.Modifier(ctx.Composed[i]),
-                    ("blocked_cast_id", cast.Id), ("ward_cast_id", hit.WardCastId), ("ward_card_name", hit.WardCardName),
+                    ("blocked_cast_id", cast.Id), ("ward_cast_id", hit.CastId), ("ward_card_name", hit.CardName),
                     ("target", pid), ("would_be_before", ctx.Composed[i]), ("would_be_after", highComposed), ("outcome", "blocked"));
                 continue;
             }
@@ -232,10 +233,10 @@ internal sealed class Phase4bPreBitterLeech : EvalPhase
                          && t.CastInputs.Flag("bitter_leech_tick") && t.Generation == ctx.Gen))
                 t.Negated = true;
 
-            var before = Rules.BaseModifier(ctx, victim) + Rules.SpellModifierDelta(ctx, victim, ctx.RoundId);
+            var before = RoundQueries.BaseModifier(ctx.S, ctx.RoomId, victim) + RoundQueries.SpellModifierDelta(ctx.S, ctx.RoomId, victim, ctx.RoundId);
             ctx.Emit("warded", new SourceCast(null, null, "Bitter Leech", null), victim,
                 TraceValue.Modifier(before), TraceValue.Modifier(before),
-                ("blocked_cast_id", null), ("ward_cast_id", ward.WardCastId), ("ward_card_name", ward.WardCardName),
+                ("blocked_cast_id", null), ("ward_cast_id", ward.CastId), ("ward_card_name", ward.CardName),
                 ("target", victim), ("would_be_before", before), ("would_be_after", before - 1), ("outcome", "blocked"));
         }
     }
@@ -269,7 +270,7 @@ internal sealed class Phase4bPersistentModifiers : EvalPhase
 
         foreach (var pid in targets)
         {
-            var running = Rules.BaseModifier(ctx, pid) + Rules.SpellModifierDelta(ctx, pid, ctx.RoundId);
+            var running = RoundQueries.BaseModifier(ctx.S, ctx.RoomId, pid) + RoundQueries.SpellModifierDelta(ctx.S, ctx.RoomId, pid, ctx.RoundId);
             foreach (var c in ctx.Casts.Where(c => c.TargetPlayerId == pid && c.EffectKind is not null && Kinds.Contains(c.EffectKind)
                          && !c.Negated && ((JsonElement?)c.EffectParams).Has("delta") && c.Generation == ctx.Gen))
             {
