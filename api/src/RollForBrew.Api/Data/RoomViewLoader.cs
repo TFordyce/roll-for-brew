@@ -6,35 +6,27 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Api.Data;
 
+public sealed record LoadedRoomView(RoundSnapshot Snapshot, long Version, string ViewerId, ViewExtras Extras);
+
 public static class RoomViewLoader
 {
-    public static async Task<RoomViewInput?> LoadView(this StoreSession session, Guid roomId, CancellationToken ct = default)
+    public static async Task<LoadedRoomView?> LoadView(this StoreSession session, Guid roomId, CancellationToken ct = default)
     {
         var viewer = await session.CurrentPlayerId(roomId: roomId, ct: ct);
         var snapshot = await session.LoadForViewer(roomId, viewer, ct);
         var room = snapshot.Rooms.SingleOrDefault(r => r.Id == roomId);
         if (room is null) return null;
 
-        var active = snapshot.Rounds.SingleOrDefault(r => r.RoomId == roomId && (r.Status == "open" || r.Status == "closed"));
-        // Effect casters and targets can come from other rooms (carried effects), and the reads name them.
+        // Effect casters/targets (carried effects), cast casters, and pending replay casters may need PlayerInfo.
         var named = snapshot.ActiveEffects.SelectMany(e => new[] { e.TargetPlayerId, e.CasterId })
-            .Concat(snapshot.SpellCasts.Select(c => c.CasterId)).Distinct().ToArray();
+            .Concat(snapshot.SpellCasts.Select(c => c.CasterId))
+            .Concat(snapshot.PendingReplays.Select(r => r.CasterId))
+            .Distinct().ToArray();
         var extras = await ReadJson<ViewExtras>(session, Extras, ct,
             ("room", NpgsqlDbType.Uuid, roomId), ("me", NpgsqlDbType.Text, viewer),
             ("real", NpgsqlDbType.Text, session.Caller.PlayerId), ("named", NpgsqlDbType.Array | NpgsqlDbType.Text, named));
 
-        // #665: the viewer's reads come from the snapshot (they were SQL bridges until then);
-        // slice 6a (#558): so do the window, who it waits on and the Skip vote.
-        var reads = ViewerReadsBuilder.Build(snapshot, viewer, extras.ViewerIsAdmin, extras.Players, extras.MyPendingSpellDraw);
-        var reaction = ReactionWindowView.For(snapshot, active, viewer, extras.Players);
-        reads = reads with
-        {
-            ReactionWindow = reaction.Window,
-            ReactionPendingPlayers = reaction.PendingPlayers,
-            SkipVote = reaction.SkipVote,
-        };
-
-        return new RoomViewInput(snapshot, room.Version, viewer, extras, reads);
+        return new LoadedRoomView(snapshot, room.Version, viewer, extras);
     }
 
     private static async Task<T> ReadJson<T>(StoreSession session, string sql, CancellationToken ct,
@@ -55,10 +47,6 @@ public static class RoomViewLoader
             (select id from public.rounds where room_id = @room and status = 'resolved' order by resolved_at desc limit 1)
           ) as id
         ),
-        replay as (
-          select round_id, caster_id, created_at from public.pending_round_replay
-           where room_id = @room order by created_at limit 1
-        ),
         rateable as (
           select r.id as round_id, r.room_id, r.resolved_at, r.brewer_id
             from public.rounds r
@@ -75,7 +63,6 @@ public static class RoomViewLoader
           select player_id as id from public.room_players where room_id = @room
           union select player_id from public.round_participants where round_id in (select id from room_rounds)
           union select brewer_id from room_rounds where brewer_id is not null
-          union select caster_id from replay
           union select unnest(@named)
         ),
         my_draws as (
@@ -104,7 +91,6 @@ public static class RoomViewLoader
                 'my_score', (select br.score from public.brew_ratings br where br.round_id = ro.round_id and br.rater_player_id = @me))
               from rateable_open ro left join public.players b on b.id = ro.brewer_id),
           'roll_input_mode', (select roll_input_mode from public.player_settings where player_id = @me),
-          'pending_replay', (select to_jsonb(r) from replay r),
           'viewer_is_admin', coalesce((select p.is_admin from public.players p where p.id = @me), false),
           'my_pending_spell_draw', (select jsonb_build_object(
                 'round_id', d.round_id, 'trigger', d.trigger, 'other_count', (select count(*) - 1 from my_draws))

@@ -1,14 +1,12 @@
 using System.Text.Json;
 using RollForBrew.Domain.RoomView;
+using RollForBrew.Domain.Snapshot;
 using static RollForBrew.Tests.RoomView.ViewFixture;
 
 namespace RollForBrew.Tests.RoomView;
 
 public class RoomViewProjectorTests
 {
-    private static ViewerReads Reads(Func<ViewerReads, ViewerReads> f) => f(ViewerReads.Empty);
-
-
     [Fact]
     public void Idle_room_offers_start_round_and_the_idle_panel_only()
     {
@@ -39,14 +37,14 @@ public class RoomViewProjectorTests
     [Fact]
     public void Roster_is_ordered_by_modifier_and_carries_only_polarised_effect_badges()
     {
-        var f = new ViewFixture().With(r => r with
-        {
-            EffectBadges =
-            [
-                new(Guid.NewGuid(), "bob", "Hex", "common", "negative", 2),
-                new(Guid.NewGuid(), "bob", "Silent", "rare", null, 1),
-            ],
-        });
+        var f = new ViewFixture().OpenRound("ann", "bob", "cat");
+        var hex = f.AddCard("Hex", polarity: "negative");
+        var silent = f.AddCard("Silent", tier: "rare", polarity: null);
+        var c1 = f.AddCast("ann", hex, "flat_modifier", target: "bob");
+        var c2 = f.AddCast("ann", silent, "ward", target: "bob");
+        f.AddEffect("bob", "ann", hex, c1.Id, "flat_modifier", roundsRemaining: 2);
+        f.AddEffect("bob", "ann", silent, c2.Id, "ward", roundsRemaining: 1);
+
         var v = f.Project();
         Assert.Equal(["ann", "bob", "cat"], v.Room.Roster.Select(r => r.PlayerId));
         Assert.Empty(v.Room.Roster[0].EffectBadges);
@@ -94,7 +92,6 @@ public class RoomViewProjectorTests
         Assert.True(after.Viewer.HasDeclared);
     }
 
-
     [Fact]
     public void Late_declare_is_offered_to_an_undeclared_viewer_until_any_roll_lands()
     {
@@ -112,11 +109,10 @@ public class RoomViewProjectorTests
         Assert.False(new ViewFixture().ClosedRound(0, "ann", "bob").Project().Viewer.CanDeclareLate);
     }
 
-
     [Fact]
     public void Turn_to_roll_needs_expected_roller_and_no_roll_yet()
     {
-        var f = new ViewFixture().ClosedRound(0, "ann", "bob").With(r => r with { ExpectedRollerIds = ["ann", "bob"] });
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob");
         var v = f.Project();
         Assert.True(v.Viewer.IsPlayersTurnToRoll);
         Assert.True(v.Viewer.NeedsRollInput);
@@ -137,19 +133,26 @@ public class RoomViewProjectorTests
     [Fact]
     public void An_exempt_or_excluded_viewer_is_not_expected_to_roll()
     {
-        var v = new ViewFixture().ClosedRound(0, "ann", "bob", "cat").With(r => r with { ExpectedRollerIds = ["bob", "cat"] }).Project();
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob", "cat");
+        var loaf = f.AddCard("Loaf of Lipton");
+        f.AddCast("ann", loaf, "tea_maker_override", target: "ann", effectParams: """{"exempt_from_rolling": true}""");
+
+        var v = f.Project();
         Assert.False(v.Viewer.IsExpectedToRoll);
         Assert.False(v.Viewer.IsPlayersTurnToRoll);
+        Assert.Equal(["bob", "cat"], v.Room.ActiveRound!.ExpectedRollerIds);
     }
 
     [Fact]
     public void Nobody_rolls_while_the_compelled_cast_step_holds_layer_zero()
     {
-        var v = new ViewFixture().ClosedRound(0, "ann", "bob").With(r => r with
-        {
-            ExpectedRollerIds = ["ann", "bob"],
-            CompelledStep = new CompelledStepRow(["bob"], null),
-        }).Project();
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob");
+        var hex = f.AddCard("Hex");
+        var bobsHeld = f.AddHeld("bob", hex);
+        var bm = f.AddCard("Brewmageddon");
+        f.AddCast("ann", bm, "compel_cast", castInputs: $$"""{"compelled": [{"player_id": "bob", "card_instance_id": "{{bobsHeld.Id}}", "casting_time": "A"}]}""");
+
+        var v = f.Project();
         Assert.False(v.Viewer.IsPlayersTurnToRoll);
         Assert.Empty(v.Room.ActiveRound!.ExpectedRollerIds);
         Assert.True(v.Viewer.Panels.CompelledCast);
@@ -159,10 +162,10 @@ public class RoomViewProjectorTests
     [Fact]
     public void Expected_roller_ids_are_exposed_on_a_closed_round_in_ordinal_order_and_empty_while_open()
     {
-        var open = new ViewFixture().OpenRound("ann", "bob").With(r => r with { ExpectedRollerIds = ["bob", "ann"] }).Project();
+        var open = new ViewFixture().OpenRound("bob", "ann").Project();
         Assert.Empty(open.Room.ActiveRound!.ExpectedRollerIds);
 
-        var closed = new ViewFixture().ClosedRound(0, "ann", "bob", "cat").With(r => r with { ExpectedRollerIds = ["cat", "bob"] }).Project();
+        var closed = new ViewFixture().ClosedRound(0, "cat", "bob").Project();
         Assert.Equal(["bob", "cat"], closed.Room.ActiveRound!.ExpectedRollerIds);
         Assert.False(closed.Viewer.IsExpectedToRoll);
     }
@@ -170,20 +173,22 @@ public class RoomViewProjectorTests
     [Fact]
     public void Compelled_waiting_list_excludes_the_viewer()
     {
-        var v = new ViewFixture().ClosedRound(0, "ann", "bob").With(r => r with
-        {
-            CompelledStep = new CompelledStepRow(["ann", "bob"], null),
-            CompelledCast = new CompelledCastRow("A", "Hex", "bob"),
-        }).Project();
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob");
+        var hex = f.AddCard("Hex");
+        var annsHeld = f.AddHeld("ann", hex);
+        var bobsHeld = f.AddHeld("bob", hex);
+        var bm = f.AddCard("Brewmageddon");
+        f.AddCast("bob", bm, "compel_cast", castInputs: $$"""{"compelled": [{"player_id": "ann", "card_instance_id": "{{annsHeld.Id}}", "casting_time": "A"}, {"player_id": "bob", "card_instance_id": "{{bobsHeld.Id}}", "casting_time": "A"}]}""");
+
+        var v = f.Project();
         Assert.Equal(["bob"], v.Viewer.CompelledCast!.WaitingOnOthers);
         Assert.Equal("A", v.Viewer.CompelledCast.Mine!.CastingTime);
     }
 
-
     [Fact]
     public void Tie_phase_reads_the_current_layer_roll_and_shows_the_tie_banner_not_the_roll_input_gate()
     {
-        var f = new ViewFixture { Viewer = "bob" }.ClosedRound(1, "ann", "bob", "cat").With(r => r with { ExpectedRollerIds = ["ann", "bob"] });
+        var f = new ViewFixture { Viewer = "bob" }.ClosedRound(1, "ann", "bob", "cat");
         f.LayerParticipants.Add(new(RoundId, 1, "ann", T0.AddMinutes(1), null));
         f.LayerParticipants.Add(new(RoundId, 1, "bob", T0.AddMinutes(1), null));
         f.Rolls.Add(Roll("bob", 4, layer: 0));
@@ -236,7 +241,6 @@ public class RoomViewProjectorTests
         Assert.Null(f.Project().Viewer.OwnRoll);
     }
 
-
     [Fact]
     public void Participant_rows_carry_the_room_modifier_so_the_client_needs_no_lookup()
     {
@@ -262,37 +266,62 @@ public class RoomViewProjectorTests
     [Fact]
     public void Tea_party_revolt_panel_needs_a_picker_in_a_closed_layer_zero_round()
     {
-        var r = Reads(x => x with { RevoltPickerId = "bob" });
-        Assert.True(new ViewFixture().ClosedRound(0, "ann", "bob").With(_ => r).Project().Viewer.Panels.TeaPartyRevolt);
-        Assert.False(new ViewFixture().OpenRound("ann", "bob").With(_ => r).Project().Viewer.Panels.TeaPartyRevolt);
-    }
+        var closed = new ViewFixture().ClosedRound(0, "ann", "bob");
+        var revolt = closed.AddCard("Tea Party Revolt");
+        closed.AddCast("ann", revolt, "tea_maker_override", effectParams: """{"mode": "chosen", "picker": "lowest_roller"}""");
+        closed.Rolls.Add(Roll("ann", 12));
+        closed.Rolls.Add(Roll("bob", 4));
+        var cv = closed.Project().Viewer;
+        Assert.Equal("bob", cv.TeaPartyRevoltPickerId);
+        Assert.True(cv.Panels.TeaPartyRevolt);
 
-    private static HeldCard Held(string name, string time = "A") =>
-        new(Guid.NewGuid(), "held", name, time, "PLAYER", "common", "text", null, "4th");
+        var open = new ViewFixture().OpenRound("ann", "bob");
+        var openRevolt = open.AddCard("Tea Party Revolt");
+        open.AddCast("ann", openRevolt, "tea_maker_override", effectParams: """{"mode": "chosen", "picker": "lowest_roller"}""");
+        Assert.False(open.Project().Viewer.Panels.TeaPartyRevolt);
+    }
 
     [Fact]
     public void Action_card_pickers_only_show_in_an_open_round_or_for_a_compelled_action()
     {
-        var reads = Reads(x => x with
+        ViewFixture Setup(bool closed, bool compelled)
         {
-            HeldCards = [Held("Tea Heist"), Held("Last Drip")],
-            Dispellable = [new(Guid.NewGuid(), "bob", "BOB", "Hex", "common")],
-            HeistTargetIds = ["bob"],
-            LastDripPreview = new("bob", null, []),
-        });
+            var prevId = Guid.NewGuid();
+            var f = closed ? new ViewFixture().ClosedRound(0, "ann", "bob") : new ViewFixture().OpenRound("ann", "bob");
+            f.Rounds.Add(Round(prevId, "resolved", started: T0.AddMinutes(-30), resolved: T0.AddMinutes(-20), brewer: "ann"));
+            f.Rolls.Add(Roll("bob", 19, round: prevId));
 
-        var open = new ViewFixture().OpenRound("ann", "bob").With(_ => reads).Project().Viewer;
+            var detox = f.AddCard("Lesser Detox", soleEffectKind: "dispel", soleEffectParams: """{"tiers": ["common"]}""");
+            var heist = f.AddCard("Tea Heist");
+            var drip = f.AddCard("Last Drip");
+            var hex = f.AddCard("Hex");
+
+            var heldDetox = f.AddHeld("ann", detox);
+            f.AddHeld("ann", heist);
+            f.AddHeld("ann", drip);
+            f.AddHeld("bob", hex);
+            var hexCast = f.AddCast("ann", hex, "flat_modifier", target: "bob");
+            f.AddEffect("bob", "ann", hex, hexCast.Id, "flat_modifier");
+
+            if (compelled)
+            {
+                var bm = f.AddCard("Brewmageddon");
+                f.AddCast("bob", bm, "compel_cast", castInputs: $$"""{"compelled": [{"player_id": "ann", "card_instance_id": "{{heldDetox.Id}}", "casting_time": "A"}]}""");
+            }
+            return f;
+        }
+
+        var open = Setup(closed: false, compelled: false).Project().Viewer;
         Assert.Single(open.DispellableEffects);
         Assert.Equal(["bob"], open.HeistTargetIds);
         Assert.NotNull(open.LastDripPreview);
 
-        var closed = new ViewFixture().ClosedRound(0, "ann", "bob").With(_ => reads).Project().Viewer;
+        var closed = Setup(closed: true, compelled: false).Project().Viewer;
         Assert.Empty(closed.DispellableEffects);
         Assert.Empty(closed.HeistTargetIds);
         Assert.Null(closed.LastDripPreview);
 
-        var compelled = new ViewFixture().ClosedRound(0, "ann", "bob")
-            .With(_ => reads with { CompelledCast = new CompelledCastRow("A", "Hex", "bob") }).Project().Viewer;
+        var compelled = Setup(closed: true, compelled: true).Project().Viewer;
         Assert.Single(compelled.DispellableEffects);
         Assert.NotNull(compelled.LastDripPreview);
     }
@@ -300,8 +329,15 @@ public class RoomViewProjectorTests
     [Fact]
     public void Heist_targets_and_last_drip_notice_need_the_card_in_hand()
     {
-        var reads = Reads(x => x with { HeldCards = [Held("Hex")], HeistTargetIds = ["bob"], LastDripPreview = new("bob", null, []) });
-        var v = new ViewFixture().OpenRound("ann", "bob").With(_ => reads).Project().Viewer;
+        var prevId = Guid.NewGuid();
+        var f = new ViewFixture().OpenRound("ann", "bob");
+        f.Rounds.Add(Round(prevId, "resolved", started: T0.AddMinutes(-30), resolved: T0.AddMinutes(-20), brewer: "ann"));
+        f.Rolls.Add(Roll("bob", 19, round: prevId));
+        var hex = f.AddCard("Hex");
+        f.AddHeld("ann", hex);
+        f.AddHeld("bob", hex);
+
+        var v = f.Project().Viewer;
         Assert.Empty(v.HeistTargetIds);
         Assert.Null(v.LastDripPreview);
     }
@@ -309,19 +345,23 @@ public class RoomViewProjectorTests
     [Fact]
     public void Held_reaction_card_is_the_held_reaction_timed_one()
     {
-        var reaction = Held("Counter", "R");
-        var v = new ViewFixture().With(_ => Reads(x => x with { HeldCards = [Held("Hex"), reaction] })).Project().Viewer;
-        Assert.Equal(reaction.InstanceId, v.HeldReactionCard!.InstanceId);
+        var f = new ViewFixture();
+        var reaction = f.AddCard("Counter", castingTime: "R");
+        var inst = f.AddHeld("ann", reaction);
+        var v = f.Project().Viewer;
+        Assert.Equal(inst.Id, v.HeldReactionCard!.InstanceId);
     }
 
     [Fact]
     public void The_held_card_is_the_one_in_hand_whatever_its_timing_and_null_with_an_empty_hand()
     {
-        var action = Held("Tea Heist");
-        var holding = new ViewFixture()
-            .With(_ => Reads(x => x with { HeldCards = [Held("Just Drawn") with { Location = "pending_swap" }, action] }))
-            .Project().Viewer;
-        Assert.Equal(action.InstanceId, holding.HeldCard!.InstanceId);
+        var f = new ViewFixture();
+        var drawn = f.AddCard("Just Drawn");
+        var action = f.AddCard("Tea Heist");
+        f.AddHeld("ann", drawn, location: "pending_swap");
+        var heldInst = f.AddHeld("ann", action, location: "held");
+        var holding = f.Project().Viewer;
+        Assert.Equal(heldInst.Id, holding.HeldCard!.InstanceId);
         Assert.Null(holding.HeldReactionCard);
 
         Assert.Null(new ViewFixture().Project().Viewer.HeldCard);
@@ -330,49 +370,61 @@ public class RoomViewProjectorTests
     [Fact]
     public void Pending_casts_only_while_closed_and_pending_dice_need_an_active_round()
     {
-        var reads = Reads(x => x with
+        ViewFixture Setup(string? status)
         {
-            PendingCasts = [new(Guid.NewGuid(), "Hex", "OPPONENT")],
-            PendingDice = [new(Guid.NewGuid(), "Cold Tea", "1d6")],
-        });
-        var open = new ViewFixture().OpenRound("ann", "bob").With(_ => reads).Project().Viewer;
+            var f = status == "open" ? new ViewFixture().OpenRound("ann", "bob")
+                : status == "closed" ? new ViewFixture().ClosedRound(0, "ann", "bob")
+                : new ViewFixture();
+            var hex = f.AddCard("Hex", target: "OPPONENT");
+            var cold = f.AddCard("Cold Tea");
+            f.AddCast("ann", hex, "flat_modifier", targetPending: true);
+            f.AddCast("bob", cold, "dice_modifier", target: "ann", effectParams: """{"dice": "1d6"}""");
+            return f;
+        }
+
+        var open = Setup("open").Project().Viewer;
         Assert.Empty(open.PendingCasts);
         Assert.Single(open.PendingSpellDice);
         Assert.True(open.Panels.PendingSpellDie);
         Assert.Equal("in_app_only", open.SpellDieRollInputMode);
 
-        var idle = new ViewFixture().With(_ => reads).Project().Viewer;
+        var idle = Setup(null).Project().Viewer;
         Assert.Empty(idle.PendingSpellDice);
         Assert.False(idle.Panels.PendingSpellDie);
 
-        Assert.Single(new ViewFixture().ClosedRound(0, "ann", "bob").With(_ => reads).Project().Viewer.PendingCasts);
+        Assert.Single(Setup("closed").Project().Viewer.PendingCasts);
     }
 
     [Fact]
     public void Spell_draw_choice_lists_the_catalog_names_in_tier_then_name_order()
     {
-        var f = new ViewFixture().With(_ => Reads(x => x with { PendingSpellDraw = new(Guid.NewGuid(), "nat20", 1) }));
-        f.Cards.Add(new(Guid.NewGuid(), "Zap", "A", "SELF", "common", "t", null, null));
-        f.Cards.Add(new(Guid.NewGuid(), "Amp", "A", "SELF", "rare", "t", null, null));
-        f.Cards.Add(new(Guid.NewGuid(), "Boo", "A", "SELF", "common", "t", null, null));
+        var f = new ViewFixture().WithExtras(e => e with { MyPendingSpellDraw = new(Guid.NewGuid(), "nat20", 1) });
+        f.AddCard("Zap", target: "SELF", tier: "common");
+        f.AddCard("Amp", target: "SELF", tier: "rare");
+        f.AddCard("Boo", target: "SELF", tier: "common");
         var d = f.Project().Viewer.PendingSpellDraw!;
         Assert.Equal(["Boo", "Zap", "Amp"], d.CatalogNames);
         Assert.True(f.Project().Viewer.Panels.SpellDrawChoice);
     }
 
-
     [Fact]
     public void Reaction_window_exposes_stack_pending_players_and_skip_vote_while_closed()
     {
-        var reads = Reads(x => x with
-        {
-            ReactionWindow = new(Guid.NewGuid(), 0, 2, true, false),
-            ReactionPendingPlayers = [new("bob", "BOB")],
-            SkipVote = new(T0, 1, 2, false, true, false),
-            CourageTokens = [new(Guid.NewGuid(), "bob", "BOB", "1d6")],
-            CompelledCast = new CompelledCastRow("R", "Counter", "bob"),
-        });
-        var v = new ViewFixture().ClosedRound(0, "ann", "bob").With(_ => reads).Project().Viewer;
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob");
+        var winId = Guid.NewGuid();
+        f.Windows.Add(new ReactionWindowRow(winId, RoundId, 0, "open", PollRound: 2, OpenedAt: T0, PollRoundStartedAt: T0));
+        var counter = f.AddCard("Counter", castingTime: "R", target: "CARD");
+        var annsReaction = f.AddHeld("ann", counter);
+        f.AddHeld("bob", counter);
+        var bm = f.AddCard("Brewmageddon");
+        f.AddCast("bob", bm, "compel_cast", castInputs: $$"""{"compelled": [{"player_id": "ann", "card_instance_id": "{{annsReaction.Id}}", "casting_time": "R"}]}""");
+        var courage = f.AddCard("Liquid Courage");
+        var courageCast = f.AddCast("bob", courage, "courage_token", target: "ann");
+        f.AddEffect("ann", "bob", courage, courageCast.Id, "courage_token", """{"dice": "1d6"}""");
+        f.Passes.Add(new ReactionPassRow(winId, 2, "ann"));
+        f.SkipVotes.Add(new ReactionSkipVoteRow(winId, 2, "ann"));
+
+        var v = f.Project().Viewer;
         Assert.True(v.Panels.ReactionBanner);
         Assert.Equal(2, v.Reaction!.PollRound);
         Assert.Single(v.Reaction.PendingPlayers);
@@ -383,37 +435,37 @@ public class RoomViewProjectorTests
     [Fact]
     public void The_reaction_stack_is_also_offered_in_resolution_order_newest_cast_first()
     {
-        var reads = Reads(x => x with
-        {
-            ReactionWindow = new(Guid.NewGuid(), 0, 1, true, false),
-            ReactionStack =
-            [
-                new(Guid.NewGuid(), "A", "ann", "ANN", "OPPONENT", false, null, 1),
-                new(Guid.NewGuid(), "B", "bob", "BOB", "PLAYER", false, null, 3),
-                new(Guid.NewGuid(), "C", "cat", "CAT", "SELF", true, null, 2),
-            ],
-        });
-        var v = new ViewFixture().ClosedRound(0, "ann", "bob").With(_ => reads).Project().Viewer.Reaction!;
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob", "cat");
+        var winId = Guid.NewGuid();
+        f.Windows.Add(new ReactionWindowRow(winId, RoundId, 0, "open", PollRound: 1, OpenedAt: T0, PollRoundStartedAt: T0));
+        var a = f.AddCard("A", castingTime: "R", target: "OPPONENT");
+        var b = f.AddCard("B", castingTime: "R", target: "PLAYER");
+        var c = f.AddCard("C", castingTime: "R", target: "SELF");
+        f.AddCast("ann", a, "flat_modifier", windowId: winId, seq: 1);
+        f.AddCast("cat", c, "flat_modifier", windowId: winId, negated: true, seq: 2);
+        f.AddCast("bob", b, "flat_modifier", windowId: winId, seq: 3);
+
+        var v = f.Project().Viewer.Reaction!;
         Assert.Equal([3, 2, 1], v.StackInResolutionOrder.Select(s => s.Seq));
-        Assert.Equal([1, 3, 2], v.Stack.Select(s => s.Seq));
+        Assert.Equal([1, 2, 3], v.Stack.Select(s => s.Seq));
         Assert.Contains(v.StackInResolutionOrder, s => s.Negated);
     }
 
     [Fact]
     public void Courage_tokens_only_ride_a_layer_zero_window_and_an_open_round_has_no_window()
     {
-        var window1 = Reads(x => x with
-        {
-            ReactionWindow = new(Guid.NewGuid(), 1, 1, true, false),
-            CourageTokens = [new(Guid.NewGuid(), "bob", "BOB", "1d6")],
-        });
-        var f = new ViewFixture().ClosedRound(1, "ann", "bob").With(_ => window1);
+        var f = new ViewFixture().ClosedRound(1, "ann", "bob");
         f.LayerParticipants.Add(new(RoundId, 1, "ann", T0, null));
+        f.Windows.Add(new ReactionWindowRow(Guid.NewGuid(), RoundId, 1, "open", PollRound: 1, OpenedAt: T0, PollRoundStartedAt: T0));
+        var courage = f.AddCard("Liquid Courage");
+        var courageCast = f.AddCast("bob", courage, "courage_token", target: "ann");
+        f.AddEffect("ann", "bob", courage, courageCast.Id, "courage_token", """{"dice": "1d6"}""");
         Assert.Empty(f.Project().Viewer.Reaction!.CourageTokens);
 
-        Assert.Null(new ViewFixture().OpenRound("ann", "bob").With(_ => window1).Project().Viewer.Reaction);
+        var open = new ViewFixture().OpenRound("ann", "bob");
+        open.Windows.Add(new ReactionWindowRow(Guid.NewGuid(), RoundId, 0, "open", PollRound: 1, OpenedAt: T0, PollRoundStartedAt: T0));
+        Assert.Null(open.Project().Viewer.Reaction);
     }
-
 
     [Fact]
     public void Order_round_is_the_active_round_else_the_latest_resolved_one()
@@ -451,13 +503,13 @@ public class RoomViewProjectorTests
     }
 
     [Fact]
-    public void Rating_and_replay_panels_follow_their_extras()
+    public void Rating_and_replay_panels_follow_their_extras_and_snapshot_pending_replays()
     {
         var f = new ViewFixture().WithExtras(e => e with
         {
             Rateable = new(RoundId, "BOB", "bob@x.test", T0, 4),
-            PendingReplay = new(RoundId, "bob", T0),
         });
+        f.PendingReplays.Add(new PendingRoundReplayRow(RoundId, RoomId, "bob", T0));
         var v = f.Project().Viewer;
         Assert.True(v.Panels.BrewRating);
         Assert.Equal(4, v.RateableRound!.MyScore);
@@ -468,7 +520,6 @@ public class RoomViewProjectorTests
         f.Viewer = "bob";
         Assert.True(f.Project().Viewer.PendingRoundReplay!.IsCaster);
     }
-
 
     [Fact]
     public void History_lists_resolved_rounds_newest_first_with_the_brewer_name()
@@ -493,11 +544,10 @@ public class RoomViewProjectorTests
         Assert.Empty(f.Project().Room.History);
     }
 
-
     [Fact]
     public void The_projection_is_computed_for_the_viewer_it_is_given()
     {
-        var f = new ViewFixture().ClosedRound(0, "ann", "bob").With(r => r with { ExpectedRollerIds = ["ann", "bob"] });
+        var f = new ViewFixture().ClosedRound(0, "ann", "bob");
         f.Rolls.Add(Roll("ann", 9));
         f.Viewer = "bob";
         var asBob = f.Project();

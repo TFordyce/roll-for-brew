@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -37,7 +38,7 @@ public static class RollSubmission
         var hasDisadvantage = plainDisadvantage.Count > 0;
 
         JsonElement? condition = null;
-        (Guid CastId, string CardName)? advWard = null, disWard = null;
+        WardHit? advWard = null, disWard = null;
         if (layer == 0)
         {
             // Rest-of-day persistent advantage (Prophe-Tea) is an active-effect projection, not a cast row.
@@ -49,9 +50,9 @@ public static class RollSubmission
             // A roll-domain ward wards a STATIC advantage / disadvantage off before the roll (#335).
             // A projection-only persistent advantage has no cast row to date the ward against.
             if (hasAdvantage && plainAdvantage.Count > 0)
-                advWard = WardGate.Find(s, live, casts, roundId, player, "positive", plainAdvantage.Min(c => c.Seq));
+                advWard = WardRules.FindHit(s, live, casts, roundId, player, "roll", "positive", plainAdvantage.Min(c => c.Seq));
             if (hasDisadvantage && plainDisadvantage.Count > 0)
-                disWard = WardGate.Find(s, live, casts, roundId, player, "negative", plainDisadvantage.Min(c => c.Seq));
+                disWard = WardRules.FindHit(s, live, casts, roundId, player, "roll", "negative", plainDisadvantage.Min(c => c.Seq));
             if (advWard is not null) hasAdvantage = false;
             if (disWard is not null) hasDisadvantage = false;
         }
@@ -66,7 +67,7 @@ public static class RollSubmission
         if (layer == 0 && fixedCasts.FirstOrDefault() is { } pin && ((JsonElement?)pin.EffectParams).Int("value") is { } pinned)
         {
             var polarity = pinned > first ? "positive" : pinned < first ? "negative" : "neutral";
-            var ward = WardGate.Find(s, live, casts, roundId, player, polarity, pin.Seq);
+            var ward = WardRules.FindHit(s, live, casts, roundId, player, "roll", polarity, pin.Seq);
             var entry = ward is { } w
                 ? new JsonObject
                 {

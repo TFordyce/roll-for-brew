@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -31,10 +31,6 @@ public static class SpellCasting
 {
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
-    // Cards cast_spell_card resolves through a by-name or WILD branch, which Genie cannot invoke.
-    private static readonly HashSet<string> NotInvokable =
-        ["Bes-Tea", "Tea Leaf", "Spillage", "Chai-nge of Heart", "Bitter Leech", "Tea Heist", "Wild Brew Surge", "Kettle Crash"];
-
     private static readonly HashSet<string> PlaceholderKinds =
         ["flat_modifier", "dice_modifier", "modifier_multiplier", "set_modifier", "forced_reroll"];
 
@@ -48,7 +44,7 @@ public static class SpellCasting
             ?? throw new CommandRefusal("round_not_found", "cast_spell_card: round not found");
         var c = new Caster(s!, round, player, newId ?? Guid.NewGuid);
 
-        var compelled = round.Status == "closed" && LayerReadiness.OwesCompelledAction(s!, roundId, player);
+        var compelled = round.Status == "closed" && Compelled.OwesCompelledAction(s!, roundId, player);
         if (round.Status != "open" && !compelled)
             throw new CommandRefusal("round_not_open_for_casting", "cast_spell_card: round is not open for pre-roll casting");
         if (!c.IsParticipant(player))
@@ -166,7 +162,7 @@ public static class SpellCasting
         var round = s?.Rounds.FirstOrDefault(r => r.Id == roundId)
             ?? throw new CommandRefusal("round_not_found", "end_active_effect: round not found");
         if (round.Status != "open"
-            && !(round.Status == "closed" && LayerReadiness.OwesCompelledAction(s!, roundId, player)))
+            && !(round.Status == "closed" && Compelled.OwesCompelledAction(s!, roundId, player)))
             throw new CommandRefusal("round_not_open_for_casting", "end_active_effect: round is not open for pre-roll casting");
         if (held is null)
             throw new CommandRefusal("no_held_card", "end_active_effect: caller is not holding a card");
@@ -201,7 +197,7 @@ public static class SpellCasting
                 Json(new JsonObject { ["ended_effect_id"] = effectId.ToString() }), null, s.DbNow, null, false, 0,
                 null, null, null, null, null, 0, null)),
         };
-        writes.AddRange(LayerReadiness.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice ?? new RandomDieRoller()));
+        writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice ?? new RandomDieRoller()));
         return new Decision<bool>(writes, Changed, true);
     }
 
@@ -213,14 +209,8 @@ public static class SpellCasting
             ?? throw Choice("cast_spell_card: Genie in the Teapot must name a card");
         var named = s.SpellCards.FirstOrDefault(sc => sc.Name == name)
             ?? throw Choice($"cast_spell_card: no card named {name}");
-        if (name == "Genie in the Teapot" || named.Tier == "epic" || named.CastingTime != "A")
-            throw Choice("cast_spell_card: Genie can only name a non-Epic Action card");
-        if (NotInvokable.Contains(name) || named.Target == "WILD")
-            throw Choice($"cast_spell_card: {name} cannot be invoked by Genie yet");
-        if (!s.SpellCardEffects.Any(e => e.CardId == named.Id && e.TargetRole != "WILD"))
-            throw Choice($"cast_spell_card: {name} has no invokable effect");
-        if (!inDeckCardIds.Contains(named.Id))
-            throw Choice($"cast_spell_card: {name} is not available in the deck");
+        if (RoundQueries.GenieRefusalReason(s, named, inDeckCardIds) is { } refusal)
+            throw Choice(refusal);
         if (named.Target is "OPPONENT" or "PLAYER" && req.TargetPlayerId is null)
             throw Choice($"cast_spell_card: Genie must choose the target for {name} now");
         return named;
@@ -272,7 +262,7 @@ public static class SpellCasting
         }
 
         public void FinishCompelled(IDieRoller dice) =>
-            Writes.AddRange(LayerReadiness.FinishCompelledCast(s, Writes, round.Id, player, Instance, dice));
+            Writes.AddRange(Compelled.FinishCompelledCast(s, Writes, round.Id, player, Instance, dice));
 
         /// <summary>#318: Stir the Pot swaps two other players' d20s; Steaming Mug Bond (min) and
         /// Tea for Two (max) link the caster with an explicit target.</summary>
@@ -299,17 +289,11 @@ public static class SpellCasting
         {
             if (target is null) throw Target("cast_spell_card: this card requires a target chosen at cast time");
             var tm = StoredModifier(target) ?? 0;
-            var live = ActiveEffects.AsOf(s, RoomId, round.Id);
-            JsonObject Marker((Guid CastId, string CardName) w, int before, int after) => WardBlockMarker(w.CastId, w.CardName, target, before, after);
+            JsonObject Marker(WardHit w, int before, int after) => WardBlockMarker(w.CastId, w.CardName, target, before, after);
 
             if (name == "Bes-Tea")
             {
-                var ward = live
-                    .Where(e => e.RoomId == RoomId && e.TargetPlayerId == target && e.EffectKind == "ward"
-                        && ((JsonElement?)e.EffectParams).Flag("block_copy"))
-                    .OrderBy(e => e.CreatedAt)
-                    .Select(e => ((Guid, string)?)(e.SourceCastId, Card(e.CardId).Name))
-                    .FirstOrDefault();
+                var ward = WardRules.FindBlockCopy(s, round.Id, target);
                 var inputs = new JsonObject { ["source_modifier"] = tm };
                 if (ward is { } w) Merge(inputs, Marker(w, StoredModifier(player) ?? 0, tm));
                 return Insert(player, "set_modifier", new JsonObject { ["value"] = tm }, inputs, "CASTER", negated: ward is not null);
@@ -472,7 +456,7 @@ public static class SpellCasting
                         {
                             // #312: a chosen-player die rolls now; its total keeps the cast out of the Pending Spell Dice.
                             JsonObject? inputs = e.EffectKind == "dice_modifier"
-                                ? new JsonObject { ["dice_roll"] = RollDice(((JsonElement?)e.EffectParams).Text("dice"), dice) }
+                                ? new JsonObject { ["dice_roll"] = DiceSpec.Parse(((JsonElement?)e.EffectParams).Text("dice"), "cast_spell_card").Roll(dice) }
                                 : null;
                             var id = Insert(p, e.EffectKind, e.EffectParams, inputs, e.TargetRole, pending: false);
                             First(id);
@@ -490,19 +474,8 @@ public static class SpellCasting
             return castId;
         }
 
-        private (Guid CastId, string CardName)? Gate(string target) =>
-            WardGate.Find(s, ActiveEffects.AsOf(s, RoomId, round.Id), s.SpellCasts.ToDictionary(x => x.Id),
-                round.Id, target, "negative", beforeSeq: null, domain: "modifier");
-    }
-
-    private static int RollDice(string? spec, IDieRoller dice)
-    {
-        var m = Regex.Match(spec ?? "", @"^(\d+)d(\d+)$");
-        if (!m.Success) throw new InvalidOperationException($"cast_spell_card: bad dice spec {spec}");
-        var (count, sides) = (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
-        var total = 0;
-        for (var i = 0; i < count; i++) total += dice.Roll(sides);
-        return total;
+        private WardHit? Gate(string target) =>
+            WardRules.FindHit(s, round.Id, target, "modifier", "negative", beforeSeq: null);
     }
 
     /// <summary>_rr_ward_block_marker (#344): the cast_inputs stamp on a ward-blocked transfer or

@@ -294,34 +294,38 @@ public class ReactionWindowsTests
     public void The_view_shows_the_viewers_eligibility_their_pass_who_is_waited_on_and_the_Skip_vote()
     {
         var s = Snapshot(reactionHolders: ["p-a", "p-b"], passes: [Passed("p-a")], votes: [new(Window, 1, "p-c")]);
-        var players = new List<PlayerInfo>
-        {
-            new("p-a", "Zed", null, null, false), new("p-b", null, "bob@x", null, false), new("p-c", "Cat", null, null, false),
-        };
-        var round = s.Rounds.Single(r => r.Id == Round);
+        s = s with { RoomPlayers = [new(Room, "p-a", 0), new(Room, "p-b", 0), new(Room, "p-c", 0)] };
+        var extras = new ViewExtras(
+            [new("p-a", "Zed", null, null, false), new("p-b", null, "bob@x", null, false), new("p-c", "Cat", null, null, false)],
+            null, null, [], null, null);
 
-        var a = ReactionWindowView.For(s, round, "p-a", players);
-        Assert.Equal(new RollForBrew.Domain.RoomView.ReactionWindowRow(Window, 0, 1, true, true), a.Window);
+        var a = RoomViewProjector.Project(s, 1, "p-a", extras).Viewer.Reaction!;
+        Assert.Equal((Window, 0, 1, true, true), (a.WindowId, a.Layer, a.PollRound, a.Eligible, a.AlreadyPassed));
         Assert.Equal([new PendingPlayerRow("p-b", "bob@x")], a.PendingPlayers);
         Assert.Equal(new SkipVoteRow(Now.AddMinutes(-1), 1, 2, false, true, false), a.SkipVote);
 
-        var c = ReactionWindowView.For(s, round, "p-c", players);
-        Assert.Equal((false, false), (c.Window!.Eligible, c.Window.AlreadyPassed));
+        var c = RoomViewProjector.Project(s, 1, "p-c", extras).Viewer.Reaction!;
+        Assert.Equal((false, false), (c.Eligible, c.AlreadyPassed));
         Assert.Equal((true, true, false), (c.SkipVote!.HasVoted, c.SkipVote.CanVote, c.SkipVote.WaitedOn));
 
-        var b = ReactionWindowView.For(s, round, "p-b", players);
+        var b = RoomViewProjector.Project(s, 1, "p-b", extras).Viewer.Reaction!;
         Assert.Equal((false, true), (b.SkipVote!.CanVote, b.SkipVote.WaitedOn));
     }
 
     [Fact]
     public void The_view_has_no_window_once_it_closes_or_while_the_round_is_open()
     {
-        var closed = Snapshot(status: "closed");
-        Assert.Null(ReactionWindowView.For(closed, closed.Rounds.Single(r => r.Id == Round), "p-a", []).Window);
+        var extras = new ViewExtras([], null, null, [], null, null);
+        var closed = Snapshot(status: "closed") with { RoomPlayers = [new(Room, "p-a", 0)] };
+        Assert.Null(RoomViewProjector.Project(closed, 1, "p-a", extras).Viewer.Reaction);
+
         var s = Snapshot();
-        var open = s.Rounds.Single(r => r.Id == Round) with { Status = "open" };
-        var none = ReactionWindowView.For(s, open, "p-a", []);
-        Assert.Equal((null, 0, null), (none.Window, none.PendingPlayers.Count, none.SkipVote));
+        var open = s with
+        {
+            RoomPlayers = [new(Room, "p-a", 0)],
+            Rounds = [.. s.Rounds.Select(r => r.Id == Round ? r with { Status = "open" } : r)],
+        };
+        Assert.Null(RoomViewProjector.Project(open, 1, "p-a", extras).Viewer.Reaction);
     }
 
     /// <summary>Records holding lists compare by reference; compare the list by value.</summary>

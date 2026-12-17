@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
-using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -151,7 +151,7 @@ public sealed class AdvanceRound(IDieRoller dice)
     }
 
     private static bool IsDebtRound(RoundSnapshot s, RoundRow round) =>
-        round.CurrentLayer == 0 && Rules.BrewDebtDue(new EvalContext(s, round, new NoDiceRoller())) is not null;
+        round.CurrentLayer == 0 && RoundQueries.BrewDebtDue(s, round.Id) is not null;
 
     private static Decision<JsonObject> Nothing(JsonObject payload) => new([], [], payload);
 

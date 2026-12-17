@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Resolver.Phases;
@@ -11,7 +12,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
     public override void Run(EvalContext ctx)
     {
-        var debt = Rules.BrewDebtDue(ctx);
+        var debt = RoundQueries.BrewDebtDue(ctx.S, ctx.RoundId, ctx.LiveEffects);
         var immune = ImmunityMap(ctx);
         bool Candidate(string pid) => !immune.ContainsKey(pid);
 
@@ -57,7 +58,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
             }
         }
 
-        var passedOver = new List<(string Player, string Reason)>();
+        var passedOver = new List<PassedOverRoller>();
         if (brewer is null)
         {
             var winner = default(WorkingCast);
@@ -91,15 +92,15 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
                 if (mode == "prev_round_highest")
                 {
-                    var drip = LastDripTarget(ctx);
-                    target = drip.Target;
-                    passedOver = drip.PassedOver;
+                    var drip = RoundQueries.LastDripTarget(ctx.S, ctx.RoundId, ctx.IsPreview, ctx.ClrRows);
+                    target = drip.TargetPlayerId;
+                    passedOver = [.. drip.PassedOver];
                     if (target is null)
                     {
                         inertAfter = "no effect";
                         var extra = new Dictionary<string, object?> { ["outcome"] = "no-op", ["override_reason"] = drip.Reason };
                         if (passedOver.Count > 0) extra["passed_over"] = JsonSerializer.SerializeToElement(
-                            passedOver.Select(p => new Dictionary<string, object?> { ["player_id"] = p.Player, ["reason"] = p.Reason }));
+                            passedOver.Select(p => new Dictionary<string, object?> { ["player_id"] = p.PlayerId, ["reason"] = p.Reason }));
                         inertExtra = JsonSerializer.SerializeToElement(extra);
                     }
                 }
@@ -215,7 +216,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                             ? [("picked_by", pickedBy)]
                             : passedOver.Count > 0
                                 ? [("passed_over", JsonSerializer.SerializeToElement(
-                                      passedOver.Select(p => new Dictionary<string, object?> { ["player_id"] = p.Player, ["reason"] = p.Reason })))]
+                                      passedOver.Select(p => new Dictionary<string, object?> { ["player_id"] = p.PlayerId, ["reason"] = p.Reason })))]
                                 : []);
                 }
             }
@@ -223,7 +224,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
         if (brewer is null)
         {
-            tied = Rules.PickLowest(ctx.Players, ctx.Rolls, ctx.Composed, ctx.DiceReduced);
+            tied = RoundQueries.PickLowest(ctx.Players, ctx.Rolls, ctx.Composed, ctx.DiceReduced);
 
             if (immune.Count > 0)
             {
@@ -241,7 +242,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 {
                     foreach (var pid in tied.Where(pid => !Candidate(pid)))
                         EmitImmunitySkip(ctx, immune, pid, "lowest_roller", null);
-                    tied = Rules.PickLowest(
+                    tied = RoundQueries.PickLowest(
                         pool.Select(i => ctx.Players[i]).ToList(),
                         pool.Select(i => ctx.Rolls[i]).ToList(),
                         pool.Select(i => ctx.Composed[i]).ToList(),
@@ -322,13 +323,12 @@ internal sealed class Phase5TeaMaker : EvalPhase
         ctx.EarlTransfer = earlTransfer;
         ctx.BrewerRecord = brewerRecord;
 
-        if (ctx.BrewerId is { } w && ctx.WardMap.TryGetValue(w, out var wards)
-            && wards.FirstOrDefault(ward => ward.BlockEarnedModifier) is { } steep)
+        if (ctx.BrewerId is { } w && WardRules.FindEarnedModifierBlock(ctx.S, ctx.WardEffects, w) is { } steep)
         {
             if (ctx.ModifierGain != 0)
-                ctx.Emit("warded", new SourceCast(null, null, steep.WardCardName, null), w,
+                ctx.Emit("warded", new SourceCast(null, null, steep.CardName, null), w,
                     TraceValue.Status("brewer"), TraceValue.Status("brewer (no modifier gain)"),
-                    ("blocked_cast_id", null), ("ward_cast_id", steep.WardCastId), ("ward_card_name", steep.WardCardName),
+                    ("blocked_cast_id", null), ("ward_cast_id", steep.CastId), ("ward_card_name", steep.CardName),
                     ("target", w), ("would_be_before", "brewer"), ("would_be_after", "brewer (no modifier gain)"), ("outcome", "blocked"));
             ctx.ModifierGain = 0;
         }
@@ -354,26 +354,6 @@ internal sealed class Phase5TeaMaker : EvalPhase
             if (pick is not null) map[g.Key] = pick;
         }
         return map;
-    }
-
-    private static (string? Target, string? Reason, List<(string Player, string Reason)> PassedOver) LastDripTarget(EvalContext ctx)
-    {
-        var prev = ctx.S.Rounds
-            .Where(r => r.RoomId == ctx.RoomId && r.Status == "resolved" && r.Id != ctx.RoundId && r.StartedAt < ctx.Round.StartedAt)
-            .OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id, Jb.UuidOrder)
-            .FirstOrDefault();
-        if (prev is null) return (null, "no_previous_round", []);
-
-        var exempt = Rules.RollExemptions(ctx, ctx.ClrRows).Select(x => x.Player).ToHashSet();
-        var passedOver = new List<(string, string)>();
-        foreach (var r in ctx.S.Rolls.Where(x => x.RoundId == prev.Id && x.Layer == 0)
-                     .OrderByDescending(x => x.Value).ThenBy(x => x.ModifierSnapshot).ThenBy(x => x.PlayerId, StringComparer.Ordinal))
-        {
-            var absent = !ctx.S.RoundParticipants.Any(p => p.RoundId == ctx.RoundId && p.PlayerId == r.PlayerId);
-            if (!absent && !exempt.Contains(r.PlayerId)) return (r.PlayerId, null, passedOver);
-            passedOver.Add((r.PlayerId, absent ? "absent" : "roll_exempt"));
-        }
-        return (null, "no_eligible_roller", passedOver);
     }
 
     private static void EmitImmunitySkip(EvalContext ctx, Dictionary<string, ImmuneEntry> immune, string pid, string tier, string? skippedCard)

@@ -64,21 +64,21 @@ public class RoomViewSecrecyTests
     [Fact]
     public void Other_players_hands_are_never_taken_from_the_snapshot_deck()
     {
-        var bobsCard = Guid.NewGuid();
         var f = new ViewFixture { Viewer = "ann" };
-        f.Deck.Add(new DeckInstanceRow(bobsCard, Guid.NewGuid(), "held", "bob"));
-        var mine = new RollForBrew.Domain.RoomView.HeldCard(Guid.NewGuid(), "held", "Hex", "A", "PLAYER", "common", "x", null, "4th");
-        f.Reads = f.Reads with { HeldCards = [mine] };
+        var hex = f.AddCard("Hex");
+        var bobsCard = f.AddHeld("bob", hex);
+        var mine = f.AddHeld("ann", hex);
         var json = f.Json();
-        Assert.DoesNotContain(bobsCard.ToString(), json);
-        Assert.Contains(mine.InstanceId.ToString(), json);
+        Assert.DoesNotContain(bobsCard.Id.ToString(), json);
+        Assert.Contains(mine.Id.ToString(), json);
     }
 
     [Fact]
     public void Heist_targets_are_not_revealed_to_a_viewer_without_the_card()
     {
         var f = new ViewFixture { Viewer = "ann" }.OpenRound("ann", "bob");
-        f.Reads = f.Reads with { HeistTargetIds = ["bob"] };
+        var hex = f.AddCard("Hex");
+        f.AddHeld("bob", hex);
         Assert.Empty(f.Project().Viewer.HeistTargetIds);
     }
 

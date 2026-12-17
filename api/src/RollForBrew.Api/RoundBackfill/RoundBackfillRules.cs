@@ -2,7 +2,7 @@ using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Problems;
-using RollForBrew.Domain.Commands;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 
 namespace RollForBrew.Api.RoundBackfill;
@@ -54,7 +54,10 @@ public static class RoundBackfillRules
             for (var i = 0; i < layers.Count; i++)
             {
                 var rolls = await InsertLayer(s, roundId, i, layers[i], expected, modifiers, ct);
-                var lowest = BackfillLayer.Lowest(rolls);
+                var lowest = RoundQueries.PickLowest(
+                    rolls.Select(r => r.PlayerId).ToList(),
+                    rolls.Select(r => r.Value).ToList(),
+                    rolls.Select(r => (decimal)r.Modifier).ToList());
 
                 if (lowest.Count == 1)
                 {
@@ -81,6 +84,8 @@ public static class RoundBackfillRules
             await s.BumpAndAnnounce(roomId, Announce.Required, ct);
             return roundId;
         }, ct);
+
+    private sealed record BackfillRoll(string PlayerId, int Value, int Modifier);
 
     private static async Task<List<BackfillRoll>> InsertLayer(
         StoreSession s, Guid roundId, int layer, IReadOnlyList<BackfillEntry> entries, IReadOnlyList<string> expected,

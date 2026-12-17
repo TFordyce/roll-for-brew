@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -120,7 +120,7 @@ public static class ReactionCasting
             SpellCasts = [.. s.SpellCasts, .. inserted],
         };
         writes.AddRange(ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id));
-        writes.AddRange(LayerReadiness.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice));
+        writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice));
         return new Decision<Guid?>(writes, Changed, castId);
     }
 
@@ -162,10 +162,8 @@ public static class ReactionCasting
             }
             else if (row.EffectKind == "dice_modifier")
             {
-                var (count, sides) = ParseDice(row.EffectParams.Text("dice")) ?? (1, 6);
-                var total = 0;
-                for (var i = 0; i < count; i++) total += dice.Roll(sides);
-                output = new JsonObject { ["dice_roll"] = total };
+                var spec = DiceSpec.TryParse(row.EffectParams.Text("dice")) ?? new DiceSpec(1, 6);
+                output = new JsonObject { ["dice_roll"] = spec.Roll(dice) };
             }
             else if (row.EffectKind is { } kind && EagerKinds.Contains(kind) && apprRoll is { } before)
             {
@@ -238,7 +236,7 @@ public static class ReactionCasting
                     if (e.TargetRole == "ALL_OTHER_PLAYERS" && p == player) continue;
                     // #312: a table-wide reaction die rolls now (raw, unsigned).
                     JsonObject? inputs = e.EffectKind == "dice_modifier"
-                        ? new JsonObject { ["dice_roll"] = RollDice(ep.Text("dice"), dice) }
+                        ? new JsonObject { ["dice_roll"] = DiceSpec.Parse(ep.Text("dice"), "cast_reaction_spell_card").Roll(dice) }
                         : null;
                     var id = insert(p, e.EffectKind, null, inputs, e.TargetRole, parent: targetCastId, rawParams: e.EffectParams);
                     castId ??= id;
@@ -254,7 +252,7 @@ public static class ReactionCasting
             if (e.EffectKind == "contested_negate")
             {
                 // effect_params.dc overrides the tier default (Saving Steep 10; Tannin Tantrum omits it).
-                var dc = ep.Int("dc") ?? Rules.TierDefaultDc(targetTier ?? "");
+                var dc = ep.Int("dc") ?? RoundQueries.TierDefaultDc(targetTier ?? "");
                 roll = dice.Roll(20);
                 castInputs = new JsonObject { ["dc_d20"] = roll, ["dc"] = dc };
                 if (roll == 1 && targetGroup is { } victim && ep.Flag("backfire"))
@@ -299,10 +297,8 @@ public static class ReactionCasting
         var diceRolls = new JsonObject();
         foreach (var row in group.Where(c => c.EffectKind == "dice_modifier"))
         {
-            if (ParseDice(row.EffectParams.Text("dice")) is not var (count, sides)) continue;
-            var total = 0;
-            for (var i = 0; i < count; i++) total += dice.Roll(sides);
-            diceRolls[row.Id.ToString()] = total;
+            if (DiceSpec.TryParse(row.EffectParams.Text("dice")) is not { } spec) continue;
+            diceRolls[row.Id.ToString()] = spec.Roll(dice);
         }
         return new JsonObject { ["transforms"] = transforms, ["dice_rolls"] = diceRolls };
     }
@@ -356,20 +352,6 @@ public static class ReactionCasting
         "roll_flip" => 3,
         _ => 4,
     };
-
-    private static (int Count, int Sides)? ParseDice(string? spec)
-    {
-        var m = Regex.Match(spec ?? "", @"^(\d+)d(\d+)$");
-        return m.Success ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) : null;
-    }
-
-    private static int RollDice(string? spec, IDieRoller dice)
-    {
-        var (count, sides) = ParseDice(spec) ?? throw new InvalidOperationException($"cast_reaction_spell_card: bad dice spec {spec}");
-        var total = 0;
-        for (var i = 0; i < count; i++) total += dice.Roll(sides);
-        return total;
-    }
 
     private static CommandRefusal Target(string message) => new("invalid_cast_target", message);
 }

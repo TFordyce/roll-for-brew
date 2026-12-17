@@ -199,12 +199,11 @@ public static class Committer
             SpellCasts = [.. s.SpellCasts.Select(c => flags.TryGetValue(c.Id, out var f) ? c with { Negated = f.Negated } : c)],
         };
 
-        static bool IsEarl(ActiveEffectRow e) => e.EffectKind == "brewer_immunity" && ActiveEffects.Param(e.EffectParams, "mode") == "earl";
-        if (ActiveEffects.AsOf(after, round.RoomId, round.Id).FirstOrDefault(IsEarl) is not { } earl) return [];
+        if (ActiveEffects.AsOf(after, round.RoomId, round.Id).FirstOrDefault(ActiveEffects.IsEarl) is not { } earl) return [];
 
         var ended = effects
-            .Where(e => e.RoomId == round.RoomId && IsEarl(e) && e.EndedInRoundId is null && e.Id != earl.Id)
-            .Where(e => e.CreatedAt < earl.CreatedAt || (e.CreatedAt == earl.CreatedAt && Jb.UuidOrder.Compare(e.Id, earl.Id) < 0))
+            .Where(e => e.RoomId == round.RoomId && ActiveEffects.IsEarl(e) && e.EndedInRoundId is null && e.Id != earl.Id)
+            .Where(e => ActiveEffects.IsNewer(earl, e))
             .Select(e => e.Id).ToList();
         return ended.Count > 0 ? [new EndEarlTitles(round.Id, ended)] : [];
     }

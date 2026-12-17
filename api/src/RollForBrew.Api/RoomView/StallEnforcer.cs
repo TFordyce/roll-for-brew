@@ -22,7 +22,7 @@ public static class StallEnforcer
     /// firing could never spin.</summary>
     private const int MaxFires = 3;
 
-    public static async Task<RoomViewInput?> LoadView(
+    public static async Task<RoomViewResponse?> LoadView(
         RoomStore store, Caller caller, Guid roomId, IDieRoller dice, ILogger log, CancellationToken ct)
     {
         for (var fire = 0; ; fire++)
@@ -30,9 +30,13 @@ public static class StallEnforcer
             var mayFire = fire < MaxFires;
             var (view, action) = await store.Read(caller, async s =>
             {
-                var v = await s.LoadView(roomId, ct);
-                if (v is null || !mayFire) return (v, (StallAction?)null);
-                return (v, StallCheck.Check(v.Snapshot, v.Snapshot.DbNow));
+                var loaded = await s.LoadView(roomId, ct);
+                if (loaded is null) return ((RoomViewResponse?)null, (StallAction?)null);
+                // Project inside store.Read so membership refusal (not_room_member) stops before any
+                // stall write and RoomStore translates CommandRefusal to a 403 ProblemException.
+                var projected = RoomViewProjector.Project(loaded.Snapshot, loaded.Version, loaded.ViewerId, loaded.Extras);
+                if (!mayFire) return (projected, (StallAction?)null);
+                return (projected, StallCheck.Check(loaded.Snapshot, loaded.Snapshot.DbNow));
             }, ct);
             if (action is null) return view;
 

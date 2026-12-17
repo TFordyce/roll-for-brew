@@ -1,7 +1,7 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -58,15 +58,7 @@ public static class ActiveEffectPersistence
 
     /// <summary>_rr_ward_wards_ward: the earlier ward's domain and polarity sets each share a value with the later one's.</summary>
     public static bool WardWardsWard(JsonElement? earlier, JsonElement? later) =>
-        earlier.Get("domain").Items().Any(d => d.ValueKind == JsonValueKind.String && Contains(later.Get("domain"), d.GetString()!))
-        && earlier.Get("polarity").Items().Any(p => p.ValueKind == JsonValueKind.String && Contains(later.Get("polarity"), p.GetString()!));
-
-    /// <summary>jsonb's <c>?</c>: a string element of an array, a key of an object, or the string itself.</summary>
-    private static bool Contains(JsonElement? j, string value) => j is { } e && e.ValueKind switch
-    {
-        JsonValueKind.Object => e.TryGetProperty(value, out _),
-        _ => ((JsonElement?)e).ContainsString(value),
-    };
+        WardRules.Overlaps(earlier, later);
 
     /// <summary>_fan_out_table_placeholder_casts: each TABLE or ALL_OTHER_PLAYERS placeholder of the round
     /// (of one card instance, when given) becomes one targeted row per round participant (all but the caster
@@ -96,7 +88,7 @@ public static class ActiveEffectPersistence
             {
                 if (ph.TargetRole == "ALL_OTHER_PLAYERS" && player == ph.CasterId) continue;
                 JsonElement? inputs = ph.EffectKind == "dice_modifier"
-                    ? SpellCasting.Json(new System.Text.Json.Nodes.JsonObject { ["dice_roll"] = RollDice(ph.EffectParams.Text("dice"), dice) })
+                    ? SpellCasting.Json(new System.Text.Json.Nodes.JsonObject { ["dice_roll"] = DiceSpec.Parse(ph.EffectParams.Text("dice"), "_fan_out_table_placeholder_casts").Roll(dice) })
                     : null;
                 writes.Add(new InsertSpellCast(new SpellCastRow(
                     newId(), roundId, ph.CasterId, ph.CardInstanceId, player, false, ph.EffectKind, ph.EffectParams,
@@ -106,16 +98,6 @@ public static class ActiveEffectPersistence
             }
         }
         return writes;
-    }
-
-    private static int RollDice(string? spec, IDieRoller dice)
-    {
-        var m = Regex.Match(spec ?? "", @"^(\d+)d(\d+)$");
-        if (!m.Success) throw new InvalidOperationException($"_fan_out_table_placeholder_casts: bad dice spec {spec}");
-        var (count, sides) = (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
-        var total = 0;
-        for (var i = 0; i < count; i++) total += dice.Roll(sides);
-        return total;
     }
 
     /// <summary>The snapshot with a decision's earlier cast and active-effect inserts in place.</summary>
