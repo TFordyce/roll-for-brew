@@ -1,5 +1,5 @@
 import type { AllocateSpellCardState } from "./actions";
-import type { RealPlayer } from "@/lib/supabase/players";
+import type { RealPlayer } from "@/lib/api/types";
 
 const CHOICE_CLASS =
   "rounded-md border-2 border-gilt-dark bg-transparent px-3 py-1 font-display text-xs uppercase tracking-widest text-parchment-dim hover:border-gilt hover:text-parchment disabled:cursor-not-allowed";

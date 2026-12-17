@@ -1,4 +1,4 @@
-import type { SpellCollectionCard } from "@/lib/supabase/spellCards";
+import type { SpellCollectionCard } from "@/lib/api/types";
 import { spellArtPath } from "@/lib/spellArt";
 
 export type Tier = SpellCollectionCard["tier"];

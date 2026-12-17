@@ -4,14 +4,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRoomView, useRoomViewStore } from "@/lib/room/roomViewContext";
 import { lastDripNotice } from "@/lib/game/lastDrip";
 import { SKIP_VOTE_GRACE_MS } from "@/lib/game/skipVote";
-import type { MenuEntry } from "@/lib/supabase/menu";
-import type { DrinkType } from "@/lib/supabase/orders";
-import type { RollInputMode } from "@/lib/supabase/playerSettings";
-import type { ReactionStackEntry } from "@/lib/supabase/reactionWindow";
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { ActiveEffectBadge, CompelledCast, DispellableEffect, PendingCast } from "@/lib/supabase/spellCasts";
-import type { LastDripPreview } from "@/lib/supabase/rolls";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type {
+  ActiveEffectBadge,
+  CompelledCast,
+  DispellableEffect,
+  DrinkType,
+  HeldSpellCard,
+  MenuEntry,
+  PendingCast,
+  ReactionStackEntry,
+  RollInputMode,
+  RoundParticipant,
+} from "@/lib/api/types";
+import type { LastDripPreview } from "@/lib/game/lastDrip";
 import {
   closeRoundAction,
   declareInAction,

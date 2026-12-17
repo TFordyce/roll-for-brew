@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { apiClientFor, type ApiClient } from "@/lib/api/client";
+import type { ApiClient } from "./client";
 import type { RoundRevealedPayload } from "@/lib/supabase/realtime";
 
 export type RevealedRoll = RoundRevealedPayload["rolls"][number];
@@ -91,7 +90,7 @@ function toFinalizationOutcome(raw: RawFinalizationOutcome): FinalizationOutcome
   }
 }
 
-function toLayerOutcome(raw: RawLayerOutcome): LayerOutcome {
+export function toLayerOutcome(raw: RawLayerOutcome): LayerOutcome {
   const outcome: LayerOutcome =
     raw.outcome === "windowOpened"
       ? {
@@ -108,20 +107,18 @@ function toLayerOutcome(raw: RawLayerOutcome): LayerOutcome {
   return outcome;
 }
 
-// AdvanceRound is the API's (ADR 0010): C# evaluates, commits and broadcasts. These wrappers
-// only reshape its payload.
+// AdvanceRound is the API's (ADR 0010): C# evaluates, commits and broadcasts. These helpers
+// only reshape its untyped JsonObject payload (until PR 5 types it in OpenAPI).
 export async function finalizeLayer(
-  supabase: SupabaseClient,
+  api: Pick<ApiClient, "finalizeLayer">,
   roundId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
 ): Promise<LayerOutcome> {
-  return toLayerOutcome((await api().finalizeLayer(roundId)) as unknown as RawLayerOutcome);
+  return toLayerOutcome((await api.finalizeLayer(roundId)) as unknown as RawLayerOutcome);
 }
 
 export async function advanceLayer(
-  supabase: SupabaseClient,
+  api: Pick<ApiClient, "advanceLayer">,
   roundId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
 ): Promise<LayerOutcome> {
-  return toLayerOutcome((await api().advanceLayer(roundId)) as unknown as RawLayerOutcome);
+  return toLayerOutcome((await api.advanceLayer(roundId)) as unknown as RawLayerOutcome);
 }

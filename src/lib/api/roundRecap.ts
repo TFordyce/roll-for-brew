@@ -1,11 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { ApiError, apiClientFor, type ApiClient } from "@/lib/api/client";
-import {
-  parseResolutionTrace,
-  type CompletedLayer,
-  type LayerRoll,
-  type ResolutionTraceStep,
-} from "@/lib/supabase/rolls";
+import { ApiError, type ApiClient } from "./client";
+import type { CompletedLayer, LayerRoll } from "./types";
+import { parseResolutionTrace, type ResolutionTraceStep } from "@/lib/game/traceStepKinds";
 
 export type RoundRecapCast = {
   castId: string;
@@ -173,12 +168,11 @@ function parseScrappedGeneration(raw: RawScrappedGeneration): ScrappedGeneration
 const EXPECTED_REFUSALS = new Set(["round_not_found", "recap_not_in_room"]);
 
 export async function getRoundRecap(
-  supabase: SupabaseClient,
+  api: Pick<ApiClient, "getRoundRecap">,
   roundId: string,
-  api: () => ApiClient = () => apiClientFor(supabase),
 ): Promise<RoundRecapData | null> {
   try {
-    return parseRoundRecap((await api().getRoundRecap(roundId)) as unknown as RawRoundRecap);
+    return parseRoundRecap((await api.getRoundRecap(roundId)) as unknown as RawRoundRecap);
   } catch (error) {
     if (!(error instanceof ApiError && error.code && EXPECTED_REFUSALS.has(error.code))) {
       console.error("getRoundRecap failed", error);

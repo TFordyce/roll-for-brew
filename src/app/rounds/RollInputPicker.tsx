@@ -1,4 +1,4 @@
-import type { RollInputMode } from "@/lib/supabase/playerSettings";
+import type { RollInputMode } from "@/lib/api/types";
 import { InAppRollForm, ManualRollForm } from "@/app/rounds/RollForms";
 import { RollBothPicker } from "@/app/rounds/RollBothPicker";
 

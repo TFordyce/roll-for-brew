@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { adminBackfillRound, backfillFailureMessage, type BackfillLayer } from "@/lib/supabase/adminBackfill";
+import { serverApi } from "@/lib/api/server";
+import { backfillFailureMessage } from "@/lib/api/refusals";
+import type { BackfillLayer } from "@/lib/api/types";
 
 export type BackfillRoundState =
   | { status: "idle" }
@@ -29,9 +30,9 @@ export async function backfillRoundAction(
     throw new Error("backfillRoundAction: malformed payload");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    const roundId = await adminBackfillRound(supabase, participantIds, layers);
+    const { roundId } = await api.adminBackfillRound(participantIds, layers);
     revalidatePath("/admin/backfill");
     revalidatePath("/stats");
     return { status: "success", roundId };

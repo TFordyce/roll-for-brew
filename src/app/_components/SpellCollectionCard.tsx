@@ -1,6 +1,6 @@
 "use client";
 
-import type { SpellCollectionCard as SpellCollectionCardData } from "@/lib/supabase/spellCards";
+import type { SpellCollectionCard as SpellCollectionCardData } from "@/lib/api/types";
 import { cardTileView, TIER_BORDER, TIER_LABEL } from "@/lib/spellCollection";
 
 export function SpellCollectionCard({ card, onTap }: { card: SpellCollectionCardData; onTap: () => void }) {

@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { requireSupabaseEnv, type CookieToSet } from "./cookies";
 
@@ -22,4 +23,19 @@ export async function createClient() {
       },
     },
   );
+}
+
+export function googlePlayerId(user: User): string {
+  return (user.user_metadata.sub as string | undefined) ?? user.id;
+}
+
+export async function getCurrentPlayer(
+  supabase: SupabaseClient,
+): Promise<{ playerId: string; user: User } | null> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+  return { playerId: googlePlayerId(user), user };
 }

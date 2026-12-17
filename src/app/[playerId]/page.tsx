@@ -1,8 +1,8 @@
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getPlayer, googlePlayerId } from "@/lib/supabase/players";
-import { getBrewRatingAverage, getPlayerStatsSnapshot, windowFromParam } from "@/lib/supabase/stats";
-import { getUsualDrinks } from "@/lib/supabase/usualDrinks";
+import { createClient, googlePlayerId } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getBrewRatingAverage, getPlayer, getPlayerStatsSnapshot, getUsualDrinks } from "@/lib/api/reads";
+import { windowFromParam } from "@/lib/api/types";
 import { ProfilePage } from "@/app/_components/ProfilePage";
 
 export default async function PlayerProfilePage({
@@ -25,16 +25,17 @@ export default async function PlayerProfilePage({
   const { playerId: targetPlayerId } = await params;
   const window = windowFromParam((await searchParams).window);
 
-  const targetPlayer = await getPlayer(supabase, targetPlayerId);
+  const api = await serverApi(supabase);
+  const targetPlayer = await getPlayer(api, targetPlayerId);
 
   if (!targetPlayer) {
     notFound();
   }
 
   const [brewRatingAverage, stats, usualDrinks] = await Promise.all([
-    getBrewRatingAverage(supabase, targetPlayerId, window),
-    getPlayerStatsSnapshot(supabase, targetPlayerId, window),
-    getUsualDrinks(supabase, targetPlayerId),
+    getBrewRatingAverage(api, targetPlayerId, window),
+    getPlayerStatsSnapshot(api, targetPlayerId, window),
+    getUsualDrinks(api, targetPlayerId),
   ]);
 
   return (

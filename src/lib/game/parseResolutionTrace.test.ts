@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseResolutionTrace } from "./rolls";
+import { parseResolutionTrace } from "./traceStepKinds";
 
 const EXPECTED_COMMON_KEYS = [
   "after",

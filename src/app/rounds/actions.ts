@@ -1,40 +1,14 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
 import {
-  closeRound,
-  declareIn,
-  declareInLate,
-  getRoundRoomId,
-  startRound,
-  withdrawDeclaration,
-} from "@/lib/supabase/rounds";
-import { submitManualRoll, submitRoll } from "@/lib/supabase/rolls";
-import { advanceRound } from "@/app/rounds/advanceRound";
-import { confirmRoundReplay, declineRoundReplay } from "@/lib/supabase/roundReplay";
-import { broadcastRoomChanged } from "@/lib/supabase/realtime";
-import {
-  drawPendingSpellCard,
-  drawPendingSpellCardManual,
-  getSpellCardCatalog,
-  resolveCardSwap,
-} from "@/lib/supabase/spellCards";
-import {
-  castSpellCard,
-  endActiveEffect,
-  resolvePendingSpellDieInApp,
-  resolvePendingSpellDieManual,
-  setSpellCastTarget,
-  setTeaPartyRevoltTarget,
-} from "@/lib/supabase/spellCasts";
-import {
-  castReactionSpellCard,
-  passReactionWindow,
-  spendCourageToken,
-  voteSkipReactionWindow,
-} from "@/lib/supabase/reactionWindow";
-import {
+  isCardNotInDeckError,
+  isRoundAlreadyActiveError,
+  isSkipVoteRefusedError,
   isStaleRoundError,
+} from "@/lib/api/refusals";
+import { advanceRound } from "@/app/rounds/advanceRound";
+import {
   maybeRecordPendingSpellDraw,
   resolveDeclarationError,
   resolveSpellCastError,
@@ -43,20 +17,15 @@ import {
   type SpellCastActionState,
 } from "@/app/rounds/roundActionHelpers";
 
-function isRoundAlreadyStartedError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code;
-  return code === "round_already_active";
-}
-
 export async function startRoundAction(formData: FormData) {
   const rawRoomId = formData.get("roomId");
   const targetRoomId = typeof rawRoomId === "string" && rawRoomId ? rawRoomId : undefined;
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await startRound(supabase, targetRoomId);
+    await api.startRound(targetRoomId);
   } catch (error) {
-    if (!isRoundAlreadyStartedError(error)) throw error;
+    if (!isRoundAlreadyActiveError(error)) throw error;
   }
 
   revalidateRoundSurfaces();
@@ -70,9 +39,9 @@ export async function declareInAction(_prev: DeclarationActionState, formData: F
     throw new Error("declareInAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await declareIn(supabase, roundId);
+    await api.declareIn(roundId);
   } catch (error) {
     return resolveDeclarationError(error);
   }
@@ -87,13 +56,13 @@ export async function declareInLateAction(_prev: DeclarationActionState, formDat
     throw new Error("declareInLateAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await declareInLate(supabase, roundId);
+    await api.declareInLate(roundId);
   } catch (error) {
     return resolveDeclarationError(error);
   }
-  await advanceRound(supabase, roundId, "lateDeclared");
+  await advanceRound(api, roundId, "lateDeclared");
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -105,9 +74,9 @@ export async function withdrawDeclarationAction(_prev: DeclarationActionState, f
     throw new Error("withdrawDeclarationAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await withdrawDeclaration(supabase, roundId);
+    await api.withdrawDeclaration(roundId);
   } catch (error) {
     return resolveDeclarationError(error);
   }
@@ -122,9 +91,9 @@ export async function closeRoundAction(formData: FormData) {
     throw new Error("closeRoundAction: missing roundId");
   }
 
-  const supabase = await createClient();
-  await closeRound(supabase, roundId);
-  await advanceRound(supabase, roundId, "roundClosed");
+  const api = await serverApi();
+  await api.closeRound(roundId);
+  await advanceRound(api, roundId, "roundClosed");
 
   revalidateRoundSurfaces();
 }
@@ -135,17 +104,17 @@ export async function submitRollAction(formData: FormData) {
     throw new Error("submitRollAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   let value: number;
   try {
-    value = await submitRoll(supabase, roundId);
+    ({ value } = await api.submitRoll(roundId));
   } catch (error) {
     if (!isStaleRoundError(error)) throw error;
     revalidateRoundSurfaces();
     return;
   }
-  await maybeRecordPendingSpellDraw(supabase, value, roundId);
-  await advanceRound(supabase, roundId, "layerRolled");
+  await maybeRecordPendingSpellDraw(api, value, roundId);
+  await advanceRound(api, roundId, "layerRolled");
 
   revalidateRoundSurfaces();
 }
@@ -162,16 +131,16 @@ export async function submitManualRollAction(formData: FormData) {
     throw new Error("submitManualRollAction: value must be a whole number");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await submitManualRoll(supabase, roundId, value);
+    await api.submitManualRoll(roundId, value);
   } catch (error) {
     if (!isStaleRoundError(error)) throw error;
     revalidateRoundSurfaces();
     return;
   }
-  await maybeRecordPendingSpellDraw(supabase, value, roundId);
-  await advanceRound(supabase, roundId, "layerRolled");
+  await maybeRecordPendingSpellDraw(api, value, roundId);
+  await advanceRound(api, roundId, "layerRolled");
 
   revalidateRoundSurfaces();
 }
@@ -186,15 +155,15 @@ export async function resolvePendingSpellDieInAppAction(formData: FormData) {
     throw new Error("resolvePendingSpellDieInAppAction: missing castId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await resolvePendingSpellDieInApp(supabase, roundId, castId);
+    await api.resolvePendingSpellDieInApp(roundId, castId);
   } catch (error) {
     if (!isStaleRoundError(error)) throw error;
     revalidateRoundSurfaces();
     return;
   }
-  await advanceRound(supabase, roundId, "pendingDieResolved");
+  await advanceRound(api, roundId, "pendingDieResolved");
 
   revalidateRoundSurfaces();
 }
@@ -218,13 +187,13 @@ export async function resolvePendingSpellDieManualAction(
     return { status: "error", message: "Enter the whole number you rolled." };
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await resolvePendingSpellDieManual(supabase, roundId, castId, value);
+    await api.resolvePendingSpellDieManual(roundId, castId, value);
   } catch (error) {
     return resolveSpellCastError(error);
   }
-  await advanceRound(supabase, roundId, "pendingDieResolved");
+  await advanceRound(api, roundId, "pendingDieResolved");
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -238,12 +207,11 @@ export async function resolveCardSwapAction(formData: FormData) {
     throw new Error("resolveCardSwapAction: missing roomId");
   }
 
-  const supabase = await createClient();
-  const closedRoundId = await resolveCardSwap(supabase, keepNew, roomId);
+  const api = await serverApi();
+  const { closedRoundId } = await api.resolveCardSwap(roomId, keepNew);
 
   if (closedRoundId) {
-    await advanceRound(supabase, closedRoundId, "reactionWindowChanged");
-    await broadcastRoomChanged(supabase, roomId);
+    await advanceRound(api, closedRoundId, "reactionWindowChanged");
   }
 
   revalidateRoundSurfaces();
@@ -255,8 +223,8 @@ export async function drawPendingSpellCardAction(formData: FormData) {
     throw new Error("drawPendingSpellCardAction: missing roundId");
   }
 
-  const supabase = await createClient();
-  await drawPendingSpellCard(supabase, roundId);
+  const api = await serverApi();
+  await api.drawPendingSpellCard(roundId);
   revalidateRoundSurfaces();
 }
 
@@ -277,8 +245,8 @@ export async function drawPendingSpellCardManualAction(
     return { status: "error", message: "Type the name of the card you drew." };
   }
 
-  const supabase = await createClient();
-  const catalog = await getSpellCardCatalog(supabase);
+  const api = await serverApi();
+  const catalog = await api.getSpellCardCatalog();
   const normalized = cardName.toLowerCase();
   const match = catalog.find((c) => c.name.toLowerCase() === normalized);
 
@@ -287,10 +255,9 @@ export async function drawPendingSpellCardManualAction(
   }
 
   try {
-    await drawPendingSpellCardManual(supabase, roundId, match.cardId);
+    await api.drawPendingSpellCardManual(roundId, match.cardId);
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    if (code === "RFB06" || code === "card_not_in_deck") {
+    if (isCardNotInDeckError(error)) {
       return {
         status: "error",
         message: `${match.name} isn't currently in the deck (already held, or already drawn) — check with your table.`,
@@ -319,9 +286,9 @@ export async function castSpellCardAction(
     throw new Error("castSpellCardAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await castSpellCard(supabase, roundId, {
+    await api.castSpellCard(roundId, {
       targetPlayerId,
       chosenPlayerIds: chosenPlayerIds.length > 0 ? chosenPlayerIds : undefined,
       declaredNumber,
@@ -352,13 +319,13 @@ export async function setSpellCastTargetAction(
     throw new Error("setSpellCastTargetAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await setSpellCastTarget(supabase, roundId, castId, targetPlayerId);
+    await api.setSpellCastTarget(roundId, castId, targetPlayerId);
   } catch (error) {
     return resolveSpellCastError(error);
   }
-  await advanceRound(supabase, roundId, "deferredTargetSet");
+  await advanceRound(api, roundId, "deferredTargetSet");
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -378,13 +345,13 @@ export async function setTeaPartyRevoltTargetAction(
     throw new Error("setTeaPartyRevoltTargetAction: missing targetPlayerId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await setTeaPartyRevoltTarget(supabase, roundId, targetPlayerId);
+    await api.setTeaPartyRevoltTarget(roundId, targetPlayerId);
   } catch (error) {
     return resolveSpellCastError(error);
   }
-  await advanceRound(supabase, roundId, "revoltPickMade");
+  await advanceRound(api, roundId, "revoltPickMade");
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -404,9 +371,9 @@ export async function endActiveEffectAction(
     throw new Error("endActiveEffectAction: missing effectId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await endActiveEffect(supabase, roundId, effectId);
+    await api.endActiveEffect(roundId, effectId);
   } catch (error) {
     return resolveSpellCastError(error);
   }
@@ -433,17 +400,14 @@ export async function castReactionSpellCardAction(
     throw new Error("castReactionSpellCardAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await castReactionSpellCard(supabase, roundId, { targetPlayerId, targetCastId, spendAmount });
+    await api.castReactionSpellCard(roundId, { targetPlayerId, targetCastId, spendAmount });
   } catch (error) {
     return resolveSpellCastError(error);
   }
 
-  await advanceRound(supabase, roundId, "reactionWindowChanged");
-
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
+  await advanceRound(api, roundId, "reactionWindowChanged");
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -459,14 +423,14 @@ export async function spendCourageTokenAction(
     throw new Error("spendCourageTokenAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await spendCourageToken(supabase, roundId);
+    await api.spendCourageToken(roundId);
   } catch (error) {
     return resolveSpellCastError(error);
   }
 
-  await advanceRound(supabase, roundId, "reactionWindowChanged");
+  await advanceRound(api, roundId, "reactionWindowChanged");
 
   revalidateRoundSurfaces();
   return { status: "idle" };
@@ -479,19 +443,16 @@ export async function passReactionWindowAction(formData: FormData) {
     throw new Error("passReactionWindowAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await passReactionWindow(supabase, roundId);
+    await api.passReactionWindow(roundId);
   } catch (error) {
     if (!isStaleRoundError(error)) throw error;
     revalidateRoundSurfaces();
     return;
   }
 
-  await advanceRound(supabase, roundId, "reactionWindowChanged");
-
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
+  await advanceRound(api, roundId, "reactionWindowChanged");
 
   revalidateRoundSurfaces();
 }
@@ -503,21 +464,16 @@ export async function voteSkipReactionWindowAction(formData: FormData) {
     throw new Error("voteSkipReactionWindowAction: missing roundId");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await voteSkipReactionWindow(supabase, roundId);
+    await api.voteSkipReactionWindow(roundId);
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    const refused = code === "RFB51" || code === "RFB52" || code === "skip_vote_too_early" || code === "skip_vote_not_allowed";
-    if (!isStaleRoundError(error) && !refused) throw error;
+    if (!isStaleRoundError(error) && !isSkipVoteRefusedError(error)) throw error;
     revalidateRoundSurfaces();
     return;
   }
 
-  await advanceRound(supabase, roundId, "reactionWindowChanged");
-
-  const roomId = await getRoundRoomId(supabase, roundId);
-  await broadcastRoomChanged(supabase, roomId);
+  await advanceRound(api, roundId, "reactionWindowChanged");
 
   revalidateRoundSurfaces();
 }
@@ -528,8 +484,8 @@ export async function confirmRoundReplayAction(formData: FormData) {
     throw new Error("confirmRoundReplayAction: missing roundId");
   }
 
-  const supabase = await createClient();
-  await confirmRoundReplay(supabase, roundId);
+  const api = await serverApi();
+  await api.confirmRoundReplay(roundId);
 
   revalidateRoundSurfaces();
 }
@@ -540,8 +496,8 @@ export async function declineRoundReplayAction(formData: FormData) {
     throw new Error("declineRoundReplayAction: missing roundId");
   }
 
-  const supabase = await createClient();
-  await declineRoundReplay(supabase, roundId);
+  const api = await serverApi();
+  await api.declineRoundReplay(roundId);
 
   revalidateRoundSurfaces();
 }

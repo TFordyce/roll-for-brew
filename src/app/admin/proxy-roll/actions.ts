@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { adminProxyRoll } from "@/lib/supabase/rolls";
+import { ApiError } from "@/lib/api/client";
+import { serverApi } from "@/lib/api/server";
+import { isStaleRoundError } from "@/lib/api/refusals";
 import { advanceRound } from "@/app/rounds/advanceRound";
-import { isStaleRoundError } from "@/app/rounds/roundActionHelpers";
 
 export type AdminProxyRollState = { status: "idle" } | { status: "error"; message: string };
 
@@ -27,22 +27,25 @@ export async function adminProxyRollAction(
     return { status: "error", message: "Enter the value they rolled, 1-20." };
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await adminProxyRoll(supabase, roundId, playerId, value);
+    await api.adminProxyRoll(roundId, playerId, value);
   } catch (error) {
     if (isStaleRoundError(error)) {
       revalidatePath("/admin/proxy-roll");
       return { status: "idle" };
     }
-    const rawMessage = (error as { message?: string } | null)?.message?.replace(/^[a-z_]+:\s*/, "");
+    const rawMessage = (error instanceof ApiError ? error.detail : (error as { message?: string } | null)?.message)?.replace(
+      /^[a-z_]+:\s*/,
+      "",
+    );
     return {
       status: "error",
       message: rawMessage ? rawMessage.charAt(0).toUpperCase() + rawMessage.slice(1) + "." : "Could not submit that roll.",
     };
   }
 
-  await advanceRound(supabase, roundId, "layerRolled");
+  await advanceRound(api, roundId, "layerRolled");
 
   revalidatePath("/admin/proxy-roll");
   revalidatePath("/");

@@ -5,9 +5,13 @@ import { useRoomRefresh } from "@/lib/room/roomViewContext";
 import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
 import { castReactionSpellCardAction, passReactionWindowAction, spendCourageTokenAction } from "@/app/rounds/actions";
 import type { SpellCastActionState } from "@/app/rounds/roundActionHelpers";
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { CourageToken, ReactionStackEntry, ReactionWindowPendingPlayer } from "@/lib/supabase/reactionWindow";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type {
+  CourageToken,
+  HeldSpellCard,
+  ReactionStackEntry,
+  ReactionWindowPendingPlayer,
+  RoundParticipant,
+} from "@/lib/api/types";
 import { joinNames } from "@/lib/game/displayName";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { SkipVote } from "@/app/rounds/SkipVote";

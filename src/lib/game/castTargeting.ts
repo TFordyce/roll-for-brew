@@ -1,4 +1,4 @@
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
+import type { HeldSpellCard } from "@/lib/api/types";
 
 
 export const AT_CAST_TARGET_CARDS: ReadonlySet<string> = new Set([

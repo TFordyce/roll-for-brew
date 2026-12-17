@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SpellCollectionCard } from "@/lib/supabase/spellCards";
+import type { SpellCollectionCard } from "@/lib/api/types";
 import { cardTileView, groupByTier, isDiscovered, tierFractions } from "./spellCollection";
 
 function card(overrides: Partial<SpellCollectionCard> & { name: string; tier: SpellCollectionCard["tier"] }): SpellCollectionCard {

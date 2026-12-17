@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { adminDeleteModifierAdjustment } from "@/lib/supabase/modifierAdjustments";
+import { serverApi } from "@/lib/api/server";
+import { deleteAdjustmentFailureMessage } from "@/lib/api/refusals";
 
 export type DeleteAdjustmentState = { status: "idle" } | { status: "error"; message: string };
 
@@ -20,19 +20,12 @@ export async function deleteAdjustmentAction(
     return { status: "error", message: "A reason is required." };
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await adminDeleteModifierAdjustment(supabase, adjustmentId, reason);
+    await api.adminDeleteModifierAdjustment(adjustmentId, reason);
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    if (code === "RFB19" || code === "RFB20" || code === "RFB21") {
-      const rawMessage = (error as { message?: string } | null)?.message ?? "";
-      const message = rawMessage.replace(/^admin_delete_modifier_adjustment:\s*/, "");
-      return {
-        status: "error",
-        message: message ? message.charAt(0).toUpperCase() + message.slice(1) + "." : "Could not delete that adjustment.",
-      };
-    }
+    const message = deleteAdjustmentFailureMessage(error);
+    if (message) return { status: "error", message };
     throw error;
   }
 

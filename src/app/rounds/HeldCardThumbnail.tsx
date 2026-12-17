@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { DispellableEffect } from "@/lib/supabase/spellCasts";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type { DispellableEffect, HeldSpellCard, RoundParticipant } from "@/lib/api/types";
 import { cardTileView, TIER_BORDER, TIER_LABEL } from "@/lib/spellCollection";
 import { CastForm, DispelForm } from "@/app/rounds/SpellCardForms";
 import { CardInspectModal } from "@/app/_components/CardInspectModal";

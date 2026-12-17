@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin, getPlayer } from "@/lib/supabase/players";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
-import { getHoldOwnDieUntilReveal } from "@/lib/supabase/diceLanding";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getIsAdmin, getPlayer } from "@/lib/api/reads";
+import { getAdminModeEnabled, getHoldOwnDieUntilReveal } from "@/lib/preferences";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
-import { getTestRoomId } from "@/lib/supabase/rooms";
 import { ActingAsSwitcher, type ActingAsOption } from "@/app/admin/test-room/ActingAsSwitcher";
 import { EndTestSessionButton } from "@/app/admin/test-room/EndTestSessionButton";
 import { RoomViewProvider } from "@/lib/room/RoomViewProvider";
@@ -21,8 +20,9 @@ export default async function TestRoomPage() {
   }
 
   const { playerId: realPlayerId, user } = current;
+  const api = await serverApi(supabase);
 
-  const isAdmin = await getIsAdmin(supabase, realPlayerId);
+  const isAdmin = await getIsAdmin(api, realPlayerId);
   const adminModeEnabled = await getAdminModeEnabled();
   const holdOwnDieUntilReveal = await getHoldOwnDieUntilReveal();
 
@@ -30,7 +30,7 @@ export default async function TestRoomPage() {
     redirect("/");
   }
 
-  const roomId = await getTestRoomId(supabase);
+  const { roomId } = await api.getTestRoom();
 
   if (!roomId) {
     return (
@@ -46,7 +46,7 @@ export default async function TestRoomPage() {
   }
 
   const initialView = await loadInitialRoomView(supabase, roomId);
-  const viewRealPlayer = await getPlayer(supabase, realPlayerId);
+  const viewRealPlayer = await getPlayer(api, realPlayerId);
   const viewOptions: ActingAsOption[] = [
     {
       playerId: realPlayerId,

@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { adminProxyRollAction, type AdminProxyRollState } from "./actions";
-import type { RealPlayer } from "@/lib/supabase/players";
+import type { RealPlayer } from "@/lib/api/types";
 
 const initialState: AdminProxyRollState = { status: "idle" };
 

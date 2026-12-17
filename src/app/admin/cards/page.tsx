@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin, getRealPlayers, getTestPlayers } from "@/lib/supabase/players";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getCardAssignments, getIsAdmin, getRealPlayers, getTestPlayers } from "@/lib/api/reads";
+import { getAdminModeEnabled } from "@/lib/preferences";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
-import { getCardAssignments } from "@/lib/supabase/adminCards";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { CardAssignmentTable } from "@/app/admin/cards/CardAssignmentTable";
 
@@ -17,7 +17,8 @@ export default async function AdminCardsPage() {
   }
 
   const { playerId: realPlayerId } = current;
-  const isAdmin = await getIsAdmin(supabase, realPlayerId);
+  const api = await serverApi(supabase);
+  const isAdmin = await getIsAdmin(api, realPlayerId);
   const adminModeEnabled = await getAdminModeEnabled();
 
   if (!canAccessTestRoom({ isAdmin, adminModeEnabled })) {
@@ -25,9 +26,9 @@ export default async function AdminCardsPage() {
   }
 
   const [cards, players, testPlayers] = await Promise.all([
-    getCardAssignments(supabase),
-    getRealPlayers(supabase),
-    getTestPlayers(supabase),
+    getCardAssignments(api),
+    getRealPlayers(api),
+    getTestPlayers(api),
   ]);
 
   return (

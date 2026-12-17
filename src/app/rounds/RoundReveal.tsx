@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRoomRefresh } from "@/lib/room/roomViewContext";
-import { createClient } from "@/lib/supabase/client";
+import { browserApi } from "@/lib/api/browser";
 import { type LayerRollsRevealedPayload, type RoundRevealedPayload } from "@/lib/supabase/realtime";
 import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
 import { firstNameOrFallback } from "@/lib/game/displayName";
-import { getRoundRecap, type RoundRecapData } from "@/lib/supabase/roundRecap";
+import { getRoundRecap, type RoundRecapData } from "@/lib/api/roundRecap";
 import { buildRerollChain, buildRoundRecap } from "@/lib/game/roundRecap";
 import { type HeldReveal } from "@/app/rounds/revealHold";
 import { type DiceRevealController } from "@/app/rounds/useDiceReveal";
@@ -84,8 +84,7 @@ export function RoundReveal({
 
   useEffect(() => {
     let cancelled = false;
-    const supabase = createClient();
-    getRoundRecap(supabase, roundId)
+    getRoundRecap(browserApi(), roundId)
       .then((data) => {
         if (!cancelled) setRecap(data);
       })

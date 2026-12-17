@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getPlayer, googlePlayerId } from "@/lib/supabase/players";
-import { getPlayerSpellCollection } from "@/lib/supabase/spellCards";
+import { createClient, googlePlayerId } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getPlayer, getPlayerSpellCollection } from "@/lib/api/reads";
 import { SpellCollectionPage } from "@/app/_components/SpellCollectionPage";
 
 export default async function PlayerCollectionPage({
@@ -21,13 +21,14 @@ export default async function PlayerCollectionPage({
   const viewerPlayerId = googlePlayerId(user);
   const { playerId: targetPlayerId } = await params;
 
-  const targetPlayer = await getPlayer(supabase, targetPlayerId);
+  const api = await serverApi(supabase);
+  const targetPlayer = await getPlayer(api, targetPlayerId);
 
   if (!targetPlayer) {
     notFound();
   }
 
-  const cards = await getPlayerSpellCollection(supabase, targetPlayerId);
+  const cards = await getPlayerSpellCollection(api, targetPlayerId);
   const heading =
     targetPlayerId === viewerPlayerId
       ? "Spell Collection"

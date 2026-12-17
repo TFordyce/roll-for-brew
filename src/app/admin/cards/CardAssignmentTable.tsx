@@ -2,8 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { CardAssignmentRow } from "./CardAssignmentRow";
-import type { CardAssignment } from "@/lib/supabase/adminCards";
-import type { RealPlayer } from "@/lib/supabase/players";
+import type { CardAssignment, RealPlayer } from "@/lib/api/types";
 
 export function CardAssignmentTable({
   cards,

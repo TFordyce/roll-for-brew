@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { broadcastRoomChanged } from "@/lib/supabase/realtime";
+import { roomChannelName } from "@/lib/supabase/realtime";
 import { subscribeToRoomChannel } from "@/lib/supabase/useRoomChannel";
 import { closeTestDb, createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpAndSignIn } from "./setup";
 
@@ -44,7 +44,17 @@ describe.skipIf(!hasAnonTestEnv)("realtime broadcast with public closed (#666)",
           onSubscribed,
         );
       });
-      subscribed.then(() => broadcastRoomChanged(sender.client, roomId)).catch(reject);
+      subscribed
+        .then(async () => {
+          const channel = sender.client.channel(roomChannelName(roomId));
+          try {
+            const result = await channel.httpSend("room-changed", {});
+            if (!result.success) throw new Error(`send failed with status ${result.status}`);
+          } finally {
+            await sender.client.removeChannel(channel);
+          }
+        })
+        .catch(reject);
     });
 
     try {

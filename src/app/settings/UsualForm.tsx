@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { updateUsualDrinkAction, type UpdateUsualDrinkState } from "@/app/settings/actions";
-import { MILK_OPTIONS, SUGAR_OPTIONS, type DrinkType, type UsualDrink } from "@/lib/supabase/usualDrinks";
+import { MILK_OPTIONS, SUGAR_OPTIONS, type DrinkType, type UsualDrink } from "@/lib/api/types";
 
 const initialState: UpdateUsualDrinkState = { status: "idle" };
 
