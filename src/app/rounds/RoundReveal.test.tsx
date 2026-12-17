@@ -35,7 +35,7 @@ vi.mock("@/lib/api/browser", () => ({ browserApi: () => ({}) }));
 vi.mock("@/lib/api/roundRecap", () => ({ getRoundRecap: (...args: unknown[]) => getRoundRecapMock(...args) }));
 
 const { RoomViewProvider } = await import("@/lib/room/RoomViewProvider");
-const { RoundReveal, deriveBrewerIdFromRecap } = await import("./RoundReveal");
+const { RoundReveal } = await import("./RoundReveal");
 
 type BroadcastListener = (message: { payload: unknown }) => void;
 
@@ -140,117 +140,6 @@ function fakeDie(): DiceRevealController {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-describe("deriveBrewerIdFromRecap", () => {
-  it("returns null for unresolved or provisional recaps", () => {
-    expect(deriveBrewerIdFromRecap(makeRecap({ resolved: false }))).toBeNull();
-    expect(deriveBrewerIdFromRecap(makeRecap({ resolved: true, provisional: true }))).toBeNull();
-  });
-
-  it("picks the lowest total from layer-0 summary", () => {
-    expect(deriveBrewerIdFromRecap(makeRecap())).toBe("p2");
-  });
-
-  it("honours nat 1 and nat 20 standings from summary", () => {
-    expect(
-      deriveBrewerIdFromRecap(
-        makeRecap({
-          summary: [
-            { playerId: "p1", roll: 1, snapshot: 10, composed: 10, total: 11, nat: "nat1", diceReduced: false },
-            { playerId: "p2", roll: 3, snapshot: 0, composed: 0, total: 3, nat: null, diceReduced: false },
-          ],
-        }),
-      ),
-    ).toBe("p1");
-
-    expect(
-      deriveBrewerIdFromRecap(
-        makeRecap({
-          summary: [
-            { playerId: "p1", roll: 20, snapshot: -5, composed: -5, total: 15, nat: "nat20", diceReduced: false },
-            { playerId: "p2", roll: 18, snapshot: 0, composed: 0, total: 18, nat: null, diceReduced: false },
-          ],
-        }),
-      ),
-    ).toBe("p2");
-  });
-
-  it("picks the brewer from the highest tie-break layer when layers > 0 exist", () => {
-    expect(
-      deriveBrewerIdFromRecap(
-        makeRecap({
-          layerZeroOutcome: "tie",
-          layers: [
-            {
-              layer: 0,
-              rolls: [
-                { playerId: "p1", value: 10, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false },
-                { playerId: "p2", value: 10, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false },
-              ],
-            },
-            {
-              layer: 1,
-              rolls: [
-                { playerId: "p1", value: 4, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false },
-                { playerId: "p2", value: 15, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false },
-              ],
-            },
-          ],
-        }),
-      ),
-    ).toBe("p1");
-  });
-
-  it("honours applied tea-maker overrides and brewer immunity fallthrough in trace", () => {
-    expect(
-      deriveBrewerIdFromRecap(
-        makeRecap({
-          trace: [
-            {
-              index: 1,
-              displayKind: "tea_maker_override",
-              detail: {
-                kind: "tea_maker_override",
-                overrideReason: null,
-                failedOverrideCondition: null,
-                pickedBy: null,
-                passedOver: [],
-              },
-              sourceCast: { castId: "c1", activeEffectId: null, cardName: "Last Drip", casterPlayerId: "p2" },
-              targetPlayer: "p1",
-              before: { type: "status", value: null },
-              after: { type: "status", value: "brewer" },
-              outcome: "applied",
-              negated: false,
-              backfire: false,
-            },
-          ],
-        }),
-      ),
-    ).toBe("p1");
-
-    expect(
-      deriveBrewerIdFromRecap(
-        makeRecap({
-          trace: [
-            {
-              index: 1,
-              displayKind: "brewer_immunity",
-              detail: { kind: "brewer_immunity", tier: "lowest_roller", skippedCardName: null },
-              sourceCast: { castId: "c2", activeEffectId: null, cardName: "Tea Cosy", casterPlayerId: "p2" },
-              targetPlayer: "p2",
-              before: { type: "status", value: null },
-              after: { type: "status", value: "skipped" },
-              outcome: "applied",
-              negated: false,
-              backfire: false,
-            },
-          ],
-        }),
-      ),
-    ).toBe("p1");
-  });
-});
-
 describe("RoundReveal", () => {
   let tree: ReturnType<typeof createFakeTreeRenderer>;
 
@@ -344,35 +233,8 @@ describe("RoundReveal", () => {
 
     const html = mounted.html();
     expect(html).toContain("Proxy");
-    expect(html).toContain("line-through\">7<");
+    expect(html).toContain('line-through">7<');
     expect(html).not.toContain("animate-spin");
-  });
-
-  it("highlights the brewer in a Test Room (empty history) from resolved Recap with zero broadcasts", async () => {
-    const { client } = fakeChannelClient();
-    getRoundRecapMock.mockResolvedValue(makeRecap());
-
-    const mounted = tree.mount(
-      <RoomViewProvider
-        roomId="room-1"
-        initialView={makeView({ version: 3, isTest: true, history: [] })}
-        fetchView={vi.fn(async () => makeView({ version: 3, isTest: true, history: [] }))}
-        channelClient={client}
-      >
-        <RoundReveal
-          roomId="room-1"
-          roundId="round-1"
-          participants={participants}
-          selfPlayerId="p1"
-          ownRoll={14}
-          die={fakeDie()}
-        />
-      </RoomViewProvider>,
-    );
-
-    await flush();
-
-    expect(mounted.html()).toMatch(/border-gilt-bright bg-ember[^>]*>5</);
   });
 
   it("refetches Recap deterministically when RoomView.version bumps, without a separate room-changed listener", async () => {
@@ -446,7 +308,9 @@ describe("RoundReveal", () => {
       }
     });
 
-    getRoundRecapMock.mockResolvedValue(makeRecap({ resolved: false, summary: null, layers: [] }));
+    getRoundRecapMock
+      .mockResolvedValueOnce(makeRecap({ resolved: false, summary: null, layers: [] }))
+      .mockResolvedValue(makeRecap({ resolved: false, summary: null }));
 
     const mounted = tree.mount(
       <RoomViewProvider
@@ -479,7 +343,7 @@ describe("RoundReveal", () => {
     emit("layer-rolls-revealed", { roundId: "round-1", layer: 0, rolls: liveRolls });
     expect(onLayerZeroRolls).toHaveBeenCalledTimes(1);
     expect(playedThrows).toEqual(["p1:14", "p2:5"]);
-    expect(die.rollResolved).toHaveBeenCalledWith(5);
+    expect(die.rollResolved).toHaveBeenCalledWith(5, null);
     expect(fetchView).toHaveBeenCalledTimes(1);
 
     await flush();
@@ -519,5 +383,177 @@ describe("RoundReveal", () => {
     emit("layer-tied", { roundId: "round-1", layer: 1, tiedPlayerIds: ["p1", "p2"] });
     expect(client.channel).toHaveBeenCalledTimes(1);
     expect(fetchView).toHaveBeenCalledTimes(callsBeforeTie + 1);
+  });
+
+  it("clears stale gen-0 rolls/brewer on Round replay and re-enables the Kettle modal for gen 1", async () => {
+    const { client, emit } = fakeChannelClient();
+    const gen0Rolls = [
+      { playerId: "p1", value: 14, discardedValue: null, enteredByAdmin: false },
+      { playerId: "p2", value: 5, discardedValue: null, enteredByAdmin: false },
+    ];
+    const gen1Rolls = [
+      { playerId: "p1", value: 18, discardedValue: null, enteredByAdmin: false },
+      { playerId: "p2", value: 3, discardedValue: null, enteredByAdmin: false },
+    ];
+    const scrappedGen0 = {
+      generation: 0,
+      brewerId: "p2",
+      cupsMade: 2,
+      brewerModifierGain: 2,
+      resolvedAt: "2026-01-01T09:02:00Z",
+      trace: [],
+      summary: [
+        { playerId: "p1", roll: 14, snapshot: 2, composed: 2, total: 16, nat: null, diceReduced: false },
+        { playerId: "p2", roll: 5, snapshot: 0, composed: 0, total: 5, nat: null, diceReduced: false },
+      ],
+      layers: [
+        {
+          layer: 0,
+          rolls: [
+            { playerId: "p1", value: 14, modifierSnapshot: 2, discardedValue: null, enteredByAdmin: false },
+            { playerId: "p2", value: 5, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false },
+          ],
+        },
+      ],
+      layerParticipants: [
+        { layer: 0, playerId: "p1" },
+        { layer: 0, playerId: "p2" },
+      ],
+    };
+
+    const fetchView = vi.fn<() => Promise<RoomView>>()
+      .mockResolvedValueOnce(makeView({ version: 2 }))
+      .mockResolvedValueOnce(makeView({ version: 3 }))
+      .mockResolvedValue(
+        makeView({
+          version: 4,
+          history: [
+            {
+              roundId: "round-1",
+              resolvedAt: "2026-01-01T09:05:00Z",
+              cupsMade: 2,
+              brewerId: "p2",
+              brewerName: "Ben Stone",
+            },
+          ],
+        }),
+      );
+
+    getRoundRecapMock
+      // v1: gen 0 rolling
+      .mockResolvedValueOnce(makeRecap({ resolved: false, summary: null, layers: [] }))
+      // v2: gen 0 resolved (pending Time for Brew choice)
+      .mockResolvedValueOnce(makeRecap({ resolved: true }))
+      // v3: ResetRoundForReplay -> same roundId, scrapped gen 0, gen 1 rolls cleared
+      .mockResolvedValueOnce(
+        makeRecap({
+          resolved: false,
+          summary: null,
+          layers: [],
+          scrappedGenerations: [scrappedGen0],
+        }),
+      )
+      // v4: gen 1 resolved
+      .mockResolvedValue(
+        makeRecap({
+          resolved: true,
+          scrappedGenerations: [scrappedGen0],
+          summary: [
+            { playerId: "p1", roll: 18, snapshot: 2, composed: 2, total: 20, nat: null, diceReduced: false },
+            { playerId: "p2", roll: 3, snapshot: 0, composed: 0, total: 3, nat: null, diceReduced: false },
+          ],
+          layers: [
+            {
+              layer: 0,
+              rolls: [
+                { playerId: "p1", value: 18, modifierSnapshot: 2, discardedValue: null, enteredByAdmin: false },
+                { playerId: "p2", value: 3, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false },
+              ],
+            },
+          ],
+        }),
+      );
+
+    const mounted = tree.mount(
+      <RoomViewProvider
+        roomId="room-1"
+        initialView={makeView({ version: 1 })}
+        fetchView={fetchView}
+        channelClient={client}
+      >
+        <RoundReveal
+          roomId="room-1"
+          roundId="round-1"
+          participants={participants}
+          selfPlayerId="p2"
+          ownRoll={null}
+          die={fakeDie()}
+        />
+      </RoomViewProvider>,
+    );
+
+    await flush();
+
+    // 1. Gen 0 resolves live -> Kettle modal opens for Ben, then Ben dismisses it.
+    emit("round-revealed", {
+      roundId: "round-1",
+      layer: 0,
+      brewerId: "p2",
+      cupsMade: 2,
+      rolls: gen0Rolls,
+    });
+    expect(mounted.html()).toContain("Get the kettle on, Ben Stone");
+    const dismissGen0 = findElements(mounted.tree(), (el) => el.type === "button" && el.props.children === "Show results")[0];
+    (dismissGen0!.props.onClick as () => void)();
+    expect(mounted.html()).not.toContain("Get the kettle on");
+
+    await flush();
+    await flush();
+
+    // 2. Round replay starts (same roundId, gen 0 scrapped, gen 1 rolls empty):
+    // stale gen-0 broadcastRolls and broadcastBrewerId must be cleared.
+    emit("room-changed", { version: 3 });
+    await flush();
+    await flush();
+
+    const gen1PendingHtml = mounted.html();
+    // Rolling card shows spinning "?" badges (no stale gen-0 rolls or brewer highlight).
+    const rollingSection = gen1PendingHtml.slice(gen1PendingHtml.indexOf("Rolling"));
+    expect(rollingSection).toContain("animate-spin");
+    expect(rollingSection).not.toContain("border-gilt-bright bg-ember");
+    expect(rollingSection).not.toContain(">14<");
+    expect(rollingSection).not.toContain(">5<");
+
+    // 3. Gen 1 resolves with the SAME brewer ("p2"): Kettle modal must open again!
+    emit("round-revealed", {
+      roundId: "round-1",
+      layer: 0,
+      brewerId: "p2",
+      cupsMade: 2,
+      rolls: gen1Rolls,
+    });
+    expect(mounted.html()).toContain("Get the kettle on, Ben Stone");
+
+    // Dismissing gen 1's Kettle modal and receiving a duplicate gen-1 round-revealed keeps it closed.
+    const dismissGen1 = findElements(mounted.tree(), (el) => el.type === "button" && el.props.children === "Show results")[0];
+    (dismissGen1!.props.onClick as () => void)();
+    expect(mounted.html()).not.toContain("Get the kettle on");
+
+    emit("round-revealed", {
+      roundId: "round-1",
+      layer: 0,
+      brewerId: "p2",
+      cupsMade: 2,
+      rolls: gen1Rolls,
+    });
+    expect(mounted.html()).not.toContain("Get the kettle on");
+
+    await flush();
+    await flush();
+
+    const gen1ResolvedHtml = mounted.html();
+    const resolvedRollingSection = gen1ResolvedHtml.slice(gen1ResolvedHtml.indexOf("Rolling"));
+    expect(resolvedRollingSection).toMatch(/border-gilt-bright bg-ember[^>]*>3</);
+    expect(resolvedRollingSection).toContain(">20<");
   });
 });

@@ -16,7 +16,6 @@ import {
   createRoomViewStore,
   type ChannelClient,
   type RoomAnimationEventHandlers,
-  type RoomAnimationEventMap,
   type RoomView,
   type RoomViewStore,
 } from "./roomViewStore";
@@ -24,9 +23,9 @@ import {
 const MAX_TIMER_MS = 24 * 60 * 60 * 1000;
 const DEADLINE_SLACK_MS = 1_000;
 
-export const RoomViewContext = createContext<RoomViewStore | null>(null);
+const RoomViewContext = createContext<RoomViewStore | null>(null);
 
-export function useRoomViewStore(): RoomViewStore | null {
+function useRoomViewStore(): RoomViewStore | null {
   return useContext(RoomViewContext);
 }
 
@@ -53,13 +52,10 @@ export function useRoomAnimationEvents(
   handlersRef.current = handlers;
 
   useEffect(() => {
-    const wrapped: RoomAnimationEventHandlers = {
-      "round-revealed": (payload: RoomAnimationEventMap["round-revealed"]) =>
-        handlersRef.current["round-revealed"]?.(payload),
-      "layer-tied": (payload: RoomAnimationEventMap["layer-tied"]) =>
-        handlersRef.current["layer-tied"]?.(payload),
-      "layer-rolls-revealed": (payload: RoomAnimationEventMap["layer-rolls-revealed"]) =>
-        handlersRef.current["layer-rolls-revealed"]?.(payload),
+    const wrapped: Required<RoomAnimationEventHandlers> = {
+      "round-revealed": (payload) => handlersRef.current["round-revealed"]?.(payload),
+      "layer-tied": (payload) => handlersRef.current["layer-tied"]?.(payload),
+      "layer-rolls-revealed": (payload) => handlersRef.current["layer-rolls-revealed"]?.(payload),
     };
     return store.subscribeAnimationEvents(roundId, wrapped);
   }, [store, roundId]);
