@@ -1,13 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import {
-  addToWhitelist,
-  removeFromWhitelist,
-  splitEmails,
-  whitelistFailureMessage,
-} from "@/lib/supabase/adminWhitelist";
+import { serverApi } from "@/lib/api/server";
+import { whitelistFailureMessage } from "@/lib/api/refusals";
+import { splitEmails } from "@/lib/api/types";
 
 export type AddToWhitelistState =
   | { status: "idle" }
@@ -27,11 +23,11 @@ export async function addToWhitelistAction(
     return { status: "error", message: "Enter at least one email." };
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    const result = await addToWhitelist(supabase, emails);
+    const result = await api.adminAddToWhitelist(emails);
     revalidatePath("/admin/whitelist");
-    return { status: "success", ...result };
+    return { status: "success", added: result.added, alreadyWhitelisted: result.alreadyWhitelisted };
   } catch (error) {
     const message = whitelistFailureMessage(error);
     if (message) return { status: "error", message };
@@ -50,9 +46,9 @@ export async function removeFromWhitelistAction(
     throw new Error("removeFromWhitelistAction: missing email");
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await removeFromWhitelist(supabase, email);
+    await api.adminRemoveFromWhitelist(email);
   } catch (error) {
     const message = whitelistFailureMessage(error);
     if (message) return { status: "error", message };

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError, createApiClient } from "./client";
-import { getIsAdmin, getPlayer } from "@/lib/supabase/players";
+import { getIsAdmin, getPlayer } from "./reads";
 
 function recordingClient(body: unknown = []) {
   const calls: { method: string; url: string; body?: string }[] = [];
@@ -40,22 +39,19 @@ describe("#663 read endpoints", () => {
   });
 
   it("maps a missing player to null and not-admin", async () => {
-    const supabase = {} as SupabaseClient;
-    const missing = () => ({
+    const missing = {
       getPlayer: async () => {
         throw new ApiError("/players/x", 404, "player_not_found");
       },
-      listPlayers: async () => [],
-    });
-    expect(await getPlayer(supabase, "x", missing)).toBeNull();
-    expect(await getIsAdmin(supabase, "x", missing)).toBe(false);
+    };
+    expect(await getPlayer(missing, "x")).toBeNull();
+    expect(await getIsAdmin(missing, "x")).toBe(false);
 
-    const failing = () => ({
+    const failing = {
       getPlayer: async () => {
         throw new ApiError("/players/x", 500, "internal_error");
       },
-      listPlayers: async () => [],
-    });
-    await expect(getPlayer(supabase, "x", failing)).rejects.toBeInstanceOf(ApiError);
+    };
+    await expect(getPlayer(failing, "x")).rejects.toBeInstanceOf(ApiError);
   });
 });

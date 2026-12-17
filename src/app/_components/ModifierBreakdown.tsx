@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { browserApi } from "@/lib/api/browser";
 import { formatModifier } from "@/lib/game/rollCalculation";
-import { getModifierBreakdown, type ModifierBreakdown as Breakdown } from "@/lib/supabase/modifierAdjustments";
+import { getModifierBreakdown } from "@/lib/api/reads";
+import type { ModifierBreakdown as Breakdown } from "@/lib/api/types";
 
 export function ModifierBreakdown({
   playerId,
@@ -47,8 +48,7 @@ export function ModifierBreakdown({
       if (next && breakdown === null && !loading) {
         setLoading(true);
         setLoadError(false);
-        const supabase = createClient();
-        getModifierBreakdown(supabase, playerId, roomId)
+        getModifierBreakdown(browserApi(), playerId, roomId)
           .then(setBreakdown)
           .catch(() => setLoadError(true))
           .finally(() => setLoading(false));

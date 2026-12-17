@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { getRoundRecap } from "@/lib/supabase/roundRecap";
+import { browserApi } from "@/lib/api/browser";
+import { getRoundRecap, type ScrappedGeneration } from "@/lib/api/roundRecap";
 import { buildRoundRecap, type RoundRecapModel } from "@/lib/game/roundRecap";
-import type { ScrappedGeneration } from "@/lib/supabase/roundRecap";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { RoundRecap } from "@/app/_components/RoundRecap";
 import { ScrappedGenerationDisclosure } from "@/app/_components/ScrappedGenerationDisclosure";
@@ -36,7 +35,7 @@ function HistoryRow({
     if (!e.currentTarget.open || state !== "idle") return;
     setState("loading");
     try {
-      const data = await getRoundRecap(createClient(), entry.roundId);
+      const data = await getRoundRecap(browserApi(), entry.roundId);
       if (!data) {
         setState("error");
         return;

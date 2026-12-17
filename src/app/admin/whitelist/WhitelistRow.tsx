@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { removeFromWhitelistAction, type RemoveFromWhitelistState } from "./actions";
-import type { WhitelistEntry } from "@/lib/supabase/adminWhitelist";
+import type { WhitelistEntry } from "@/lib/api/types";
 
 const initialState: RemoveFromWhitelistState = { status: "idle" };
 

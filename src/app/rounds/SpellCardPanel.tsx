@@ -1,6 +1,4 @@
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { PendingCast } from "@/lib/supabase/spellCasts";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type { HeldSpellCard, PendingCast, RoundParticipant } from "@/lib/api/types";
 import { resolveCardSwapAction } from "@/app/rounds/actions";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { SubmitButton } from "@/app/_components/SubmitButton";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ActiveEffectBadge } from "@/lib/supabase/spellCasts";
+import type { ActiveEffectBadge } from "@/lib/api/types";
 
 export function EffectBadgePopover({ effect }: { effect: ActiveEffectBadge }) {
   const [open, setOpen] = useState(false);

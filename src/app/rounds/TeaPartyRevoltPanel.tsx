@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { setTeaPartyRevoltTargetAction } from "@/app/rounds/actions";
 import type { SpellCastActionState } from "@/app/rounds/roundActionHelpers";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type { RoundParticipant } from "@/lib/api/types";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 

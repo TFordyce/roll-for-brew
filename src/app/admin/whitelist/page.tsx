@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getIsAdmin } from "@/lib/api/reads";
+import { getAdminModeEnabled } from "@/lib/preferences";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
-import { listWhitelist } from "@/lib/supabase/adminWhitelist";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { AddToWhitelistForm } from "@/app/admin/whitelist/AddToWhitelistForm";
 import { WhitelistRow } from "@/app/admin/whitelist/WhitelistRow";
@@ -17,14 +17,15 @@ export default async function AdminWhitelistPage() {
     redirect("/login");
   }
 
-  const isAdmin = await getIsAdmin(supabase, current.playerId);
+  const api = await serverApi(supabase);
+  const isAdmin = await getIsAdmin(api, current.playerId);
   const adminModeEnabled = await getAdminModeEnabled();
 
   if (!canAccessTestRoom({ isAdmin, adminModeEnabled })) {
     redirect("/");
   }
 
-  const entries = await listWhitelist(supabase);
+  const entries = await api.adminListWhitelist();
 
   return (
     <main className="relative isolate flex min-h-screen flex-col items-center gap-6 bg-tavern-plank p-8">

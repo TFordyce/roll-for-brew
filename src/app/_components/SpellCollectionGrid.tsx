@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { SpellCollectionCard as SpellCollectionCardData } from "@/lib/supabase/spellCards";
+import type { SpellCollectionCard as SpellCollectionCardData } from "@/lib/api/types";
 import { cardTileView, groupByTier, isDiscovered, TIER_LABEL, TIER_ORDER, tierFractions, type Tier } from "@/lib/spellCollection";
 import { SpellCollectionCard } from "@/app/_components/SpellCollectionCard";
 import { CardInspectModal } from "@/app/_components/CardInspectModal";

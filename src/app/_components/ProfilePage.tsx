@@ -1,6 +1,11 @@
 import Link from "next/link";
-import type { PlayerStatsSnapshot, StatsWindow } from "@/lib/supabase/stats";
-import { DRINK_TYPES, type DrinkType, type UsualDrink } from "@/lib/supabase/usualDrinks";
+import {
+  DRINK_TYPES,
+  type DrinkType,
+  type PlayerStatsSnapshot,
+  type StatsWindow,
+  type UsualDrink,
+} from "@/lib/api/types";
 import { Nav } from "@/app/Nav";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { ParallaxBackdrop } from "@/app/_components/ParallaxBackdrop";

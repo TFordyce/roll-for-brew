@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { deleteAdjustmentAction, type DeleteAdjustmentState } from "./actions";
-import type { AdminModifierAdjustmentListing } from "@/lib/supabase/modifierAdjustments";
+import type { AdminModifierAdjustmentListing } from "@/lib/api/types";
 
 const initialState: DeleteAdjustmentState = { status: "idle" };
 

@@ -4,8 +4,8 @@ import type {
   RoundRecapCast,
   RoundRecapData,
   ScrappedGeneration,
-} from "@/lib/supabase/roundRecap";
-import type { CompletedLayer, LayerRoll } from "@/lib/supabase/rolls";
+} from "@/lib/api/roundRecap";
+import type { CompletedLayer, LayerRoll } from "@/lib/api/types";
 import { classifyRollCalculation } from "@/lib/game/rollCalculation";
 import { joinNames } from "@/lib/game/displayName";
 import {

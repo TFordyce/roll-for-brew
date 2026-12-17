@@ -10,12 +10,10 @@ vi.mock("react", async (importOriginal) => {
     useState: (initial: unknown) => (hooks.useState ? hooks.useState(initial) : actual.useState(initial)),
   };
 });
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
-vi.mock("@/lib/supabase/orders", () => ({ submitOrder: vi.fn() }));
+const submit = vi.fn();
+vi.mock("@/lib/api/browser", () => ({ browserApi: () => ({ submitOrder: submit }) }));
 
 const { OrderPicker } = await import("./OrderPicker");
-const { submitOrder } = await import("@/lib/supabase/orders");
-const submit = vi.mocked(submitOrder);
 
 type Props = Parameters<typeof OrderPicker>[0];
 const fake = createFakeHooks();
@@ -51,7 +49,7 @@ describe("OrderPicker (issue #660)", () => {
     await picker.tap("Tea");
 
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(submit).toHaveBeenCalledWith({}, "r1", "tea");
+    expect(submit).toHaveBeenCalledWith("r1", "tea");
     expect(picker.button("Tea").props["aria-pressed"]).toBe(true);
   });
 
@@ -69,7 +67,7 @@ describe("OrderPicker (issue #660)", () => {
     await picker.tap("Coffee");
 
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(submit).toHaveBeenCalledWith({}, "r1", "coffee");
+    expect(submit).toHaveBeenCalledWith("r1", "coffee");
   });
 
   it("goes back to a suggestion when the submit fails, so a retap retries", async () => {

@@ -1,5 +1,4 @@
-import type { RollInputMode } from "@/lib/supabase/playerSettings";
-import type { PendingSpellDie } from "@/lib/supabase/spellCasts";
+import type { PendingSpellDie, RollInputMode } from "@/lib/api/types";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { InAppSpellDieForm, ManualSpellDieForm } from "@/app/rounds/SpellDieForms";
 import { SpellDieBothPicker } from "@/app/rounds/SpellDieBothPicker";

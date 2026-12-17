@@ -1,7 +1,7 @@
 "use client";
 
 import { buildScrappedGenerationRecap } from "@/lib/game/roundRecap";
-import type { ScrappedGeneration } from "@/lib/supabase/roundRecap";
+import type { ScrappedGeneration } from "@/lib/api/roundRecap";
 import { RollRowExpression } from "@/app/_components/RollRowExpression";
 import { RoundRecap } from "@/app/_components/RoundRecap";
 import { RerollChainRows } from "@/app/_components/RerollChainRows";

@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { deleteRoundAction, type DeleteRoundState } from "./actions";
-import type { AdminRoundListing } from "@/lib/supabase/adminRounds";
+import type { AdminRoundListing } from "@/lib/api/types";
 
 const initialState: DeleteRoundState = { status: "idle" };
 

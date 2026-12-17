@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarkWarning } from "./MarkWarning";
-import type { RealPlayer } from "@/lib/supabase/players";
+import type { RealPlayer } from "@/lib/api/types";
 
 const players = [
   { id: "p-target", displayName: "Tara", email: "tara@example.com" },

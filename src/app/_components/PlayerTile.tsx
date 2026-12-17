@@ -1,6 +1,5 @@
 import Link from "next/link";
-import type { ActiveEffectBadge } from "@/lib/supabase/spellCasts";
-import type { DrinkType } from "@/lib/supabase/orders";
+import type { ActiveEffectBadge, DrinkType } from "@/lib/api/types";
 import { formatModifier } from "@/lib/game/rollCalculation";
 import { firstNameOrFallback } from "@/lib/game/displayName";
 import { RollCalculation } from "@/app/_components/RollCalculation";

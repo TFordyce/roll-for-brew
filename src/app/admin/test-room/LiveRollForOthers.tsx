@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { browserApi } from "@/lib/api/browser";
 import type { RoomView } from "@/lib/room/roomViewStore";
-import { getInDeckSpellCards, type InDeckSpellCard } from "@/lib/supabase/spellCards";
+import { getInDeckSpellCards } from "@/lib/api/reads";
+import type { InDeckSpellCard } from "@/lib/api/types";
 import { RollForOthers, type PendingRoller } from "@/app/admin/test-room/RollForOthers";
 
 type PendingRollersView = {
@@ -42,8 +43,7 @@ export function LiveRollForOthers({ view }: { view: RoomView }) {
       return;
     }
     let cancelled = false;
-    const supabase = createClient();
-    getInDeckSpellCards(supabase, room.roomId)
+    getInDeckSpellCards(browserApi(), room.roomId)
       .then((cards) => {
         if (!cancelled) setInDeckCards(cards);
       })

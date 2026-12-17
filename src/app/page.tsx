@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getPlayer } from "@/lib/supabase/players";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
-import { getHoldOwnDieUntilReveal } from "@/lib/supabase/diceLanding";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getPlayer } from "@/lib/api/reads";
+import { getAdminModeEnabled, getHoldOwnDieUntilReveal } from "@/lib/preferences";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
 import { initialsFrom } from "@/lib/game/initials";
 import { Nav } from "@/app/Nav";
@@ -22,8 +22,9 @@ export default async function HomePage() {
   }
 
   const { playerId, user } = current;
+  const api = await serverApi(supabase);
 
-  const player = await getPlayer(supabase, playerId);
+  const player = await getPlayer(api, playerId);
   const isAdmin = player?.isAdmin === true;
   const adminModeEnabled = isAdmin ? await getAdminModeEnabled() : false;
   const showAdminMenu = canAccessTestRoom({ isAdmin, adminModeEnabled });

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { StatsWindow } from "@/lib/supabase/stats";
+import type { StatsWindow } from "@/lib/api/types";
 
 export function WindowToggle({
   window,

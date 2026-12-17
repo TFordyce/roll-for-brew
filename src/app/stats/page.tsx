@@ -1,20 +1,20 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { createClient } from "@/lib/supabase/server";
-import { googlePlayerId } from "@/lib/supabase/players";
+import { createClient, googlePlayerId } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
 import {
   getCupsMadeLeaderboard,
   getLossPercentageLeaderboard,
   getModifierPeakLeaderboard,
   getPlayerAvatars,
+  getPlayerSpellCollection,
   getRoomAdjustments,
   getRoomHistory,
   getRoomRounds,
   getRoundsLostLeaderboard,
-  windowFromParam,
-} from "@/lib/supabase/stats";
-import { getPlayerSpellCollection } from "@/lib/supabase/spellCards";
+} from "@/lib/api/reads";
+import { windowFromParam } from "@/lib/api/types";
 import { formatModifier } from "@/lib/game/rollCalculation";
 import { Nav } from "@/app/Nav";
 import { CardFrame } from "@/app/_components/CardFrame";
@@ -72,26 +72,27 @@ export default async function StatsPage({
   const window = windowFromParam(params.window);
   const selectedRoomId = params.room ?? null;
   const playerId = googlePlayerId(user);
+  const api = await serverApi(supabase);
 
   const [cupsMade, roundsLost, lossPercentage, modifierPeak, roomHistory, collectionCards] =
     await Promise.all([
-      getCupsMadeLeaderboard(supabase, window),
-      getRoundsLostLeaderboard(supabase, window),
-      getLossPercentageLeaderboard(supabase, window),
-      getModifierPeakLeaderboard(supabase, window),
-      getRoomHistory(supabase),
-      getPlayerSpellCollection(supabase, playerId),
+      getCupsMadeLeaderboard(api, window),
+      getRoundsLostLeaderboard(api, window),
+      getLossPercentageLeaderboard(api, window),
+      getModifierPeakLeaderboard(api, window),
+      getRoomHistory(api),
+      getPlayerSpellCollection(api, playerId),
     ]);
   const collectionDiscoveredCount = collectionCards.filter((c) => c.drawCount > 0).length;
 
   const [roomRounds, roomAdjustments] = selectedRoomId
     ? await Promise.all([
-        getRoomRounds(supabase, selectedRoomId),
-        getRoomAdjustments(supabase, selectedRoomId),
+        getRoomRounds(api, selectedRoomId),
+        getRoomAdjustments(api, selectedRoomId),
       ])
     : [[], []] as const;
 
-  const avatarsByPlayerId = await getPlayerAvatars(supabase, [
+  const avatarsByPlayerId = await getPlayerAvatars(api, [
     ...cupsMade.map((e) => e.playerId),
     ...roundsLost.map((e) => e.playerId),
     ...lossPercentage.map((e) => e.playerId),

@@ -7,9 +7,7 @@ import {
   setSpellCastTargetAction,
 } from "@/app/rounds/actions";
 import type { SpellCastActionState } from "@/app/rounds/roundActionHelpers";
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { DispellableEffect, PendingCast } from "@/lib/supabase/spellCasts";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type { DispellableEffect, HeldSpellCard, PendingCast, RoundParticipant } from "@/lib/api/types";
 import { atCastTargetOptions, castTargetMode, compelledCastTargetMode } from "@/lib/game/castTargeting";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 
