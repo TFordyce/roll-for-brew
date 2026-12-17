@@ -53,9 +53,9 @@ public static class RoundLifecycle
         return Some(new DeleteRoundParticipant(roundId, me));
     }
 
-    /// <summary>Locks the roster and fans out table-wide placeholder casts against it. When the round has a
-    /// Brewmageddon, the decision reloads and <see cref="FixCompelledSet"/> fixes its compelled set on what the
-    /// close wrote; a debt round has nobody casting, so it skips that (issue #432).</summary>
+    /// <summary>Locks the roster, fans out table-wide placeholder casts against it, and (when the round
+    /// has a Brewmageddon and is not a debt round, issue #432) fixes its compelled set on the patched
+    /// closed snapshot in the same single pass.</summary>
     public static Decision<bool> Close(RoundSnapshot? s, Guid roundId, string me, IDieRoller dice)
     {
         var round = Find(s, roundId);
@@ -68,13 +68,13 @@ public static class RoundLifecycle
 
         List<Write> writes = [new CloseRound(roundId)];
         writes.AddRange(ActiveEffectPersistence.FanOut(s, writes, roundId, null, dice));
-        var fix = RoundQueries.BrewDebtDue(s, roundId) is null && Compelled.HasCompulsion(s, roundId);
-        return new Decision<bool>(writes, Changed, true, ReloadAfterWrite: fix);
+        if (RoundQueries.BrewDebtDue(s, roundId) is null && Compelled.HasCompulsion(s, roundId))
+        {
+            var closed = SnapshotPatcher.Apply(s, writes);
+            writes.AddRange(Compelled.FixSet(closed, roundId));
+        }
+        return new Decision<bool>(writes, Changed, true);
     }
-
-    /// <summary>The second pass of <see cref="Close"/>: _fix_compelled_set on the closed round.</summary>
-    public static Decision<bool> FixCompelledSet(RoundSnapshot? s, Guid roundId) =>
-        new(s is null ? [] : Compelled.FixSet(s, roundId), [], true);
 
     /// <summary>Idempotent: a round that already left open or closed is left alone.</summary>
     public static Decision<bool> Cancel(RoundSnapshot? s, Guid roundId)
@@ -98,8 +98,9 @@ public static class RoundLifecycle
     }
 
     /// <summary>The caster scraps the resolved round (<see cref="ReplayScrap"/>).</summary>
-    public static Decision<bool> ConfirmReplay(RoundSnapshot? s, Guid roundId, string me, string? pendingCaster)
+    public static Decision<bool> ConfirmReplay(RoundSnapshot? s, Guid roundId, string me)
     {
+        var pendingCaster = s?.PendingReplays.FirstOrDefault(r => r.RoundId == roundId)?.CasterId;
         if (pendingCaster is null)
             throw new CommandRefusal("replay_decision_state", "confirm_round_replay: no replay decision is pending for this round");
         if (pendingCaster != me)
@@ -108,8 +109,9 @@ public static class RoundLifecycle
     }
 
     /// <summary>The caster keeps the round. Idempotent: nothing pending means nothing to do.</summary>
-    public static Decision<bool> DeclineReplay(RoundSnapshot? s, Guid roundId, string me, string? pendingCaster)
+    public static Decision<bool> DeclineReplay(RoundSnapshot? s, Guid roundId, string me)
     {
+        var pendingCaster = s?.PendingReplays.FirstOrDefault(r => r.RoundId == roundId)?.CasterId;
         if (pendingCaster is null) return None();
         if (pendingCaster != me)
             throw new CommandRefusal("replay_not_caster", "decline_round_replay: only the Time for Brew caster can keep or scrap the round");

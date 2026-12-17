@@ -9,9 +9,8 @@ namespace RollForBrew.Domain.Commands;
 
 /// <summary>
 /// record_active_effect_if_persistent and _fan_out_table_placeholder_casts, ported at #672. Both
-/// run inside a command's decision, after the writes it has made so far: SQL ran them after those
-/// rows were in, so they judge the snapshot with <paramref name="prior"/> writes in place (cast rows
-/// get the next <c>seq</c> values in write order, as the identity column gives them).
+/// run inside a command's decision over the snapshot patched with any prior writes
+/// (<see cref="SnapshotPatcher"/>).
 /// </summary>
 public static class ActiveEffectPersistence
 {
@@ -23,28 +22,33 @@ public static class ActiveEffectPersistence
     /// whose domain and polarity sets both overlap it (spec section 7).</summary>
     public static InsertActiveEffect? Record(
         RoundSnapshot s, IEnumerable<Write> prior, Guid roomId, string casterId, string targetPlayerId,
+        Guid cardId, string? effectKind, JsonElement? effectParams, Guid sourceCastId) =>
+        Record(SnapshotPatcher.Apply(s, prior), roomId, casterId, targetPlayerId, cardId, effectKind, effectParams, sourceCastId);
+
+    /// <summary>Overload operating directly on an already-patched snapshot (avoids O(N^2) replay inside loops).</summary>
+    public static InsertActiveEffect? Record(
+        RoundSnapshot current, Guid roomId, string casterId, string targetPlayerId,
         Guid cardId, string? effectKind, JsonElement? effectParams, Guid sourceCastId)
     {
-        var duration = s.SpellCards.FirstOrDefault(c => c.Id == cardId)?.DurationRounds;
+        var duration = current.SpellCards.FirstOrDefault(c => c.Id == cardId)?.DurationRounds;
         if (duration is null && effectKind != "ward"
             && !(effectKind is not null && PersistKinds.Contains(effectKind) && effectParams.Flag("persist")))
             return null;
 
         if (effectKind == "ward")
         {
-            var pending = Pending.Of(s, prior);
-            var source = pending.Cast(sourceCastId);
+            var source = current.SpellCasts.FirstOrDefault(c => c.Id == sourceCastId);
             var newRound = source?.RoundId;
 
-            IEnumerable<ActiveEffectRow> candidates = [.. s.ActiveEffects.Where(e => e.RoomId == roomId), .. pending.Effects];
+            IEnumerable<ActiveEffectRow> candidates = current.ActiveEffects.Where(e => e.RoomId == roomId);
             // Carried Effects (#475): a duration ward cast in an earlier room still stands on this target.
-            if (newRound is { } nr && s.Rounds.Any(r => r.Id == nr))
-                candidates = candidates.Concat(ActiveEffects.AsOf(pending.Snapshot, roomId, nr));
+            if (newRound is { } nr && current.Rounds.Any(r => r.Id == nr))
+                candidates = candidates.Concat(ActiveEffects.AsOf(current, roomId, nr));
 
             var blocked = candidates.Any(e =>
                 e.TargetPlayerId == targetPlayerId && e.EffectKind == "ward"
                 && WardWardsWard(e.EffectParams, effectParams)
-                && (pending.Cast(e.SourceCastId) is not { } wc
+                && (current.SpellCasts.FirstOrDefault(c => c.Id == e.SourceCastId) is not { } wc
                     || source is null
                     || wc.RoundId != newRound
                     || wc.Seq < source.Seq));
@@ -69,71 +73,38 @@ public static class ActiveEffectPersistence
         RoundSnapshot s, IEnumerable<Write> prior, Guid roundId, Guid? instance, IDieRoller dice, Func<Guid>? newId = null)
     {
         newId ??= Guid.NewGuid;
-        var priorList = prior.ToList();
-        var pending = Pending.Of(s, priorList);
-        var round = s.Rounds.First(r => r.Id == roundId);
-        var participants = s.RoundParticipants.Where(p => p.RoundId == roundId)
+        var current = SnapshotPatcher.Apply(s, prior);
+        var round = current.Rounds.First(r => r.Id == roundId);
+        var participants = current.RoundParticipants.Where(p => p.RoundId == roundId)
             .Select(p => p.PlayerId).Order(StringComparer.Ordinal).ToList();
 
         var writes = new List<Write>();
-        var placeholders = pending.Casts
+        var placeholders = current.SpellCasts
             .Where(c => c.RoundId == roundId && c.TargetPending && c.TargetPlayerId is null
                 && c.TargetRole is ("TABLE" or "ALL_OTHER_PLAYERS")
                 && (instance is null || c.CardInstanceId == instance))
             .OrderBy(c => c.Seq).ToList();
         foreach (var ph in placeholders)
         {
-            var cardId = s.DeckInstances.FirstOrDefault(i => i.Id == ph.CardInstanceId)?.CardId ?? Guid.Empty;
+            var cardId = current.DeckInstances.FirstOrDefault(i => i.Id == ph.CardInstanceId)?.CardId ?? Guid.Empty;
             foreach (var player in participants)
             {
                 if (ph.TargetRole == "ALL_OTHER_PLAYERS" && player == ph.CasterId) continue;
                 JsonElement? inputs = ph.EffectKind == "dice_modifier"
                     ? SpellCasting.Json(new System.Text.Json.Nodes.JsonObject { ["dice_roll"] = DiceSpec.Parse(ph.EffectParams.Text("dice"), "_fan_out_table_placeholder_casts").Roll(dice) })
                     : null;
-                writes.Add(new InsertSpellCast(new SpellCastRow(
+                var castWrite = new InsertSpellCast(new SpellCastRow(
                     newId(), roundId, ph.CasterId, ph.CardInstanceId, player, false, ph.EffectKind, ph.EffectParams,
-                    null, s.DbNow, null, false, 0, ph.TargetRole, inputs, null, null, null, 0, null)));
-                if (Record(s, [.. priorList, .. writes], round.RoomId, ph.CasterId, player, cardId, ph.EffectKind, ph.EffectParams, ph.Id) is { } effect)
+                    null, s.DbNow, null, false, 0, ph.TargetRole, inputs, null, null, null, 0, null));
+                writes.Add(castWrite);
+                current = SnapshotPatcher.Apply(current, castWrite);
+                if (Record(current, round.RoomId, ph.CasterId, player, cardId, ph.EffectKind, ph.EffectParams, ph.Id) is { } effect)
+                {
                     writes.Add(effect);
+                    current = SnapshotPatcher.Apply(current, effect);
+                }
             }
         }
         return writes;
-    }
-
-    /// <summary>The snapshot with a decision's earlier cast and active-effect inserts in place.</summary>
-    internal sealed class Pending
-    {
-        public required RoundSnapshot Snapshot { get; init; }
-        public required List<SpellCastRow> Casts { get; init; }
-        public required List<ActiveEffectRow> Effects { get; init; }
-
-        public SpellCastRow? Cast(Guid id) => Casts.FirstOrDefault(c => c.Id == id);
-
-        public static Pending Of(RoundSnapshot s, IEnumerable<Write> writes)
-        {
-            var seq = s.SpellCasts.Select(c => c.Seq).DefaultIfEmpty(0).Max();
-            var casts = s.SpellCasts.ToList();
-            var effects = new List<ActiveEffectRow>();
-            foreach (var w in writes)
-            {
-                switch (w)
-                {
-                    case InsertSpellCast c:
-                        casts.Add(c.Row with { Seq = ++seq });
-                        break;
-                    case InsertActiveEffect e:
-                        effects.Add(new ActiveEffectRow(
-                            Guid.NewGuid(), e.RoomId, e.TargetPlayerId, e.CasterId, e.SourceCastId, e.CardId, e.EffectKind,
-                            JsonDocument.Parse(e.EffectParamsJson).RootElement.Clone(), e.RoundsRemaining, s.DbNow, e.IsUndispellable, null));
-                        break;
-                }
-            }
-            return new Pending
-            {
-                Snapshot = s with { SpellCasts = casts, ActiveEffects = [.. s.ActiveEffects, .. effects] },
-                Casts = casts,
-                Effects = effects,
-            };
-        }
     }
 }

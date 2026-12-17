@@ -20,7 +20,6 @@ internal sealed class RollShim
     private readonly Guid _roundId;
     private readonly int _layer;
     private readonly Dictionary<string, int> _rolls;
-    private readonly Dictionary<Guid, JsonObject> _transforms = [];
     private readonly List<Write> _writes = [];
     private readonly List<SpellCastRow> _windowCasts;
     private readonly IReadOnlyList<ActiveEffectRow> _liveEffects;
@@ -45,7 +44,7 @@ internal sealed class RollShim
         if (shim.CastsOf("roll_flip").Count > 0) shim.Flip();
         if (shim.CastsOf("roll_swap").Count > 0) shim.Swap();
         shim.ChosenPairs();
-        return (shim.Result(), shim._writes);
+        return (SnapshotPatcher.Apply(s, shim._writes), shim._writes);
     }
 
     private List<SpellCastRow> CastsOf(string kind) => [.. _windowCasts.Where(c => c.EffectKind == kind)];
@@ -180,21 +179,7 @@ internal sealed class RollShim
             var transform = new JsonObject { ["kind"] = kind, ["order"] = order };
             if (op is not null) transform["op"] = op;
             transform["players"] = new JsonArray([.. players.Select(p => (JsonNode?)p.DeepClone())]);
-            _transforms[cast.Id] = transform;
             _writes.Add(new SetCastRollTransform(cast.Id, transform.ToJsonString()));
         }
-    }
-
-    private RoundSnapshot Result() => _s with
-    {
-        Rolls = [.. _s.Rolls.Select(r => r.RoundId == _roundId && r.Layer == _layer ? r with { Value = _rolls[r.PlayerId] } : r)],
-        SpellCasts = [.. _s.SpellCasts.Select(c => _transforms.TryGetValue(c.Id, out var t) ? c with { CastInputs = Merged(c.CastInputs, t) } : c)],
-    };
-
-    private static JsonElement Merged(JsonElement? inputs, JsonObject transform)
-    {
-        var merged = inputs is { ValueKind: JsonValueKind.Object } o ? JsonNode.Parse(o.GetRawText())!.AsObject() : [];
-        merged["roll_transform"] = transform.DeepClone();
-        return JsonSerializer.SerializeToElement(merged);
     }
 }

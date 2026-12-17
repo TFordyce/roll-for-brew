@@ -6,10 +6,10 @@ using RollForBrew.Domain.Dice;
 
 namespace RollForBrew.Api.Rolls;
 
-/// <summary>Roll submission (spec #533, slice 3b). Each runs through the round-locked command
-/// path. The roller is the JWT's player (Acting As included), resolved by SQL inside the lock;
-/// the <c>_as</c> and proxy variants name their target and need an admin. A roll that completes
-/// a Layer is advanced by the caller's next <c>advanceLayer</c> call, as the SQL path was.</summary>
+/// <summary>Roll submission (spec #533, slice 3b). Each runs through <see cref="RoomStore.Command{T}"/>.
+/// The roller is the JWT's player (Acting As in the Test Room only); the <c>_as</c> and proxy variants
+/// name their target and require an admin. A roll that completes a Layer is advanced by the caller's
+/// next <c>advanceLayer</c> call.</summary>
 public static class RollEndpoints
 {
     public sealed record RollResponse(int Value, long? Version);
@@ -20,67 +20,61 @@ public static class RollEndpoints
 
     public static IEndpointRouteBuilder MapRolls(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/rounds/{roundId:guid}/rolls", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, async (s, round) =>
-                await Auto(s, round, roundId, await s.CurrentPlayerId(roundId, ct: ct), asAdmin: false, ct), ct))
-            .Produces<RollResponse>().WithName("submitRoll");
+        app.MapPost("/rounds/{roundId:guid}/rolls", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
+        {
+            var outcome = await store.Command(roundId, http.GetCaller(),
+                (snap, player) => RollSubmission.Auto(snap, roundId, player, new RandomDieRoller(), asAdmin: false), ct: ct);
+            return Results.Ok(new RollResponse(outcome.Result, outcome.Version));
+        })
+        .Produces<RollResponse>().WithName("submitRoll");
 
-        app.MapPost("/rounds/{roundId:guid}/rolls/as", (Guid roundId, RollAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, async (s, round) =>
+        app.MapPost("/rounds/{roundId:guid}/rolls/as", async (Guid roundId, RollAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
+        {
+            var outcome = await store.Command(roundId, http.GetCaller(), async ctx =>
             {
-                await RequireAdmin(s, ct);
-                return await Auto(s, round, roundId, body.PlayerId, asAdmin: true, ct);
-            }, ct))
-            .Produces<RollResponse>().WithName("submitRollAs");
+                await RequireAdmin(ctx.Session, ct);
+                return RollSubmission.Auto(ctx.Snapshot, roundId, body.PlayerId, new RandomDieRoller(), asAdmin: true);
+            }, new CommandOptions(ResolveActor: false), ct);
+            return Results.Ok(new RollResponse(outcome.Result, outcome.Version));
+        })
+        .Produces<RollResponse>().WithName("submitRollAs");
 
-        app.MapPost("/rounds/{roundId:guid}/rolls/manual", (Guid roundId, ManualRollRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, async (s, round) =>
-                await Manual(s, round, roundId, await s.CurrentPlayerId(roundId, ct: ct), body.Value, asAdmin: false, ct), ct))
-            .Produces<RollResponse>().WithName("submitManualRoll");
+        app.MapPost("/rounds/{roundId:guid}/rolls/manual", async (Guid roundId, ManualRollRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
+        {
+            var outcome = await store.Command(roundId, http.GetCaller(),
+                (snap, player) => RollSubmission.Manual(snap, roundId, player, body.Value, asAdmin: false), ct: ct);
+            return Results.Ok(new RollResponse(body.Value, outcome.Version));
+        })
+        .Produces<RollResponse>().WithName("submitManualRoll");
 
-        app.MapPost("/rounds/{roundId:guid}/rolls/manual/as", (Guid roundId, ManualRollAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, async (s, round) =>
+        app.MapPost("/rounds/{roundId:guid}/rolls/manual/as", async (Guid roundId, ManualRollAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
+        {
+            var outcome = await store.Command(roundId, http.GetCaller(), async ctx =>
             {
                 RequireValue(body.Value);
-                await RequireAdmin(s, ct);
-                return await Manual(s, round, roundId, body.PlayerId, body.Value, asAdmin: true, ct);
-            }, ct))
-            .Produces<RollResponse>().WithName("submitManualRollAs");
+                await RequireAdmin(ctx.Session, ct);
+                return RollSubmission.Manual(ctx.Snapshot, roundId, body.PlayerId, body.Value, asAdmin: true);
+            }, new CommandOptions(ResolveActor: false), ct);
+            return Results.Ok(new RollResponse(body.Value, outcome.Version));
+        })
+        .Produces<RollResponse>().WithName("submitManualRollAs");
 
-        app.MapPost("/rounds/{roundId:guid}/rolls/proxy", (Guid roundId, ProxyRollRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, async (s, round) =>
+        app.MapPost("/rounds/{roundId:guid}/rolls/proxy", async (Guid roundId, ProxyRollRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
+        {
+            var outcome = await store.Command(roundId, http.GetCaller(), async ctx =>
             {
                 RequireValue(body.Value);
-                await RequireAdmin(s, ct);
-                await using var exists = new NpgsqlCommand("select exists (select 1 from public.players where id = @id)", s.Connection, s.Transaction);
+                await RequireAdmin(ctx.Session, ct);
+                await using var exists = new NpgsqlCommand("select exists (select 1 from public.players where id = @id)", ctx.Session.Connection, ctx.Session.Transaction);
                 exists.Parameters.AddWithValue("id", body.PlayerId);
                 if (!(bool)(await exists.ExecuteScalarAsync(ct))!)
                     throw new CommandRefusal("target_player_not_found", "target player not found");
-                var outcome = await RoomStore.CommandUnderLock(s, round, snap => RollSubmission.Proxy(snap, roundId, body.PlayerId, body.Value), ct);
-                return new RollResponse(body.Value, outcome.Version);
-            }, ct))
-            .Produces<RollResponse>().WithName("adminProxyRoll");
+                return RollSubmission.Proxy(ctx.Snapshot, roundId, body.PlayerId, body.Value);
+            }, new CommandOptions(ViewerOverride: body.PlayerId, ResolveActor: false), ct);
+            return Results.Ok(new RollResponse(body.Value, outcome.Version));
+        })
+        .Produces<RollResponse>().WithName("adminProxyRoll");
         return app;
-    }
-
-    private static async Task<IResult> Run(
-        HttpContext http, RoomStore store, Guid roundId, Func<StoreSession, RoundLock?, Task<RollResponse>> work, CancellationToken ct) =>
-        Results.Ok(await store.Advance(http.GetCaller(), roundId, (round, s) => work(s, round), ct));
-
-    private static async Task<RollResponse> Auto(
-        StoreSession s, RoundLock? round, Guid roundId, string player, bool asAdmin, CancellationToken ct)
-    {
-        var outcome = await RoomStore.CommandUnderLock(s, round,
-            snap => RollSubmission.Auto(snap, roundId, player, new RandomDieRoller(), asAdmin), ct);
-        return new RollResponse(outcome.Result, outcome.Version);
-    }
-
-    private static async Task<RollResponse> Manual(
-        StoreSession s, RoundLock? round, Guid roundId, string player, int value, bool asAdmin, CancellationToken ct)
-    {
-        var outcome = await RoomStore.CommandUnderLock(s, round,
-            snap => RollSubmission.Manual(snap, roundId, player, value, asAdmin), ct);
-        return new RollResponse(value, outcome.Version);
     }
 
     private static void RequireValue(int value)

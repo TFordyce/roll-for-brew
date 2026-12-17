@@ -31,10 +31,11 @@ public static class ReactionCasting
     /// <summary>cast_reaction_spell_card: arm the caller's held Reaction card into the round's open
     /// window. The result is the cast's first row id (null for a card that emitted none).</summary>
     public static Decision<Guid?> Cast(
-        RoundSnapshot? s, Guid roundId, string player, HeldCard? held, OpenWindow? window,
+        RoundSnapshot? s, Guid roundId, string player, HeldCard? held,
         ReactionCastRequest req, IDieRoller dice, Func<Guid>? newId = null)
     {
         const string fn = "cast_reaction_spell_card";
+        var window = s is null ? null : ReactionWindows.NewestOpen(s, roundId);
         if (window is null || s is null)
             throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
         var round = s.Rounds.First(r => r.Id == roundId);
@@ -80,7 +81,6 @@ public static class ReactionCasting
         }
 
         var writes = new List<Write> { new ReturnCardToDeck(held.InstanceId) };
-        var inserted = new List<SpellCastRow>();
         var mint = newId ?? Guid.NewGuid;
         Guid Insert(string? target, string? kind, JsonNode? effectParams, JsonNode? castInputs, string? role,
             Guid? parent = null, Guid? source = null, JsonElement? rawParams = null)
@@ -89,7 +89,6 @@ public static class ReactionCasting
                 mint(), roundId, player, held.InstanceId, target, false, kind,
                 rawParams?.Clone() ?? SpellCasting.Json(effectParams), parent, s.DbNow, window.Id, false, 0,
                 role, SpellCasting.Json(castInputs), null, null, null, 0, source);
-            inserted.Add(row);
             writes.Add(new InsertSpellCast(row));
             return row.Id;
         }
@@ -114,11 +113,7 @@ public static class ReactionCasting
         }
 
         // _rr_reopen_or_close_reaction_poll, judged with the card spent and the cast in place.
-        var after = s with
-        {
-            DeckInstances = [.. s.DeckInstances.Select(d => d.Id == held.InstanceId ? d with { Location = "in_deck", HeldByPlayer = null } : d)],
-            SpellCasts = [.. s.SpellCasts, .. inserted],
-        };
+        var after = SnapshotPatcher.Apply(s, writes);
         writes.AddRange(ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id));
         writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice));
         return new Decision<Guid?>(writes, Changed, castId);
@@ -307,7 +302,7 @@ public static class ReactionCasting
     /// swap that leaves nobody with a Reaction Source closes the live round's open window. The
     /// result is the round whose window this closed, or null.</summary>
     public static Decision<Guid?> ResolveCardSwap(
-        RoundSnapshot? s, Guid? roundId, bool keepNew, Guid? heldInstanceId, Guid? pendingInstanceId, OpenWindow? window)
+        RoundSnapshot? s, Guid? roundId, bool keepNew, Guid? heldInstanceId, Guid? pendingInstanceId)
     {
         if (pendingInstanceId is not { } pending)
             throw new CommandRefusal("no_pending_swap_decision", "resolve_card_swap: caller has no pending keep-or-swap decision");
@@ -324,15 +319,9 @@ public static class ReactionCasting
         }
 
         Guid? closed = null;
-        if (s is not null && roundId is { } round && window is not null)
+        if (s is not null && roundId is { } round && ReactionWindows.NewestOpen(s, round) is { } window)
         {
-            var after = s with
-            {
-                DeckInstances = [.. s.DeckInstances.Select(d =>
-                    d.Id == pending ? (keepNew ? d with { Location = "held" } : d with { Location = "in_deck", HeldByPlayer = null })
-                    : keepNew && d.Id == heldInstanceId ? d with { Location = "in_deck", HeldByPlayer = null }
-                    : d)],
-            };
+            var after = SnapshotPatcher.Apply(s, writes);
             if (ReactionWindows.EligibleCount(after, round) == 0)
             {
                 writes.Add(new CloseReactionWindow(window.Id));

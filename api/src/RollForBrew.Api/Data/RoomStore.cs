@@ -12,6 +12,22 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Api.Data;
 
+/// <summary>Per-command options for <see cref="RoomStore.Command{T}"/>.</summary>
+public sealed record CommandOptions(
+    /// <summary>When set, a missing round row throws <see cref="CommandRefusal"/> with this code instead of passing a null snapshot.</summary>
+    string? MissingCode = null,
+    /// <summary>When true, loads the snapshot with <see cref="RoundSnapshotLoader.LoadForViewer"/> so the actor's held/pending cards and carried effects are included.</summary>
+    bool LoadViewer = false,
+    /// <summary>When set, loads the snapshot with <see cref="RoundSnapshotLoader.LoadForViewer"/> for this player instead of the resolved actor.</summary>
+    string? ViewerOverride = null,
+    /// <summary>When true (default), resolves the Acting As player for Test Room rounds before deciding.</summary>
+    bool ResolveActor = true,
+    /// <summary>When true, bumps <c>rooms.version</c> and announces even if the write list is empty (e.g. empty-deck <c>drawSpellCardAs</c>).</summary>
+    bool AlwaysAnnounce = false);
+
+/// <summary>Locked-transaction context passed to async <see cref="RoomStore.Command{T}"/> delegates.</summary>
+public sealed record CommandContext(StoreSession Session, RoundLock? Round, RoundSnapshot? Snapshot, string Actor);
+
 public sealed class RoomStore
 {
     private readonly NpgsqlDataSource _dataSource;
@@ -47,59 +63,63 @@ public sealed class RoomStore
     public Task<T> Filler<T>(Caller actor, Func<StoreSession, Task<T>> work, CancellationToken ct = default) =>
         InTransaction(actor, readOnly: false, work, ct);
 
-    /// <summary>
-    /// A write transaction that takes the round-row <c>for update</c> lock before the
-    /// snapshot (ADR 0012). The lock is handed to <paramref name="work"/> as
-    /// <c>null</c> when the round does not exist, so callers can answer with SQL's own
-    /// noop shape instead of a 404. Slice 2a's minimal write path, kept while the flag can
-    /// still pick the shadow: the choice is read under this lock, then either path runs.
-    /// </summary>
-    public Task<T> Advance<T>(Caller actor, Guid roundId, Func<RoundLock?, StoreSession, Task<T>> work, CancellationToken ct = default) =>
-        InTransaction(actor, readOnly: false, async session =>
-        {
-            var round = await LockRound(session, roundId);
-            return await work(round, session);
-        }, ct);
-
-    /// <summary>The write path every ported command uses (ADR 0012), in one transaction:
-    /// round-row <c>for update</c>, snapshot, decide, write batch, <c>rooms.version</c>
-    /// bump, broadcast. <paramref name="decide"/> sees a null snapshot when the round does
-    /// not exist. No writes means no bump and no broadcast; the version comes back null.</summary>
+    /// <summary>The single round-locked write path (ADR 0012), in one transaction and one pass:
+    /// round-row <c>for update</c>, optional Acting As resolution (Test Room only), snapshot load,
+    /// decide, write batch, <c>rooms.version</c> bump, broadcast.</summary>
     public Task<CommandOutcome<T>> Command<T>(
         Guid roundId, Caller actor, Func<RoundSnapshot?, Decision<T>> decide, CancellationToken ct = default) =>
+        Command(roundId, actor, ctx => Task.FromResult(decide(ctx.Snapshot)),
+            new CommandOptions(ResolveActor: false), ct);
+
+    /// <summary><see cref="Command{T}(Guid, Caller, Func{RoundSnapshot?, Decision{T}}, CancellationToken)"/> with explicit options.</summary>
+    public Task<CommandOutcome<T>> Command<T>(
+        Guid roundId, Caller actor, Func<RoundSnapshot?, Decision<T>> decide,
+        CommandOptions? options, CancellationToken ct = default) =>
+        Command(roundId, actor, ctx => Task.FromResult(decide(ctx.Snapshot)),
+            (options ?? new CommandOptions()) with { ResolveActor = false }, ct);
+
+    /// <summary>Round-locked command whose decision receives the resolved acting player (Acting As in the Test Room).</summary>
+    public Task<CommandOutcome<T>> Command<T>(
+        Guid roundId, Caller actor, Func<RoundSnapshot?, string, Decision<T>> decide,
+        CommandOptions? options = null, CancellationToken ct = default) =>
+        Command(roundId, actor, ctx => Task.FromResult(decide(ctx.Snapshot, ctx.Actor)), options, ct);
+
+    /// <summary>Round-locked command whose decision may run auxiliary transaction reads/claims (e.g. skip-locked deck claims).</summary>
+    public Task<CommandOutcome<T>> Command<T>(
+        Guid roundId, Caller actor, Func<CommandContext, Task<Decision<T>>> decide,
+        CommandOptions? options = null, CancellationToken ct = default) =>
         InTransaction(actor, readOnly: false, async session =>
-            await CommandUnderLock(session, await LockRound(session, roundId), decide, ct), ct);
+            await CommandUnderLock(session, await LockRound(session, roundId, ct), decide, options ?? new CommandOptions(), ct), ct);
 
-    /// <summary><see cref="Command"/> from the point the lock is held.</summary>
-    internal static async Task<CommandOutcome<T>> CommandUnderLock<T>(
-        StoreSession session, RoundLock? round, Func<RoundSnapshot?, Decision<T>> decide, CancellationToken ct)
+    private static async Task<CommandOutcome<T>> CommandUnderLock<T>(
+        StoreSession session, RoundLock? round, Func<CommandContext, Task<Decision<T>>> decide,
+        CommandOptions options, CancellationToken ct)
     {
-        var snapshot = round is null ? null : await session.Load(round.RoomId, ct);
-        var wrote = false;
-        var events = new List<RoomEvent>();
+        if (round is null && options.MissingCode is { } missing)
+            throw new CommandRefusal(missing, missing == "cast_not_found" ? "cast not found" : "round not found");
 
-        for (var pass = 1; ; pass++)
-        {
-            var decision = decide(snapshot);
-            foreach (var write in decision.Writes)
-                await WritePersister.Apply(session, write, ct);
-            wrote |= decision.Writes.Count > 0;
-            events.AddRange(decision.Events);
+        var actor = options.ResolveActor && round is not null
+            ? await session.CurrentPlayerId(round.RoundId, round.RoomId, round.IsTest, ct)
+            : session.Caller.PlayerId;
 
-            if (!decision.ReloadAfterWrite)
-                return new CommandOutcome<T>(decision.Result, wrote ? await session.BumpAndBroadcast(round!.RoomId, events, ct) : null);
-            if (pass == MaxDecidePasses || round is null)
-                throw new InvalidOperationException($"a decision asked to reload after {pass} pass(es) on round {round?.RoundId}");
-            snapshot = await session.Load(round.RoomId, ct);
-        }
+        var viewer = options.ViewerOverride ?? (options.LoadViewer ? actor : null);
+        var snapshot = round is null ? null
+            : viewer is not null ? await session.LoadForViewer(round.RoomId, viewer, ct)
+            : await session.Load(round.RoomId, ct);
+
+        var decision = await decide(new CommandContext(session, round, snapshot, actor));
+        foreach (var write in decision.Writes)
+            await WritePersister.Apply(session, write, ct);
+
+        var shouldAnnounce = (decision.Writes.Count > 0 || options.AlwaysAnnounce) && round is not null;
+        var version = shouldAnnounce
+            ? await session.BumpAndBroadcast(round!.RoomId, decision.Events, ct)
+            : (long?)null;
+        return new CommandOutcome<T>(decision.Result, version);
     }
 
-    // AdvanceRound needs three: open the window, close it if nobody can react, then finalize on what
-    // it reads. A stall action that advances runs one pass before those.
-    private const int MaxDecidePasses = 4;
-
-    /// <summary>The shared transaction shell: open → begin → claims GUC → work →
-    /// commit (rollback when read-only), with the SQL error translation. Kept minimal.</summary>
+    /// <summary>The shared transaction shell: open → begin → work → commit (rollback when read-only),
+    /// with SQL/domain error translation.</summary>
     private async Task<T> InTransaction<T>(
         Caller actor, bool readOnly, Func<StoreSession, Task<T>> work, CancellationToken ct)
     {
@@ -107,7 +127,6 @@ public sealed class RoomStore
         {
             await using var conn = await _dataSource.OpenConnectionAsync(ct);
             await using var tx = await conn.BeginTransactionAsync(readOnly ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted, ct);
-            await SetClaimsGuc(conn, tx, actor, ct);
             if (readOnly)
             {
                 await using var ro = new NpgsqlCommand("set transaction read only", conn, tx);
@@ -137,20 +156,18 @@ public sealed class RoomStore
         }
     }
 
-    internal static async Task<RoundLock?> LockRound(StoreSession session, Guid roundId)
+    internal static async Task<RoundLock?> LockRound(StoreSession session, Guid roundId, CancellationToken ct = default)
     {
-        await using var cmd = new NpgsqlCommand(
-            "select room_id, status, current_layer from public.rounds where id = @id for update", session.Connection, session.Transaction);
+        await using var cmd = new NpgsqlCommand("""
+            select r.room_id, r.status, r.current_layer, rm.is_test
+              from public.rounds r
+              join public.rooms rm on rm.id = r.room_id
+             where r.id = @id
+               for update of r
+            """, session.Connection, session.Transaction);
         cmd.Parameters.Add(new NpgsqlParameter("id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = roundId });
-        await using var r = await cmd.ExecuteReaderAsync();
-        return await r.ReadAsync() ? new RoundLock(roundId, r.GetGuid(0), r.GetString(1), r.GetInt32(2)) : null;
-    }
-
-    private static async Task SetClaimsGuc(NpgsqlConnection conn, NpgsqlTransaction tx, Caller actor, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("select set_config('request.jwt.claims', @c, true)", conn, tx);
-        cmd.Parameters.AddWithValue("c", actor.ClaimsJson);
-        await cmd.ExecuteNonQueryAsync(ct);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        return await r.ReadAsync(ct) ? new RoundLock(roundId, r.GetGuid(0), r.GetString(1), r.GetInt32(2), r.GetBoolean(3)) : null;
     }
 
     public static Exception Translate(PostgresException e) =>
@@ -170,7 +187,7 @@ public enum Announce
     BestEffort,
 }
 
-public sealed record RoundLock(Guid RoundId, Guid RoomId, string Status, int CurrentLayer);
+public sealed record RoundLock(Guid RoundId, Guid RoomId, string Status, int CurrentLayer, bool IsTest = false);
 
 /// <summary>What a command returns; <paramref name="Version"/> is the bumped
 /// <c>rooms.version</c>, or null when it wrote nothing.</summary>
@@ -242,27 +259,37 @@ public sealed class StoreSession(NpgsqlConnection connection, NpgsqlTransaction 
     public Task<long> BumpAndAnnounce(Guid roomId, Announce announce, CancellationToken ct = default) =>
         BumpAndBroadcast(roomId, [new RoomEvent("room-changed", [])], ct, announce);
 
-    /// <summary>The actor (ADR 0001, ported from SQL <c>current_player_id</c> at #665). With no round or room
-    /// it is the real caller, with no database read. With one, an admin's Acting As pointer replaces the
-    /// caller, but only when that round's room is the Test Room (ADR 0002). A round that does not exist
-    /// gives no room, so the caller is real.</summary>
-    public async Task<string> CurrentPlayerId(Guid? roundId = null, Guid? roomId = null, CancellationToken ct = default)
+    /// <summary>The actor (ADR 0001, ported from SQL <c>current_player_id</c> at #665). With no round or room,
+    /// or when <paramref name="isTest"/> is known to be <c>false</c>, returns the real caller with no database read.
+    /// Otherwise an admin's Acting As pointer replaces the caller, but only in the Test Room (ADR 0002).</summary>
+    public async Task<string> CurrentPlayerId(Guid? roundId = null, Guid? roomId = null, bool? isTest = null, CancellationToken ct = default)
     {
         var real = Caller.PlayerId;
-        if (roundId is null && roomId is null) return real;
+        if ((roundId is null && roomId is null) || isTest is false) return real;
 
-        await using var cmd = new NpgsqlCommand("""
-            select a.acting_as_player_id
-              from public.players p
-              join public.admin_acting_as a on a.admin_player_id = p.id
-             where p.id = @me and p.is_admin and a.acting_as_player_id is not null
-               and exists (select 1 from public.rooms rm
-                            where rm.id = coalesce(@room, (select r.room_id from public.rounds r where r.id = @round))
-                              and rm.is_test)
-            """, Connection, Transaction);
+        var sql = isTest is true
+            ? """
+              select a.acting_as_player_id
+                from public.players p
+                join public.admin_acting_as a on a.admin_player_id = p.id
+               where p.id = @me and p.is_admin and a.acting_as_player_id is not null
+              """
+            : """
+              select a.acting_as_player_id
+                from public.players p
+                join public.admin_acting_as a on a.admin_player_id = p.id
+               where p.id = @me and p.is_admin and a.acting_as_player_id is not null
+                 and exists (select 1 from public.rooms rm
+                              where rm.id = coalesce(@room, (select r.room_id from public.rounds r where r.id = @round))
+                                and rm.is_test)
+              """;
+        await using var cmd = new NpgsqlCommand(sql, Connection, Transaction);
         cmd.Parameters.AddWithValue("me", real);
-        cmd.Parameters.Add(new NpgsqlParameter("round", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)roundId ?? DBNull.Value });
-        cmd.Parameters.Add(new NpgsqlParameter("room", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)roomId ?? DBNull.Value });
+        if (isTest is null)
+        {
+            cmd.Parameters.Add(new NpgsqlParameter("round", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)roundId ?? DBNull.Value });
+            cmd.Parameters.Add(new NpgsqlParameter("room", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)roomId ?? DBNull.Value });
+        }
         return await cmd.ExecuteScalarAsync(ct) as string ?? real;
     }
 

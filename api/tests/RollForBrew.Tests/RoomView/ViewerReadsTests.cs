@@ -236,7 +236,7 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
         (List<SpellCastRow> Casts, DeckInstanceRow Deck) CastPreRoll(SpellCardRow card, CastRequest? req = null, IDieRoller? dice = null)
         {
             var inst = Guid.NewGuid();
-            var d = SpellCasting.Cast(open, roundId, "p-a", new RollForBrew.Domain.Commands.HeldCard(inst, card.Id), req ?? new CastRequest(), inDeck, dice ?? new NoDiceRoller());
+            var d = SpellCasting.Cast(open with { InDeckCardIds = [.. inDeck] }, roundId, "p-a", new RollForBrew.Domain.Commands.HeldCard(inst, card.Id), req ?? new CastRequest(), dice ?? new NoDiceRoller());
             var rows = d.Writes.OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq }).ToList();
             return (rows, new DeckInstanceRow(inst, card.Id, "in_deck", null));
         }

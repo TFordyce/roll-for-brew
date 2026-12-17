@@ -22,7 +22,8 @@ public sealed record RoundSnapshot(
     IReadOnlyList<ReactionPassRow>? ReactionPasses = null,
     IReadOnlyList<ReactionSkipVoteRow>? ReactionSkipVotes = null,
     IReadOnlyList<PendingRoundReplayRow>? PendingRoundReplays = null,
-    IReadOnlyList<Guid>? InDeckCardIds = null)
+    IReadOnlyList<Guid>? InDeckCardIds = null,
+    IReadOnlyList<PendingSpellDrawRow>? PendingSpellDraws = null)
 {
     /// <summary>The cards with an instance in the deck, which Genie in the Teapot may name (#672); absent from older fixtures.</summary>
     [JsonIgnore]
@@ -43,6 +44,10 @@ public sealed record RoundSnapshot(
     /// <summary>The room's pending Round Replay decisions (#561); absent from older fixtures.</summary>
     [JsonIgnore]
     public IReadOnlyList<PendingRoundReplayRow> PendingReplays => PendingRoundReplays ?? [];
+
+    /// <summary>The room's pending Spell Draws for its rounds; absent from older fixtures.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<PendingSpellDrawRow> PendingDraws => PendingSpellDraws ?? [];
 
     public static readonly JsonSerializerOptions Json = new()
     {

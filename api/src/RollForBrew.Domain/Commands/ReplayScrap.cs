@@ -38,21 +38,21 @@ public static class ReplayScrap
         var frozen = WardRules.FrozenRollersOnReplay(s, roundId);
 
         var writes = new List<Write> { new AppendScrappedGeneration(roundId), new MarkReplayScrapped(roundId) };
+        var current = SnapshotPatcher.Apply(s, writes);
 
         // #438: a Heist the attempt carried out goes back to the victim's free slot, or the deck, while the thief holds it.
-        var deck = s.DeckInstances.ToList();
         foreach (var heist in casts.Where(c => c.EffectKind == "card_heist" && ((JsonElement?)c.CastInputs).Flag("heist_moved")))
         {
             if (((JsonElement?)heist.CastInputs).GuidOf("stolen_instance_id") is not { } stolen || heist.TargetPlayerId is not { } victim)
                 continue;
-            var slot = RoundQueries.FreeHandSlot(deck, victim) ?? "in_deck";
+            var slot = RoundQueries.FreeHandSlot(current, victim) ?? "in_deck";
             var holder = slot == "in_deck" ? null : victim;
-            writes.Add(new ReturnHeistedCard(stolen, heist.CasterId, slot, holder));
-            deck = [.. deck.Select(i => i.Id == stolen && i.HeldByPlayer == heist.CasterId && i.Location is "held" or "pending_swap"
-                ? i with { Location = slot == "in_deck" && i.IsTestCopy ? "test_spent" : slot, HeldByPlayer = holder } : i)];
+            var ret = new ReturnHeistedCard(stolen, heist.CasterId, slot, holder);
+            writes.Add(ret);
+            current = SnapshotPatcher.Apply(current, ret);
         }
 
-        writes.AddRange(
+        Write[] reset =
         [
             new UnendEffects(roundId),
             new DeleteScrappedCasts(roundId),
@@ -62,15 +62,10 @@ public static class ReplayScrap
             new DeleteReactionWindows(roundId),
             new DeleteBrewRatings(roundId),
             new ResetRoundForReplay(roundId, frozen),
-        ]);
+        ];
+        writes.AddRange(reset);
+        var after = SnapshotPatcher.Apply(current, reset);
 
-        // The cache is what the remaining history sums to: this round no longer resolved, and only its
-        // Time for Brew cast left in the Cast Log.
-        var after = s with
-        {
-            Rounds = [.. s.Rounds.Select(r => r.Id == roundId ? r with { Status = "closed", BrewerId = null, BrewerModifierGain = 0 } : r)],
-            SpellCasts = [.. s.SpellCasts.Where(c => c.RoundId != roundId || c.EffectKind == "round_replay")],
-        };
         foreach (var player in affected.Order(StringComparer.Ordinal))
             writes.Add(new SetRoomPlayerModifier(round.RoomId, player, RoundQueries.ModifierCache(after, round.RoomId, player)));
         return writes;
