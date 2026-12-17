@@ -58,7 +58,7 @@ public class RoomStoreCommandTests : IAsyncLifetime
     public async Task A_resolver_refusal_becomes_a_problem_and_rolls_back(string code, int status)
     {
         var ex = await Assert.ThrowsAsync<ProblemException>(() => _store.Command<string>(_round, _caller,
-            _ => throw new ResolveException(code, "resolve_round: the message")));
+            (RoundSnapshot? _) => throw new ResolveException(code, "resolve_round: the message")));
 
         Assert.Equal(code, ex.Code);
         Assert.Equal(status, ex.Status);
@@ -142,27 +142,6 @@ public class RoomStoreCommandTests : IAsyncLifetime
         Assert.Equal(1, calls);
         Assert.Null(seen);
         Assert.Equal("missing", outcome.Result);
-    }
-
-    [Fact]
-    public async Task Reload_after_write_decides_again_on_the_fresh_snapshot_with_one_bump_and_all_events()
-    {
-        var passes = new List<int>();
-        var outcome = await _store.Command(_round, _caller, s =>
-        {
-            var modifier = s!.RoomPlayers.Single().Modifier;
-            passes.Add(modifier);
-            return modifier == 0
-                ? new Decision<string>([new SetRoomPlayerModifier(_room, "g-cmd", 3)], [new RoomEvent("first", [])], "pending", ReloadAfterWrite: true)
-                : new Decision<string>([], [new RoomEvent("second", [])], $"saw {modifier}");
-        });
-
-        Assert.Equal([0, 3], passes);
-        Assert.Equal("saw 3", outcome.Result);
-        Assert.Equal(1, outcome.Version);
-        Assert.Equal(1, await Version());
-        Assert.Equal(2, await Messages());
-        Assert.Equal(2L, await _db.Scalar<long>("select count(*) from realtime.messages where (payload ->> 'version')::bigint = 1"));
     }
 
     [Fact]

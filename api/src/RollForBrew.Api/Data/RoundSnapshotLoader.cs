@@ -256,7 +256,9 @@ public static class RoundSnapshotLoader
           'pending_round_replays', (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.round_id), '[]')
               from public.pending_round_replay t where t.room_id = @room),
           'in_deck_card_ids', (select coalesce(jsonb_agg(distinct t.card_id), '[]')
-              from public.spell_deck_instances t where t.location = 'in_deck')
+              from public.spell_deck_instances t where t.location = 'in_deck'),
+          'pending_spell_draws', (select coalesce(jsonb_agg(to_jsonb(t) order by t.round_id, t.player_id), '[]')
+              from public.pending_spell_draws t where t.round_id in (select id from room_rounds))
         )::text
         """;
 }

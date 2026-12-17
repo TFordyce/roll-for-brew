@@ -1,15 +1,27 @@
-using Npgsql;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Draws;
+using RollForBrew.Domain.Commands;
 using RollForBrew.Tests.Harness;
 
 namespace RollForBrew.Tests;
 
-/// <summary>#672: the Draw Redirect rules, ported from SQL, under concurrent draws. A Stale Biscuit draw
-/// locks the mark's cast row <c>for update</c> and looks again when a concurrent draw spent it while it
-/// waited; a Marked for Brew crit locks both draw slots and re-reads the mark.</summary>
+/// <summary>Draw Redirect rules under concurrent transactions: a Stale Biscuit draw locks the
+/// mark's cast row <c>for update of src</c> and Postgres EvalPlanQual automatically advances to
+/// the next live mark when a concurrent draw spends the first; Marked for Brew crits serialise
+/// through <see cref="RoomStore.Command{T}"/>'s round-row lock.</summary>
 public class DrawRedirectsDbTests
 {
+    private static async Task<bool> Land(StoreSession s, string player, Guid instance, string trigger)
+    {
+        var mark = await DrawRedirects.LockNextDrawMark(s, player, default);
+        var freeSlot = mark is null ? null : await DrawRedirects.FreeHandSlot(s, mark.BeneficiaryId, default);
+        var drawerHand = await DrawRedirects.PlayerHand(s, player, default);
+        var result = DrawLanding.LandDrawnCard(player, instance, trigger, mark, freeSlot, drawerHand.HeldInstanceId);
+        foreach (var write in result.Writes)
+            await WritePersister.Apply(s, write, default);
+        return result.NeedsSwapDecision;
+    }
+
     [Fact]
     public async Task A_draw_waiting_on_a_mark_another_draw_spends_takes_the_next_live_mark()
     {
@@ -27,14 +39,15 @@ public class DrawRedirectsDbTests
         var release = new TaskCompletionSource();
         var t1 = store.Filler(a.Caller, async s =>
         {
-            var swap = await DrawRedirects.LandDrawnInstance(s, a.PlayerId, first, "nat20", default);
+            var swap = await Land(s, a.PlayerId, first, "nat20");
             landed.SetResult();
             await release.Task;
             return swap;
         });
         await landed.Task;
 
-        // T1 has spent the older mark but not committed: T2 reads it as live and waits on its row lock.
+        // T1 has spent the older mark but not committed: T2 waits on its row lock and, once T1 commits,
+        // Postgres re-checks the predicate and returns the newer mark in one round trip.
         var t2 = store.Filler(a.Caller, s => DrawRedirects.LockNextDrawMark(s, a.PlayerId, default));
         await WaitForLockWait(w.Db);
         Assert.False(t2.IsCompleted);
@@ -59,30 +72,33 @@ public class DrawRedirectsDbTests
         var mark = await w.Mark(room, prev, b, a, "next_crit");
         var store = new RoomStore(RoomStore.BuildDataSource(w.Db.ApiConnectionString));
 
-        // B's own draw slot is held by an open transaction: A's crit, which would land on B, waits for it.
+        // B's crit holds the round-row lock in RoomStore.Command; A's crit waits on it.
         var holding = new TaskCompletionSource();
         var release = new TaskCompletionSource();
-        var t1 = store.Filler(b.Caller, async s =>
+        var t1 = store.Command(round, b.Caller, async ctx =>
         {
-            await DrawRedirects.RecordCritDraw(s, round, b.PlayerId, "nat20", default);
+            var d = DrawLanding.RecordCritDraw(ctx.Snapshot!, round, b.PlayerId, "nat20");
             holding.SetResult();
             await release.Task;
-            return true;
-        });
+            return d;
+        }, new CommandOptions(LoadViewer: true));
         await holding.Task;
 
-        var t2 = store.Filler(a.Caller, async s => await DrawRedirects.ApplyCritRedirect(s, round, a.PlayerId, default));
+        var t2 = store.Command(round, a.Caller, (snap, player) => DrawLanding.RecordCritDraw(snap!, round, player, "nat20"),
+            new CommandOptions(LoadViewer: true));
         await WaitForLockWait(w.Db);
         Assert.False(t2.IsCompleted);
 
         release.SetResult();
         await t1;
-        // Re-read under the locks: B now has a draw this round, so the mark fizzles and A keeps the crit.
-        Assert.Equal(a.PlayerId, await t2);
+        // Once T1 commits, T2 loads the fresh snapshot, sees B already has a draw, fizzles the mark, and keeps A's crit.
+        Assert.Equal(a.PlayerId, (await t2).Result);
         Assert.Equal("fizzled", await w.Db.Scalar<string>($"select cast_inputs ->> 'draw_redirect_outcome' from public.spell_casts where id = '{mark}'"));
 
         // A retry of the same crit answers the same and spends nothing more.
-        Assert.Equal(a.PlayerId, await store.Filler(a.Caller, s => DrawRedirects.ApplyCritRedirect(s, round, a.PlayerId, default)));
+        var retry = await store.Command(round, a.Caller, (snap, player) => DrawLanding.RecordCritDraw(snap!, round, player, "nat20"),
+            new CommandOptions(LoadViewer: true));
+        Assert.Equal(a.PlayerId, retry.Result);
     }
 
     [Fact]
@@ -100,11 +116,8 @@ public class DrawRedirectsDbTests
         var store = new RoomStore(RoomStore.BuildDataSource(w.Db.ApiConnectionString));
 
         foreach (var p in new[] { a, a, c, e })
-            await store.Filler(p.Caller, async s =>
-            {
-                await DrawRedirects.RecordCritDraw(s, round, p.PlayerId, "nat1", default);
-                return true;
-            });
+            await store.Command(round, p.Caller, (snap, player) => DrawLanding.RecordCritDraw(snap!, round, player, "nat1"),
+                new CommandOptions(LoadViewer: true));
 
         // A's crit is B's draw and spends the mark; A's second crit this round is a retry and answers B again,
         // so A gets no draw. D already had a draw, so C's mark fizzles and C keeps the crit. E's mark is from
@@ -144,7 +157,7 @@ public class DrawRedirectsDbTests
         };
         var swaps = new List<bool>();
         foreach (var x in draws)
-            swaps.Add(await store.Filler(x.P.Caller, s => DrawRedirects.LandDrawnInstance(s, x.P.PlayerId, x.I, x.T, default)));
+            swaps.Add(await store.Filler(x.P.Caller, s => Land(s, x.P.PlayerId, x.I, x.T)));
 
         Assert.Equal([false, false, false, true, false], swaps);
         Assert.Equal([(b.PlayerId, "held"), (c.PlayerId, "held"), (e.PlayerId, "held"), (f.PlayerId, "pending_swap"), (a.PlayerId, "held")],

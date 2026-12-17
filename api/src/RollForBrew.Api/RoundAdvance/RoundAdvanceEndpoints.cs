@@ -20,19 +20,13 @@ public static class RoundAdvanceEndpoints
         return app;
     }
 
-    // The actor is the validated JWT's sub (set as the claims GUC inside the
-    // transaction); nothing in the request can name a player (ADR 0001).
     private static async Task<IResult> Run(
         RoomStore store, AdvanceRound.Entry entry, Guid roundId, HttpContext http, CancellationToken ct)
     {
-        var payload = await store.Advance(http.GetCaller(), roundId, async (round, s) =>
-        {
-            var advance = new AdvanceRound(new RandomDieRoller());
-            var outcome = await RoomStore.CommandUnderLock(s, round, snapshot => advance.Decide(snapshot, roundId, entry), ct);
-            // Present only when this call committed: it tells the TS action the broadcasts have gone.
-            if (outcome.Version is { } version) outcome.Result["version"] = version;
-            return (JsonNode?)outcome.Result;
-        }, ct);
-        return Results.Json(payload);
+        var outcome = await store.Command(roundId, http.GetCaller(),
+            snapshot => AdvanceRound.Decide(snapshot, roundId, entry, new RandomDieRoller()), ct);
+        // Present only when this call committed: it tells the TS action the broadcasts have gone.
+        if (outcome.Version is { } version) outcome.Result["version"] = version;
+        return Results.Json((JsonNode?)outcome.Result);
     }
 }

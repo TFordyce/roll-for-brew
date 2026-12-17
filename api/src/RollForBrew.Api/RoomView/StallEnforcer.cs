@@ -1,6 +1,5 @@
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Reactions;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.RoomView;
@@ -9,12 +8,9 @@ namespace RollForBrew.Api.RoomView;
 
 /// <summary>
 /// Slice 7 (spec #533, #561): stalls are enforced when the room is loaded, with no scheduler.
-/// The view reads as before; only when <see cref="StallCheck"/> fires does it open a write transaction on the action's round,
-/// under the round-row lock and then the open window's lock, decide again there, write, bump
-/// <c>rooms.version</c> and send <c>room-changed</c>, and then read the fresh view. Two loads that
-/// fire at once serialise on the round lock; the second finds nothing left to do. Since #562 this
-/// is the only stall enforcement: the client's interim server action and the SQL stall sweeps are
-/// gone, and the <c>stallCheck</c> port flag is no longer read.
+/// The view reads as before; only when <see cref="StallCheck"/> fires does it run a single-pass
+/// <see cref="RoomStore.Command{T}"/> on the action's round, decide again under the round lock,
+/// write, bump <c>rooms.version</c> and send <c>room-changed</c>, and then read the fresh view.
 /// </summary>
 public static class StallEnforcer
 {
@@ -56,14 +52,8 @@ public static class StallEnforcer
     }
 
     /// <summary>The write half: what the clock says now for <paramref name="roundId"/>, applied
-    /// under its lock. Null when another load got there first.</summary>
-    public static Task<StallAction?> Enforce(RoomStore store, Caller caller, Guid roundId, IDieRoller dice, CancellationToken ct = default) =>
-        store.Advance(caller, roundId, async (round, s) =>
-        {
-            if (round is null) return null;
-            var window = await ReactionWindowEndpoints.LockOpenWindow(s, roundId, ct);
-            var enforcement = new StallEnforcement(roundId, window, dice);
-            await RoomStore.CommandUnderLock(s, round, enforcement.Decide, ct);
-            return enforcement.Applied;
-        }, ct);
+    /// under its lock in a single pass. Null when another load got there first.</summary>
+    public static async Task<StallAction?> Enforce(
+        RoomStore store, Caller caller, Guid roundId, IDieRoller dice, CancellationToken ct = default) =>
+        (await store.Command(roundId, caller, snap => StallEnforcement.Decide(snap, roundId, dice), ct)).Result;
 }

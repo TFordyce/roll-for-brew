@@ -98,7 +98,9 @@ public class SpellCastingTests
 
     private static Decision<Guid?> Cast(RoundSnapshot s, SpellCardRow card, CastRequest? req = null, IDieRoller? dice = null,
         IReadOnlySet<Guid>? inDeck = null, string player = "p-a") =>
-        SpellCasting.Cast(s, Round, player, Holding(card), req ?? new CastRequest(), inDeck ?? new HashSet<Guid>(), dice ?? new NoDiceRoller());
+        SpellCasting.Cast(
+            inDeck is null ? s : s with { InDeckCardIds = [.. inDeck] },
+            Round, player, Holding(card), req ?? new CastRequest(), dice ?? new NoDiceRoller());
 
     private static List<SpellCastRow> Rows(Decision<Guid?> d) => [.. d.Writes.OfType<InsertSpellCast>().Select(w => w.Row)];
 
@@ -149,10 +151,10 @@ public class SpellCastingTests
     [Fact]
     public void The_entry_checks_refuse_with_their_codes()
     {
-        Assert.Equal("round_not_found", Code(() => SpellCasting.Cast(null, Round, "p-a", Holding(Yorkshire), new CastRequest(), new HashSet<Guid>(), new NoDiceRoller())));
+        Assert.Equal("round_not_found", Code(() => SpellCasting.Cast(null, Round, "p-a", Holding(Yorkshire), new CastRequest(), new NoDiceRoller())));
         Assert.Equal("round_not_open_for_casting", Code(() => Cast(Snapshot("closed"), Yorkshire, new CastRequest("p-b"))));
         Assert.Equal("not_round_participant", Code(() => Cast(Snapshot(), Yorkshire, new CastRequest("p-b"), player: "p-z")));
-        Assert.Equal("no_held_card", Code(() => SpellCasting.Cast(Snapshot(), Round, "p-a", null, new CastRequest(), new HashSet<Guid>(), new NoDiceRoller())));
+        Assert.Equal("no_held_card", Code(() => SpellCasting.Cast(Snapshot(), Round, "p-a", null, new CastRequest(), new NoDiceRoller())));
         Assert.Equal("not_an_action_card", Code(() => Cast(Snapshot(), Reaction)));
         Assert.Equal("invalid_cast_target", Code(() => Cast(Snapshot(), Yorkshire, new CastRequest("p-a"))));
         Assert.Equal("invalid_cast_target", Code(() => Cast(Snapshot(), Yorkshire, new CastRequest("p-z"))));
@@ -484,7 +486,9 @@ public class SpellCastingTests
         var d = SpellCasting.SetTarget(Snapshot("closed", casts: [cast], windows: [window]), Round, cast.Id, "p-a", "p-b");
 
         Assert.Equal(new SetCastTarget(cast.Id, "p-b"), d.Writes[0]);
-        Assert.Equal(new AttachPreRollForcedRerolls(Round, window.Id), d.Writes[1]);
+        var attach = Assert.IsType<AttachCastsToWindow>(d.Writes[1]);
+        Assert.Equal(window.Id, attach.WindowId);
+        Assert.Equal([cast.Id], attach.CastIds);
         var persist = Assert.IsType<InsertActiveEffect>(d.Writes[2]);
         Assert.Equal((cast.Id, "p-b", "p-a"), (persist.SourceCastId, persist.TargetPlayerId, persist.CasterId));
     }
@@ -494,7 +498,7 @@ public class SpellCastingTests
     {
         var cast = Deferred();
         var d = SpellCasting.SetTarget(Snapshot("closed", casts: [cast]), Round, cast.Id, "p-a", "p-b");
-        Assert.DoesNotContain(d.Writes, w => w is AttachPreRollForcedRerolls);
+        Assert.DoesNotContain(d.Writes, w => w is AttachCastsToWindow);
     }
 
     [Fact]
@@ -522,7 +526,7 @@ public class SpellCastingTests
         (SpellCastRow Placeholder, DeckInstanceRow Deck) PlaceFor(SpellCardRow card, CastRequest? req = null, IDieRoller? dice = null)
         {
             var inst = Guid.NewGuid();
-            var d = SpellCasting.Cast(open, Round, "p-a", new HeldCard(inst, card.Id), req ?? new CastRequest(), inDeck, dice ?? new NoDiceRoller());
+            var d = SpellCasting.Cast(open with { InDeckCardIds = [.. inDeck] }, Round, "p-a", new HeldCard(inst, card.Id), req ?? new CastRequest(), dice ?? new NoDiceRoller());
             var row = Assert.Single(Rows(d), r => r.TargetPending);
             return (row, new DeckInstanceRow(inst, card.Id, "in_deck", null));
         }
@@ -556,7 +560,7 @@ public class SpellCastingTests
         (SpellCastRow Cast, DeckInstanceRow Deck) DeferFor(SpellCardRow card, IDieRoller? dice = null)
         {
             var inst = Guid.NewGuid();
-            var d = SpellCasting.Cast(open, Round, "p-a", new HeldCard(inst, card.Id), new CastRequest(), new HashSet<Guid>(), dice ?? new NoDiceRoller());
+            var d = SpellCasting.Cast(open, Round, "p-a", new HeldCard(inst, card.Id), new CastRequest(), dice ?? new NoDiceRoller());
             var row = Assert.Single(Rows(d), r => r.TargetPending);
             return (row, new DeckInstanceRow(inst, card.Id, "in_deck", null));
         }

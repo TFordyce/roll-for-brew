@@ -221,32 +221,30 @@ public class StallCheckTests
         Assert.Null(StallCheck.Check(Snapshot("resolved", replays: [replay]), Now));
     }
 
-    // ---- applying an action under the lock
+    // ---- applying an action under the lock (single-pass)
 
     [Fact]
     public void Applying_decides_again_and_writes_nothing_when_the_clock_no_longer_fires()
     {
-        var enforcement = new StallEnforcement(Round, null, new NoDiceRoller());
-        var d = enforcement.Decide(Snapshot(rolls: AllRolled()));
+        var d = StallEnforcement.Decide(Snapshot(rolls: AllRolled()), Round, new NoDiceRoller());
 
         Assert.Empty(d.Writes);
         Assert.Empty(d.Events);
-        Assert.Null(enforcement.Applied);
+        Assert.Null(d.Result);
     }
 
     [Fact]
     public void Applying_ignores_an_action_on_another_round()
     {
         var replay = new PendingRoundReplayRow(PrevRound, Room, "p-a", Ago(5));
-        var d = new StallEnforcement(Round, null, new NoDiceRoller()).Decide(Snapshot("resolved", replays: [replay]));
+        var d = StallEnforcement.Decide(Snapshot("resolved", replays: [replay]), Round, new NoDiceRoller());
         Assert.Empty(d.Writes);
     }
 
     [Fact]
     public void An_exclusion_that_leaves_one_player_cancels_and_does_not_advance()
     {
-        var enforcement = new StallEnforcement(Round, null, new NoDiceRoller());
-        var d = enforcement.Decide(Snapshot(rolls: [Roll("p-a", 9)]));
+        var d = StallEnforcement.Decide(Snapshot(rolls: [Roll("p-a", 9)]), Round, new NoDiceRoller());
 
         Assert.Equal<Write>(
         [
@@ -255,34 +253,31 @@ public class StallCheckTests
             new ExcludeParticipant(Round, "p-c", 0),
             new CancelRound(Round),
         ], d.Writes, new WriteComparer());
-        Assert.False(d.ReloadAfterWrite);
         Assert.Equal("room-changed", Assert.Single(d.Events).Name);
-        Assert.IsType<ExcludeStalledRollers>(enforcement.Applied);
+        Assert.IsType<ExcludeStalledRollers>(d.Result);
     }
 
     [Fact]
-    public void Released_holds_roll_the_die_abandon_the_casts_then_advance_on_the_reloaded_snapshot()
+    public void Released_holds_roll_the_die_abandon_the_casts_and_advance_in_one_pass()
     {
         var die = Cast("dice_modifier", parameters: """{"dice": "2d4", "sign": 1}""");
         var deferred = Cast("forced_reroll", target: null, targetPending: true);
         var revolt = Cast("tea_maker_override", target: null, parameters: """{"picker": "lowest_roller"}""");
         var dice = new ScriptedDieRoller(3, 4);
-        var enforcement = new StallEnforcement(Round, null, dice);
 
-        var first = enforcement.Decide(Snapshot(rolls: AllRolled(), casts: [die, deferred, revolt]));
+        var d = StallEnforcement.Decide(Snapshot(rolls: AllRolled(), casts: [die, deferred, revolt]), Round, dice);
         Assert.Equal<Write>(
         [
             new SetCastDiceRoll(die.Id, 7),
             new AbandonHeldCasts([deferred.Id], "deferred_target_abandoned", true),
             new AbandonHeldCasts([revolt.Id], "revolt_pick_abandoned", false),
-        ], first.Writes, new WriteComparer());
-        Assert.True(first.ReloadAfterWrite);
+        ], d.Writes.Take(3), new WriteComparer());
         Assert.Equal([4, 4], dice.Requests);
-
-        // The second pass is AdvanceRound's: here the Layer opens its window (a bridge).
-        var second = enforcement.Decide(Snapshot(rolls: AllRolled()));
-        Assert.Contains(second.Writes, w => w is OpenReactionWindow);
-        Assert.IsType<ReleaseStalledHolds>(second.Result);
+        // Single-pass AdvanceRound opens the window, closes it (no reactors), and resolves in the same decision.
+        Assert.Contains(d.Writes, w => w is OpenReactionWindow);
+        Assert.Contains(d.Writes, w => w is CloseReactionWindow);
+        Assert.Contains(d.Writes, w => w is SetRoundResolution);
+        Assert.IsType<ReleaseStalledHolds>(d.Result);
     }
 
     [Fact]
@@ -290,32 +285,33 @@ public class StallCheckTests
     {
         var instance = Guid.NewGuid();
         var compel = Compel("p-b", instance);
-        var d = new StallEnforcement(Round, null, new NoDiceRoller()).Decide(Snapshot(casts: [compel]));
+        var d = StallEnforcement.Decide(Snapshot(casts: [compel]), Round, new NoDiceRoller());
         Assert.Equal<Write>([new ForfeitCompelledCard(Round, "p-b", instance, "A", compel.Id, "stall")], d.Writes, new WriteComparer());
-        Assert.True(d.ReloadAfterWrite);
+        Assert.IsType<ForfeitStalledCompelledCasts>(d.Result);
     }
 
     [Fact]
-    public void A_timed_out_window_auto_passes_through_the_locked_window()
+    public void A_timed_out_window_auto_passes_and_finalizes_in_one_pass()
     {
         var s = Snapshot(rolls: AllRolled(), windows: [OpenWindow(6)], reactionHolders: ["p-b"]);
 
-        var d = new StallEnforcement(Round, new OpenWindow(Window, 0), new NoDiceRoller()).Decide(s);
+        var d = StallEnforcement.Decide(s, Round, new NoDiceRoller());
         Assert.Contains(d.Writes, w => w is InsertReactionPasses { Reason: "timeout" });
         Assert.Contains(d.Writes, w => w is CloseReactionWindow);
+        Assert.Contains(d.Writes, w => w is SetRoundResolution);
 
-        // No window lock means the window closed before the lock: nothing to do.
-        Assert.Empty(new StallEnforcement(Round, null, new NoDiceRoller()).Decide(s).Writes);
+        // No open window means the clock has nothing to time out.
+        Assert.Empty(StallEnforcement.Decide(s with { ReactionWindows = [] }, Round, new NoDiceRoller()).Writes);
     }
 
     [Fact]
     public void A_stalled_replay_is_kept_and_cleared_without_advancing()
     {
         var replay = new PendingRoundReplayRow(PrevRound, Room, "p-a", Ago(6));
-        var d = new StallEnforcement(PrevRound, null, new NoDiceRoller()).Decide(Snapshot("resolved", replays: [replay]));
+        var d = StallEnforcement.Decide(Snapshot("resolved", replays: [replay]), PrevRound, new NoDiceRoller());
 
         Assert.Equal<Write>([new MarkReplayKept(PrevRound), new ClearPendingReplay(PrevRound)], d.Writes);
-        Assert.False(d.ReloadAfterWrite);
+        Assert.IsType<AutoDeclineStalledReplay>(d.Result);
     }
 
     /// <summary>Records holding lists compare by reference; these compare their contents.</summary>

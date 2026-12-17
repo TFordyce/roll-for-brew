@@ -263,14 +263,14 @@ public class WriteBridgePortTests
     }
 
     [Fact]
-    public void Closing_a_round_with_a_Brewmageddon_reloads_to_fix_the_set_on_what_the_close_wrote()
+    public void Closing_a_round_with_a_Brewmageddon_fixes_the_compelled_set_in_one_pass()
     {
         var plain = RoundLifecycle.Close(Snapshot(), Round, "p-a", new NoDiceRoller());
-        Assert.False(plain.ReloadAfterWrite);
         Assert.Equal([new CloseRound(Round)], plain.Writes);
 
         var brewmageddon = RoundLifecycle.Close(Snapshot(casts: [Compel()]), Round, "p-a", new NoDiceRoller());
-        Assert.True(brewmageddon.ReloadAfterWrite);
+        Assert.Equal(new CloseRound(Round), brewmageddon.Writes[0]);
+        Assert.Contains(brewmageddon.Writes, w => w is SetCompelledSet);
     }
 
     // ---- _rr_scrap_round

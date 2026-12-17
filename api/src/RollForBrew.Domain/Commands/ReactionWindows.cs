@@ -8,9 +8,9 @@ namespace RollForBrew.Domain.Commands;
 /// Slice 6a (spec #533, #558): the Reaction Window lifecycle after it opens. These are what
 /// pass_reaction_window, vote_skip_reaction_window, time_out_reaction_window,
 /// close_reaction_window (stall recovery) and _rr_reopen_or_close_reaction_poll decide, as
-/// writes and events. Each one is pure, given the snapshot and the window the endpoint locked.
+/// writes and events. Each one is pure over the locked round's snapshot.
 /// <see cref="IsReactionSource"/> is the one eligibility predicate (a port of
-/// <c>_is_reaction_source</c>). Opening the window stays a bridge in <see cref="AdvanceRound"/>.
+/// <c>_is_reaction_source</c>).
 /// </summary>
 public static class ReactionWindows
 {
@@ -82,20 +82,16 @@ public static class ReactionWindows
     private static bool IsActiveParticipant(RoundSnapshot s, Guid roundId, string player) =>
         s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == player && p.ExcludedAt is null);
 
-    /// <summary>The snapshot row of the window the endpoint locked. The lock was taken before the
-    /// snapshot loaded, so the row is there; null means no window was open.</summary>
-    private static ReactionWindowRow? Locked(RoundSnapshot? s, OpenWindow? window) =>
-        window is null || s is null ? null : s.Windows.FirstOrDefault(w => w.Id == window.Id);
-
     // ---- Commands
 
     /// <summary>pass_reaction_window: the caller passes the current poll round. The window closes
     /// once every Reaction Source has passed it. The result is whether it closed.</summary>
-    public static Decision<bool> Pass(RoundSnapshot? s, Guid roundId, string player, OpenWindow? open)
+    public static Decision<bool> Pass(RoundSnapshot? s, Guid roundId, string player)
     {
         const string fn = "pass_reaction_window";
-        var window = Locked(s, open)
-            ?? throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
+        var window = s is null ? null : NewestOpen(s, roundId);
+        if (window is null)
+            throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
         if (Compelled.OwesCompelledReaction(s!, roundId, player))
             throw new CommandRefusal("compelled_cast_required", $"{fn}: Brewmageddon compels you to play your card");
 
@@ -115,11 +111,12 @@ public static class ReactionWindows
     /// <summary>vote_skip_reaction_window: once the 30-second grace period is over, an active
     /// participant who is not being waited on votes to skip. When the votes reach the threshold,
     /// everyone still waited on is auto-passed and the window closes. The result is whether it closed.</summary>
-    public static Decision<bool> VoteSkip(RoundSnapshot? s, Guid roundId, string player, OpenWindow? open)
+    public static Decision<bool> VoteSkip(RoundSnapshot? s, Guid roundId, string player)
     {
         const string fn = "vote_skip_reaction_window";
-        var window = Locked(s, open)
-            ?? throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
+        var window = s is null ? null : NewestOpen(s, roundId);
+        if (window is null)
+            throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
         if (s!.DbNow < window.PollRoundStartedAt + SkipVoteGrace)
             throw new CommandRefusal("skip_vote_too_early", $"{fn}: voting opens 30 seconds after the poll round started");
         if (!IsActiveParticipant(s, roundId, player))
@@ -141,10 +138,11 @@ public static class ReactionWindows
     /// <summary>time_out_reaction_window: the stall backstop. Auto-passes everyone still waited on
     /// and closes the window. The caller decides the timeout has passed, as before. The result is
     /// who was auto-passed; empty, with no writes, when no window is open.</summary>
-    public static Decision<IReadOnlyList<string>> TimeOut(RoundSnapshot? s, Guid roundId, OpenWindow? open)
+    public static Decision<IReadOnlyList<string>> TimeOut(RoundSnapshot? s, Guid roundId)
     {
-        if (Locked(s, open) is not { } window) return new Decision<IReadOnlyList<string>>([], [], []);
-        var (writes, players) = AutoPass(s!, roundId, window, "timeout");
+        if (s is null || NewestOpen(s, roundId) is not { } window)
+            return new Decision<IReadOnlyList<string>>([], [], []);
+        var (writes, players) = AutoPass(s, roundId, window, "timeout");
         return new Decision<IReadOnlyList<string>>(writes, Changed, players);
     }
 

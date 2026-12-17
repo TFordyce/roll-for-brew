@@ -38,7 +38,7 @@ public static class SpellCasting
     /// row's id (null for a card that emitted none).</summary>
     public static Decision<Guid?> Cast(
         RoundSnapshot? s, Guid roundId, string player, HeldCard? held, CastRequest req,
-        IReadOnlySet<Guid> inDeckCardIds, IDieRoller dice, Func<Guid>? newId = null)
+        IDieRoller dice, Func<Guid>? newId = null)
     {
         var round = s?.Rounds.FirstOrDefault(r => r.Id == roundId)
             ?? throw new CommandRefusal("round_not_found", "cast_spell_card: round not found");
@@ -62,7 +62,7 @@ public static class SpellCasting
         var isGenie = card.Name == "Genie in the Teapot";
         if (isGenie)
         {
-            var named = GenieTarget(s!, req, inDeckCardIds);
+            var named = GenieTarget(s!, req, s!.InDeck.ToHashSet());
             cardId = named.Id;
             stamp = named.Target;
         }
@@ -147,9 +147,18 @@ public static class SpellCasting
             throw Target("set_spell_cast_target: target is not a participant in this round");
 
         var writes = new List<Write> { new SetCastTarget(castId, targetPlayerId) };
+        var afterTarget = SnapshotPatcher.Apply(s, writes);
         if (s.Windows.FirstOrDefault(w => w.RoundId == roundId && w.Layer == 0 && w.Status == "open") is { } window)
-            writes.Add(new AttachPreRollForcedRerolls(roundId, window.Id));
-        if (ActiveEffectPersistence.Record(s, writes, round.RoomId, cast.CasterId, targetPlayerId, cardId, cast.EffectKind, cast.EffectParams, castId)
+        {
+            var attachIds = afterTarget.SpellCasts
+                .Where(c => c.RoundId == roundId && c.EffectKind == "forced_reroll"
+                    && c.ReactionWindowId is null && !c.TargetPending && !c.Negated)
+                .Select(c => c.Id)
+                .ToList();
+            if (attachIds.Count > 0)
+                writes.Add(new AttachCastsToWindow(window.Id, attachIds));
+        }
+        if (ActiveEffectPersistence.Record(afterTarget, round.RoomId, cast.CasterId, targetPlayerId, cardId, cast.EffectKind, cast.EffectParams, castId)
             is { } effect)
             writes.Add(effect);
         return new Decision<bool>(writes, Changed, true);

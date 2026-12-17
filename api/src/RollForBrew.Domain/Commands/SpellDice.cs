@@ -8,15 +8,10 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Commands;
 
-/// <summary>The round's newest open Reaction Window, read and locked before the call, because
-/// the snapshot's window rows carry no <c>opened_at</c> and SQL serialised spends on that lock.</summary>
-public sealed record OpenWindow(Guid Id, int Layer);
-
 /// <summary>
 /// Slice 5b (spec #533, #556): what resolve_pending_spell_die_in_app / _manual,
-/// set_tea_party_revolt_target and spend_courage_token decide, as writes and events. The actor
-/// and (for a spend) the open window are resolved before the call, so each method is pure given
-/// its inputs and dice. The poll bump after a spend is <see cref="ReactionWindows.ReopenOrClosePoll"/> (a bridge until #558).
+/// set_tea_party_revolt_target and spend_courage_token decide, as writes and events.
+/// Pure over the locked round's snapshot and dice.
 /// </summary>
 public static class SpellDice
 {
@@ -82,9 +77,10 @@ public static class SpellDice
     /// the open Layer-0 Reaction Window, as a CASTER Pending Spell Die row, and bumps the poll.
     /// The result is the spend's cast id.</summary>
     public static Decision<Guid> SpendCourageToken(
-        RoundSnapshot? s, Guid roundId, string player, OpenWindow? window, Func<Guid>? newId = null)
+        RoundSnapshot? s, Guid roundId, string player, Func<Guid>? newId = null)
     {
         const string fn = "spend_courage_token";
+        var window = s is null ? null : ReactionWindows.NewestOpen(s, roundId);
         if (window is null || s is null)
             throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
         if (!s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == player))
@@ -109,11 +105,10 @@ public static class SpellDice
             Json(new JsonObject { ["dice"] = diceSpec }), null, s.DbNow, window.Id, false, 0, "CASTER",
             Json(new JsonObject { ["courage_token_cast_id"] = token.SourceCastId.ToString() }),
             null, null, null, 0, null);
-        // _rr_reopen_or_close_reaction_poll, in C# since #558: judged with the spend in place,
-        // because the spend is what can leave nobody with a Reaction Source.
-        var after = s with { SpellCasts = [.. s.SpellCasts, row] };
+        var insert = new InsertSpellCast(row);
+        var after = SnapshotPatcher.Apply(s, insert);
         return new Decision<Guid>(
-            [new InsertSpellCast(row), .. ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id)],
+            [insert, .. ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id)],
             Changed, castId);
     }
 
