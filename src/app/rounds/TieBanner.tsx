@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
+import { useRoomView } from "@/lib/room/RoomViewProvider";
 import type { RollInputMode } from "@/lib/api/types";
 import { firstNameOrFallback, joinNames } from "@/lib/game/displayName";
 import { TieRollBar } from "@/app/rounds/TieRollBar";
@@ -16,27 +15,21 @@ export type TiedParticipant = {
 };
 
 export function TieBanner({
-  roomId,
   roundId,
   tiedParticipants,
   selfPlayerId,
   ownRoll,
   rollInputMode,
 }: {
-  roomId: string;
   roundId: string;
   tiedParticipants: TiedParticipant[];
   selfPlayerId: string;
   ownRoll: number | null;
   rollInputMode: RollInputMode | null;
 }) {
-  const [resolved, setResolved] = useState(false);
-
-  useRoomChannel(roomId, roundId, {
-    "round-revealed": () => setResolved(true),
-  });
-
-  if (resolved) return null;
+  const view = useRoomView();
+  const active = view.room.activeRound;
+  if (!active || active.roundId !== roundId || !view.viewer.panels.tieBanner) return null;
 
   const activeTied = tiedParticipants.filter((p) => !p.excludedAt);
   const isTied = activeTied.some((p) => p.playerId === selfPlayerId);

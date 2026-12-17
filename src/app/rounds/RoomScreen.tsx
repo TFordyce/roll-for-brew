@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useRoomView, useRoomViewStore } from "@/lib/room/roomViewContext";
+import { useRoomRefresh, useRoomView } from "@/lib/room/RoomViewProvider";
 import { lastDripNotice } from "@/lib/game/lastDrip";
 import { SKIP_VOTE_GRACE_MS } from "@/lib/game/skipVote";
 import type {
@@ -77,7 +77,7 @@ export function RoomScreen({
   holdOwnDieUntilReveal?: boolean;
 }) {
   const view = useRoomView();
-  const store = useRoomViewStore();
+  const refresh = useRoomRefresh();
   const { room, viewer } = view;
   const roomId = room.roomId;
   const selfPlayerId = viewer.playerId;
@@ -143,8 +143,8 @@ export function RoomScreen({
   const holdReveal = useCallback((reveal: HeldReveal) => setHeld(reveal), []);
   const releaseReveal = useCallback(() => {
     setHeld(null);
-    store?.refetch();
-  }, [store]);
+    refresh();
+  }, [refresh]);
   useEffect(() => {
     if (shouldClearRevealHold(active?.roundId, held?.roundId)) setHeld(null);
   }, [active, held]);
@@ -299,7 +299,6 @@ export function RoomScreen({
 
       {viewer.pendingRoundReplay ? (
         <RoundReplayPrompt
-          roomId={roomId}
           roundId={viewer.pendingRoundReplay.roundId}
           isCaster={viewer.pendingRoundReplay.isCaster}
           casterDisplayName={viewer.pendingRoundReplay.casterDisplayName}
@@ -371,7 +370,6 @@ export function RoomScreen({
               {active && viewer.panels.tieBanner ? (
                 <TieBanner
                   key={currentLayer}
-                  roomId={roomId}
                   roundId={active.roundId}
                   selfPlayerId={selfPlayerId}
                   ownRoll={viewer.ownRoll === null ? null : Number(viewer.ownRoll)}
@@ -391,7 +389,6 @@ export function RoomScreen({
                       ? null
                       : Number(viewer.layerZeroOwnDiscardedRoll)
                   }
-                  hasOpenReactionWindow={reaction !== null}
                   participants={active ? revealParticipants : (heldReveal?.participants ?? [])}
                   die={die}
                   onLayerZeroRolls={recordLayerZeroRolls}
@@ -520,7 +517,6 @@ export function RoomScreen({
 
       {active && reaction ? (
         <ReactionBanner
-          roomId={roomId}
           roundId={active.roundId}
           selfPlayerId={selfPlayerId}
           eligible={reaction.eligible}

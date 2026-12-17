@@ -1,8 +1,6 @@
 "use client";
 
 import { useActionState } from "react";
-import { useRoomRefresh } from "@/lib/room/roomViewContext";
-import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
 import { castReactionSpellCardAction, passReactionWindowAction, spendCourageTokenAction } from "@/app/rounds/actions";
 import type { SpellCastActionState } from "@/app/rounds/roundActionHelpers";
 import type {
@@ -26,7 +24,6 @@ const dieLabel = (dice: string) => dice.replace(/^1d/, "d");
 export const TEA_TALLY_SPENT = "Tea-tally Spent";
 
 export function ReactionBanner({
-  roomId,
   roundId,
   selfPlayerId,
   eligible,
@@ -40,7 +37,6 @@ export function ReactionBanner({
   courageTokens = [],
   selfModifier = 0,
 }: {
-  roomId: string;
   roundId: string;
   selfPlayerId: string;
   eligible: boolean;
@@ -55,15 +51,8 @@ export function ReactionBanner({
   /** The viewer's room modifier — the most Tea-tally Spent can spend. */
   selfModifier?: number;
 }) {
-  const refresh = useRoomRefresh();
   const [castState, castFormAction] = useActionState(castReactionSpellCardAction, initialCastState);
   const [spendState, spendFormAction] = useActionState(spendCourageTokenAction, initialCastState);
-
-  useRoomChannel(roomId, roundId, {
-    "room-changed": () => refresh(),
-    "round-revealed": () => refresh(),
-    "layer-tied": () => refresh(),
-  });
 
   const otherParticipants = participants.filter((p) => p.playerId !== selfPlayerId);
   const pendingNames = joinNames(pendingPlayers.map((p) => p.displayName), "");
