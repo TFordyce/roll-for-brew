@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { roomChannelName } from "@/lib/supabase/realtime";
-import { subscribeToRoomChannel } from "@/lib/supabase/useRoomChannel";
+import { createRoomViewStore, type RoomView } from "@/lib/room/roomViewStore";
 import { closeTestDb, createTestAdminClient, createTestCleanup, hasAnonTestEnv, signUpAndSignIn } from "./setup";
 
 // #666: realtime broadcast needs nothing in `public`. With PostgREST closed, one signed-in player's room-changed hint
@@ -30,22 +30,27 @@ describe.skipIf(!hasAnonTestEnv)("realtime broadcast with public closed (#666)",
     let unsubscribe = () => {};
     const received = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("no room-changed broadcast within 10s")), 10_000);
-      const subscribed = new Promise<void>((onSubscribed) => {
-        unsubscribe = subscribeToRoomChannel(
-          listener.client,
-          roomId,
-          null,
-          {
-            "room-changed": () => {
-              clearTimeout(timer);
-              resolve();
-            },
-          },
-          onSubscribed,
-        );
+      let readyToReceive = false;
+      let onInitialRefetch!: () => void;
+      const initialRefetchDone = new Promise<void>((r) => {
+        onInitialRefetch = r;
       });
-      subscribed
+      const store = createRoomViewStore({
+        initialView: { version: 0 } as unknown as RoomView,
+        fetchView: async () => {
+          if (readyToReceive) {
+            clearTimeout(timer);
+            resolve();
+          } else {
+            onInitialRefetch();
+          }
+          return { version: 0 } as unknown as RoomView;
+        },
+      });
+      unsubscribe = store.connectChannel(listener.client, roomId);
+      initialRefetchDone
         .then(async () => {
+          readyToReceive = true;
           const channel = sender.client.channel(roomChannelName(roomId));
           try {
             const result = await channel.httpSend("room-changed", {});
