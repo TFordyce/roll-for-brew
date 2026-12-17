@@ -2,8 +2,6 @@ import { revalidatePath } from "next/cache";
 import { ApiError, type ApiClient } from "@/lib/api/client";
 import { isStaleRoundError } from "@/lib/api/refusals";
 
-export { isStaleRoundError };
-
 export function revalidateRoundSurfaces() {
   revalidatePath("/");
   revalidatePath("/admin/test-room");

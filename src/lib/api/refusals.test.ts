@@ -37,10 +37,15 @@ describe("whitelistFailureMessage & splitEmails", () => {
 });
 
 describe("backfillFailureMessage", () => {
-  it("formats a known refusal detail into a sentence", () => {
+  it("strips the admin_backfill_round: prefix and formats a known refusal detail into a sentence", () => {
     expect(
       backfillFailureMessage(
-        new ApiError("/rounds/backfill", 400, "backfill_layer_still_tied", "layer 0 is still tied — a further layer is required"),
+        new ApiError(
+          "/rounds/backfill",
+          400,
+          "backfill_layer_still_tied",
+          "admin_backfill_round: layer 0 is still tied — a further layer is required",
+        ),
       ),
     ).toBe("Layer 0 is still tied — a further layer is required.");
   });

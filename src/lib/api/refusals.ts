@@ -41,7 +41,8 @@ const BACKFILL_REFUSALS = new Set([
 /** The sentence the backfill form shows for a known refusal, or null when the error should throw. */
 export function backfillFailureMessage(error: unknown): string | null {
   if (!(error instanceof ApiError) || !error.code || !BACKFILL_REFUSALS.has(error.code)) return null;
-  return formatSentence(error.detail, "Could not backfill that round.");
+  const stripped = (error.detail ?? "").replace(/^admin_backfill_round:\s*/, "");
+  return formatSentence(stripped, "Could not backfill that round.");
 }
 
 // --- Admin Round Deletion ---
