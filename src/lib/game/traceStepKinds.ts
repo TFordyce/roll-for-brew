@@ -947,6 +947,56 @@ export function parseResolutionTrace(raw: unknown): ResolutionTraceStep[] {
   return (raw as RawTraceStep[]).map(toTraceStep);
 }
 
+export type ApiRecapTraceStep = {
+  index: number;
+  displayKind: string;
+  sourceCast: {
+    castId: string | null;
+    activeEffectId: string | null;
+    cardName: string | null;
+    casterPlayerId: string | null;
+  };
+  targetPlayer: string | null;
+  before: { type: string; value?: unknown };
+  after: { type: string; value?: unknown };
+  outcome: string;
+  negated: boolean;
+  backfire: boolean;
+  extras?: Record<string, unknown> | null;
+};
+
+export function parseApiResolutionTrace(steps: readonly ApiRecapTraceStep[]): ResolutionTraceStep[] {
+  return steps.map((s) => {
+    const rawForDetail = {
+      ...(s.extras ?? {}),
+      display_kind: s.displayKind,
+    } as RawTraceStep;
+    return {
+      index: s.index,
+      displayKind: s.displayKind,
+      detail: parseTraceStepDetail(rawForDetail),
+      sourceCast: {
+        castId: s.sourceCast.castId,
+        activeEffectId: s.sourceCast.activeEffectId,
+        cardName: s.sourceCast.cardName,
+        casterPlayerId: s.sourceCast.casterPlayerId,
+      },
+      targetPlayer: s.targetPlayer,
+      before: {
+        type: s.before.type as ResolutionTraceStep["before"]["type"],
+        value: (s.before.value ?? null) as ResolutionTraceStep["before"]["value"],
+      },
+      after: {
+        type: s.after.type as ResolutionTraceStep["after"]["type"],
+        value: (s.after.value ?? null) as ResolutionTraceStep["after"]["value"],
+      },
+      outcome: s.outcome as TraceStepOutcome,
+      negated: s.negated,
+      backfire: s.backfire,
+    };
+  });
+}
+
 export function sentenceForStep(
   step: ResolutionTraceStep,
   names: StepNames,

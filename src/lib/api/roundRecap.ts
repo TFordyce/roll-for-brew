@@ -1,6 +1,6 @@
 import { ApiError, type ApiClient, type RoundRecapResponse } from "./client";
 import type { CompletedLayer, LayerRoll } from "./types";
-import { parseResolutionTrace, type ResolutionTraceStep } from "@/lib/game/traceStepKinds";
+import { parseApiResolutionTrace, type ResolutionTraceStep } from "@/lib/game/traceStepKinds";
 
 export type RoundRecapCast = {
   castId: string;
@@ -56,37 +56,6 @@ export type RoundRecapData = {
 
 export type ReactionSkip = { playerId: string; reason: "vote" | "timeout" };
 
-type RawScrappedGenerationRoll = {
-  player_id: string;
-  layer: number;
-  value: number;
-  modifier_snapshot: number | null;
-  discarded_value: number | null;
-  entered_by_admin: boolean | null;
-};
-
-type RawScrappedGeneration = {
-  generation: number;
-  brewer_id: string | null;
-  cups_made: number | null;
-  brewer_modifier_gain: number | null;
-  resolved_at: string | null;
-  resolution_trace: unknown;
-  players?: RawSummaryEntry[] | null;
-  rolls: RawScrappedGenerationRoll[] | null;
-  layer_participants: { layer: number; player_id: string }[] | null;
-};
-
-type RawSummaryEntry = {
-  player_id: string;
-  roll: number;
-  snapshot: number;
-  composed: number;
-  total: number;
-  nat: "nat1" | "nat20" | null;
-  dice_reduced: boolean | null;
-};
-
 function groupRollsByLayer(rows: readonly (LayerRoll & { layer: number })[]): CompletedLayer[] {
   const byLayer = new Map<number, LayerRoll[]>();
   for (const { layer, ...roll } of rows) {
@@ -97,43 +66,19 @@ function groupRollsByLayer(rows: readonly (LayerRoll & { layer: number })[]): Co
   return [...byLayer.entries()].sort(([a], [b]) => a - b).map(([layer, rolls]) => ({ layer, rolls }));
 }
 
-export function parseResolutionSummary(raw: RawSummaryEntry[] | null | undefined): ResolutionSummaryEntry[] | null {
-  if (!Array.isArray(raw)) return null;
-  return raw.map((p) => ({
-    playerId: p.player_id,
-    roll: Number(p.roll),
-    snapshot: Number(p.snapshot),
-    composed: Number(p.composed),
-    total: Number(p.total),
+function mapSummary(
+  players: RoundRecapResponse["players"],
+): ResolutionSummaryEntry[] | null {
+  if (!players) return null;
+  return players.map((p) => ({
+    playerId: p.playerId,
+    roll: p.roll,
+    snapshot: p.snapshot,
+    composed: p.composed,
+    total: p.total,
     nat: p.nat ?? null,
-    diceReduced: p.dice_reduced ?? false,
+    diceReduced: p.diceReduced,
   }));
-}
-
-function parseScrappedGeneration(raw: RawScrappedGeneration): ScrappedGeneration {
-  return {
-    generation: raw.generation,
-    brewerId: raw.brewer_id ?? null,
-    cupsMade: raw.cups_made ?? null,
-    brewerModifierGain: raw.brewer_modifier_gain ?? null,
-    resolvedAt: raw.resolved_at ?? null,
-    trace: parseResolutionTrace(raw.resolution_trace),
-    summary: parseResolutionSummary(raw.players),
-    layers: groupRollsByLayer(
-      (raw.rolls ?? []).map((row) => ({
-        layer: row.layer,
-        playerId: row.player_id,
-        value: row.value,
-        modifierSnapshot: row.modifier_snapshot ?? 0,
-        discardedValue: row.discarded_value ?? null,
-        enteredByAdmin: row.entered_by_admin ?? false,
-      })),
-    ),
-    layerParticipants: (raw.layer_participants ?? []).map((lp) => ({
-      layer: lp.layer,
-      playerId: lp.player_id,
-    })),
-  };
 }
 
 // The API's refusals that mean "no Recap for this caller", not a fault.
@@ -154,35 +99,26 @@ export async function getRoundRecap(
 }
 
 function parseRoundRecap(raw: RoundRecapResponse): RoundRecapData {
-  const scrapped = Array.isArray(raw.scrappedGenerations)
-    ? (raw.scrappedGenerations as RawScrappedGeneration[])
-    : [];
   return {
     resolved: raw.resolved,
-    layerZeroOutcome: (raw.layerZeroOutcome as "brewer" | "tie" | null) ?? null,
-    trace: parseResolutionTrace(raw.trace),
-    summary: raw.players
-      ? raw.players.map((p) => ({
-          playerId: p.playerId,
-          roll: p.roll,
-          snapshot: p.snapshot,
-          composed: p.composed,
-          total: p.total,
-          nat: (p.nat as "nat1" | "nat20" | null) ?? null,
-          diceReduced: p.diceReduced,
-        }))
-      : null,
+    layerZeroOutcome: raw.layerZeroOutcome ?? null,
+    trace: parseApiResolutionTrace(raw.trace),
+    summary: mapSummary(raw.players),
     provisional: raw.provisional,
-    scrappedGenerations: scrapped.map(parseScrappedGeneration),
+    scrappedGenerations: raw.scrappedGenerations.map((g) => ({
+      generation: g.generation,
+      brewerId: g.brewerId ?? null,
+      cupsMade: g.cupsMade ?? null,
+      brewerModifierGain: g.brewerModifierGain ?? null,
+      resolvedAt: g.resolvedAt ?? null,
+      trace: parseApiResolutionTrace(g.trace),
+      summary: mapSummary(g.summary),
+      layers: groupRollsByLayer(g.layers),
+      layerParticipants: g.layerParticipants,
+    })),
     layers: groupRollsByLayer(raw.layers),
     layerParticipants: raw.layerParticipants,
-    reactionSkips: raw.reactionSkips.map((r) => ({
-      playerId: r.playerId,
-      reason: r.reason as "vote" | "timeout",
-    })),
-    casts: raw.casts.map((c) => ({
-      ...c,
-      phase: c.phase as "preroll" | "reaction",
-    })),
+    reactionSkips: raw.reactionSkips,
+    casts: raw.casts,
   };
 }

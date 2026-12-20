@@ -14,3 +14,26 @@ public sealed record Decision<T>(
     IReadOnlyList<Write> Writes,
     IReadOnlyList<RoomEvent> Events,
     T Result);
+
+public static class DecisionExtensions
+{
+    /// <summary>Composes <see cref="AdvanceRound.Decide"/> in-process after a command's writes,
+    /// patching the snapshot in memory so both execute in one transaction.</summary>
+    public static Decision<T> AndThenAdvance<T>(
+        this Decision<T> first,
+        Snapshot.RoundSnapshot? snapshot,
+        Guid roundId,
+        AdvanceRound.Entry entry,
+        Dice.IDieRoller dice,
+        Func<Guid>? newId = null)
+    {
+        if (first.Writes.Count == 0 || snapshot is null) return first;
+        var patched = SnapshotPatcher.Apply(snapshot, first.Writes);
+        var adv = AdvanceRound.Decide(patched, roundId, entry, dice, newId);
+        if (adv.Writes.Count == 0 && adv.Events.Count == 0) return first;
+        return new Decision<T>(
+            [.. first.Writes, .. adv.Writes],
+            [.. first.Events, .. adv.Events],
+            first.Result);
+    }
+}

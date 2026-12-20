@@ -30,6 +30,23 @@ public sealed record CastRequest(
 /// </summary>
 public static class SpellCasting
 {
+    private delegate Guid? CardCastHandler(
+        Caster ctx, string cardName, Guid cardId, string? target, bool pending,
+        IReadOnlyList<string> chosen, int? declaredNumber, IDieRoller dice);
+
+    private static readonly IReadOnlyDictionary<string, CardCastHandler> CardHandlers =
+        new Dictionary<string, CardCastHandler>(StringComparer.Ordinal)
+        {
+            ["Stir the Pot"] = (c, name, _, target, _, chosen, _, _) => c.PairTransform(name, chosen, target),
+            ["Steaming Mug Bond"] = (c, name, _, target, _, chosen, _, _) => c.PairTransform(name, chosen, target),
+            ["Tea for Two"] = (c, name, _, target, _, chosen, _, _) => c.PairTransform(name, chosen, target),
+            ["Bes-Tea"] = (c, name, _, target, _, _, _, _) => c.ModifierSnapshot(name, target),
+            ["Tea Leaf"] = (c, name, _, target, _, _, _, _) => c.ModifierSnapshot(name, target),
+            ["Spillage"] = (c, name, _, target, _, _, _, _) => c.ModifierSnapshot(name, target),
+            ["Chai-nge of Heart"] = (c, _, _, target, _, _, _, _) => c.ChaingeOfHeart(target),
+            ["Bitter Leech"] = (c, _, cardId, target, _, _, _, _) => c.BitterLeech(target, cardId),
+            ["Tea Heist"] = (c, _, _, target, _, _, _, _) => c.TeaHeist(target),
+        };
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
     /// <summary>cast_spell_card: arm the caller's held Action card. The result is the first cast
@@ -106,16 +123,11 @@ public static class SpellCasting
 
         c.Writes.Add(new ReturnCardToDeck(held.InstanceId));
 
-        Guid? castId = card.Name switch
-        {
-            "Stir the Pot" or "Steaming Mug Bond" or "Tea for Two" => c.PairTransform(card.Name, chosen, target),
-            "Bes-Tea" or "Tea Leaf" or "Spillage" => c.ModifierSnapshot(card.Name, target),
-            "Chai-nge of Heart" => c.ChaingeOfHeart(target),
-            "Bitter Leech" => c.BitterLeech(target, cardId),
-            "Tea Heist" => c.TeaHeist(target),
-            _ when stamp == "WILD" => c.WildBrewSurge(dice, req.TargetPlayerId),
-            _ => c.EffectRows(cardId, target, pending, chosen, req.DeclaredNumber, dice),
-        };
+        Guid? castId = CardHandlers.TryGetValue(card.Name, out var handler)
+            ? handler(c, card.Name, cardId, target, pending, chosen, req.DeclaredNumber, dice)
+            : stamp == "WILD"
+                ? c.WildBrewSurge(dice, req.TargetPlayerId)
+                : c.EffectRows(cardId, target, pending, chosen, req.DeclaredNumber, dice);
 
         if (isGenie)
             c.Writes.Add(new MergeCastInputs(roundId, held.InstanceId, player,

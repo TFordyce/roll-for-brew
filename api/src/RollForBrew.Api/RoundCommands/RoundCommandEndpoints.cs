@@ -30,7 +30,9 @@ public static class RoundCommandEndpoints
             .Produces<CommandResponse>().WithName("declareIn");
 
         app.MapPost("/rounds/{roundId:guid}/declaration/late", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Respond(await store.Command(roundId, http.GetCaller(), (s, me) => RoundLifecycle.DeclareIn(s, roundId, me, late: true), ct: ct)))
+            Respond(await store.Command(roundId, http.GetCaller(), (s, me) =>
+                RoundLifecycle.DeclareIn(s, roundId, me, late: true)
+                    .AndThenAdvance(s, roundId, AdvanceRound.Entry.Advance, new RandomDieRoller()), ct: ct)))
             .Produces<CommandResponse>().WithName("declareInLate");
 
         app.MapDelete("/rounds/{roundId:guid}/declaration", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
@@ -38,7 +40,12 @@ public static class RoundCommandEndpoints
             .Produces<CommandResponse>().WithName("withdrawDeclaration");
 
         app.MapPost("/rounds/{roundId:guid}/close", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Respond(await store.Command(roundId, http.GetCaller(), (s, me) => RoundLifecycle.Close(s, roundId, me, new RandomDieRoller()), ct: ct)))
+        {
+            var dice = new RandomDieRoller();
+            return Respond(await store.Command(roundId, http.GetCaller(), (s, me) =>
+                RoundLifecycle.Close(s, roundId, me, dice)
+                    .AndThenAdvance(s, roundId, AdvanceRound.Entry.Advance, dice), ct: ct));
+        })
             .Produces<CommandResponse>().WithName("closeRound");
 
         // The caller has already decided the round stalled; like the SQL it replaces, this only applies it.
