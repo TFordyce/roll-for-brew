@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Resolver;
@@ -6,7 +7,35 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Recap;
 
-public sealed record ReactionSkip(string PlayerId, string Reason);
+[JsonConverter(typeof(JsonStringEnumConverter<LayerZeroOutcomeKind>))]
+public enum LayerZeroOutcomeKind
+{
+    [JsonStringEnumMemberName("brewer")] Brewer,
+    [JsonStringEnumMemberName("tie")] Tie,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<NatKind>))]
+public enum NatKind
+{
+    [JsonStringEnumMemberName("nat1")] Nat1,
+    [JsonStringEnumMemberName("nat20")] Nat20,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<CastPhaseKind>))]
+public enum CastPhaseKind
+{
+    [JsonStringEnumMemberName("preroll")] Preroll,
+    [JsonStringEnumMemberName("reaction")] Reaction,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ReactionSkipReason>))]
+public enum ReactionSkipReason
+{
+    [JsonStringEnumMemberName("vote")] Vote,
+    [JsonStringEnumMemberName("timeout")] Timeout,
+}
+
+public sealed record ReactionSkip(string PlayerId, ReactionSkipReason Reason);
 
 /// <summary>The round's stored Trace and Summary. Not in the snapshot, which spans history.</summary>
 public sealed record StoredResolution(JsonElement? Trace, JsonElement? Summary);
@@ -17,7 +46,7 @@ public sealed record RecapSummaryEntry(
     decimal Snapshot,
     decimal Composed,
     decimal Total,
-    string? Nat,
+    NatKind? Nat,
     bool DiceReduced);
 
 public sealed record RecapCast(
@@ -28,7 +57,7 @@ public sealed record RecapCast(
     string? TargetPlayerId,
     bool TargetPending,
     string? EffectKind,
-    string Phase,
+    CastPhaseKind Phase,
     bool Negated,
     Guid? RedirectedToCastId,
     string? CompelledByCastId,
@@ -44,15 +73,46 @@ public sealed record RecapLayerRoll(
 
 public sealed record RecapLayerParticipant(int Layer, string PlayerId);
 
+public sealed record RecapTraceSourceCast(
+    Guid? CastId,
+    Guid? ActiveEffectId,
+    string? CardName,
+    string? CasterPlayerId);
+
+public sealed record RecapTraceValue(string Type, JsonElement? Value);
+
+public sealed record RecapTraceStep(
+    int Index,
+    string DisplayKind,
+    RecapTraceSourceCast SourceCast,
+    string? TargetPlayer,
+    RecapTraceValue Before,
+    RecapTraceValue After,
+    string Outcome,
+    bool Negated,
+    bool Backfire,
+    IReadOnlyDictionary<string, JsonElement>? Extras);
+
+public sealed record RecapScrappedGeneration(
+    int Generation,
+    string? BrewerId,
+    int? CupsMade,
+    int? BrewerModifierGain,
+    string? ResolvedAt,
+    IReadOnlyList<RecapTraceStep> Trace,
+    IReadOnlyList<RecapSummaryEntry>? Summary,
+    IReadOnlyList<RecapLayerRoll> Layers,
+    IReadOnlyList<RecapLayerParticipant> LayerParticipants);
+
 /// <summary>Typed wire contract for <c>GET /rounds/{roundId}/recap</c>.</summary>
 public sealed record RoundRecapResponse(
     bool Resolved,
-    string? LayerZeroOutcome,
-    JsonElement Trace,
+    LayerZeroOutcomeKind? LayerZeroOutcome,
+    IReadOnlyList<RecapTraceStep> Trace,
     IReadOnlyList<RecapSummaryEntry>? Players,
     bool Provisional,
     IReadOnlyList<RecapCast> Casts,
-    JsonElement ScrappedGenerations,
+    IReadOnlyList<RecapScrappedGeneration> ScrappedGenerations,
     IReadOnlyList<RecapLayerRoll> Layers,
     IReadOnlyList<RecapLayerParticipant> LayerParticipants,
     IReadOnlyList<ReactionSkip> ReactionSkips);
@@ -64,8 +124,6 @@ public sealed record RoundRecapResponse(
 /// </summary>
 public static class RoundRecapPreview
 {
-    private static readonly JsonElement EmptyArray = JsonDocument.Parse("[]").RootElement.Clone();
-
     /// <summary>The holds a Provisional Recap shows through (#466). A Revolt Pick is ignored
     /// because the resolver reports it itself, as pick_pending. A compelled Action cast is
     /// ignored because it stops all rolling, so the roll count holds the Recap back first.
@@ -96,40 +154,146 @@ public static class RoundRecapPreview
         return [.. s.Passes
             .Where(p => p.WindowId == window.Id && p.Reason != "pass")
             .OrderBy(p => p.PlayerId, StringComparer.Ordinal)
-            .Select(p => new ReactionSkip(p.PlayerId, p.Reason))];
+            .Select(p => new ReactionSkip(
+                p.PlayerId,
+                p.Reason == "vote" ? ReactionSkipReason.Vote : ReactionSkipReason.Timeout))];
     }
 
     public static RoundRecapResponse Build(RoundSnapshot s, RoundRow round, StoredResolution stored, IReadOnlyList<ReactionSkip>? skips = null)
     {
         skips ??= ReactionSkips(s, round.Id);
-        var trace = StoredElement(stored.Trace) ?? EmptyArray;
+        var trace = ParseStoredTrace(stored.Trace);
         var summary = ParseStoredSummary(stored.Summary);
         var provisional = IsProvisional(s, round, stored);
         if (provisional)
         {
             var preview = Evaluator.Preview(s, round.Id);
-            trace = DomainJson.ToElement((System.Text.Json.Nodes.JsonNode?)TraceJson.ToNode(preview.Trace)) ?? EmptyArray;
+            var previewNode = DomainJson.ToElement((System.Text.Json.Nodes.JsonNode?)TraceJson.ToNode(preview.Trace));
+            trace = ParseStoredTrace(previewNode);
             summary = preview.Players?.Select(p => new RecapSummaryEntry(
-                p.PlayerId, p.Roll, p.Snapshot, p.Composed, p.Total, p.Nat, p.DiceReduced)).ToList();
+                p.PlayerId, p.Roll, p.Snapshot, p.Composed, p.Total, ParseNat(p.Nat), p.DiceReduced)).ToList();
         }
 
         return new RoundRecapResponse(
             Resolved: round.Status == "resolved",
             LayerZeroOutcome: round.Status != "resolved" ? null
-                : s.Rolls.Any(r => r.RoundId == round.Id && r.Layer > 0) ? "tie" : "brewer",
+                : s.Rolls.Any(r => r.RoundId == round.Id && r.Layer > 0)
+                    ? LayerZeroOutcomeKind.Tie
+                    : LayerZeroOutcomeKind.Brewer,
             Trace: trace,
             Players: summary,
             Provisional: provisional,
             Casts: Casts(s, round),
-            ScrappedGenerations: StoredElement(round.ScrappedGenerations) ?? EmptyArray,
+            ScrappedGenerations: ParseScrappedGenerations(round.ScrappedGenerations),
             Layers: RevealedRolls(s, round),
             LayerParticipants: [.. s.RoundLayerParticipants.Where(p => p.RoundId == round.Id)
                 .Select(p => new RecapLayerParticipant(p.Layer, p.PlayerId))],
             ReactionSkips: skips);
     }
 
-    private static JsonElement? StoredElement(JsonElement? json) =>
-        json is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } j ? j.Clone() : null;
+    private static NatKind? ParseNat(string? nat) => nat switch
+    {
+        "nat1" => NatKind.Nat1,
+        "nat20" => NatKind.Nat20,
+        _ => null,
+    };
+
+    private static readonly HashSet<string> CommonTraceKeys = new(StringComparer.Ordinal)
+    {
+        "index", "display_kind", "source_cast", "target_player",
+        "before", "after", "outcome", "negated", "backfire",
+    };
+
+    private static IReadOnlyList<RecapTraceStep> ParseStoredTrace(JsonElement? stored)
+    {
+        if (stored is not { ValueKind: JsonValueKind.Array } arr) return [];
+        var list = new List<RecapTraceStep>();
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (el.ValueKind != JsonValueKind.Object) continue;
+            var sc = el.TryGetProperty("source_cast", out var scEl) && scEl.ValueKind == JsonValueKind.Object ? scEl : default;
+            var beforeEl = el.TryGetProperty("before", out var bEl) && bEl.ValueKind == JsonValueKind.Object ? bEl : default;
+            var afterEl = el.TryGetProperty("after", out var aEl) && aEl.ValueKind == JsonValueKind.Object ? aEl : default;
+
+            Dictionary<string, JsonElement>? extras = null;
+            foreach (var prop in el.EnumerateObject())
+            {
+                if (CommonTraceKeys.Contains(prop.Name)) continue;
+                extras ??= new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+                extras[prop.Name] = prop.Value.Clone();
+            }
+
+            list.Add(new RecapTraceStep(
+                Index: el.TryGetProperty("index", out var idx) && idx.TryGetInt32(out var i) ? i : 0,
+                DisplayKind: el.TryGetProperty("display_kind", out var dk) ? dk.GetString() ?? "" : "",
+                SourceCast: new RecapTraceSourceCast(
+                    CastId: sc.ValueKind == JsonValueKind.Object && sc.TryGetProperty("cast_id", out var cid) && cid.ValueKind == JsonValueKind.String && Guid.TryParse(cid.GetString(), out var g1) ? g1 : null,
+                    ActiveEffectId: sc.ValueKind == JsonValueKind.Object && sc.TryGetProperty("active_effect_id", out var aeid) && aeid.ValueKind == JsonValueKind.String && Guid.TryParse(aeid.GetString(), out var g2) ? g2 : null,
+                    CardName: sc.ValueKind == JsonValueKind.Object && sc.TryGetProperty("card_name", out var cn) ? cn.GetString() : null,
+                    CasterPlayerId: sc.ValueKind == JsonValueKind.Object && sc.TryGetProperty("caster_player_id", out var cpid) ? cpid.GetString() : null),
+                TargetPlayer: el.TryGetProperty("target_player", out var tp) ? tp.GetString() : null,
+                Before: new RecapTraceValue(
+                    beforeEl.ValueKind == JsonValueKind.Object && beforeEl.TryGetProperty("type", out var bt) ? bt.GetString() ?? "" : "",
+                    beforeEl.ValueKind == JsonValueKind.Object && beforeEl.TryGetProperty("value", out var bv) ? bv.Clone() : null),
+                After: new RecapTraceValue(
+                    afterEl.ValueKind == JsonValueKind.Object && afterEl.TryGetProperty("type", out var at) ? at.GetString() ?? "" : "",
+                    afterEl.ValueKind == JsonValueKind.Object && afterEl.TryGetProperty("value", out var av) ? av.Clone() : null),
+                Outcome: el.TryGetProperty("outcome", out var oc) ? oc.GetString() ?? "no-op" : "no-op",
+                Negated: el.TryGetProperty("negated", out var neg) && neg.ValueKind == JsonValueKind.True,
+                Backfire: el.TryGetProperty("backfire", out var bf) && bf.ValueKind == JsonValueKind.True,
+                Extras: extras));
+        }
+        return list;
+    }
+
+    private static IReadOnlyList<RecapScrappedGeneration> ParseScrappedGenerations(JsonElement? stored)
+    {
+        if (stored is not { ValueKind: JsonValueKind.Array } arr) return [];
+        var list = new List<RecapScrappedGeneration>();
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (el.ValueKind != JsonValueKind.Object) continue;
+            var rolls = new List<RecapLayerRoll>();
+            if (el.TryGetProperty("rolls", out var rollsEl) && rollsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var r in rollsEl.EnumerateArray())
+                {
+                    if (r.ValueKind != JsonValueKind.Object) continue;
+                    rolls.Add(new RecapLayerRoll(
+                        PlayerId: r.TryGetProperty("player_id", out var pid) ? pid.GetString() ?? "" : "",
+                        Layer: r.TryGetProperty("layer", out var lyr) && lyr.TryGetInt32(out var l) ? l : 0,
+                        Value: r.TryGetProperty("value", out var val) && val.TryGetInt32(out var v) ? v : 0,
+                        ModifierSnapshot: r.TryGetProperty("modifier_snapshot", out var ms) && ms.ValueKind == JsonValueKind.Number ? ms.GetInt32() : 0,
+                        DiscardedValue: r.TryGetProperty("discarded_value", out var dv) && dv.ValueKind == JsonValueKind.Number ? dv.GetInt32() : null,
+                        EnteredByAdmin: r.TryGetProperty("entered_by_admin", out var eba) && eba.ValueKind == JsonValueKind.True));
+                }
+            }
+
+            var participants = new List<RecapLayerParticipant>();
+            if (el.TryGetProperty("layer_participants", out var lpEl) && lpEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var lp in lpEl.EnumerateArray())
+                {
+                    if (lp.ValueKind != JsonValueKind.Object) continue;
+                    participants.Add(new RecapLayerParticipant(
+                        Layer: lp.TryGetProperty("layer", out var lyr) && lyr.TryGetInt32(out var l) ? l : 0,
+                        PlayerId: lp.TryGetProperty("player_id", out var pid) ? pid.GetString() ?? "" : ""));
+                }
+            }
+
+            list.Add(new RecapScrappedGeneration(
+                Generation: el.TryGetProperty("generation", out var gen) && gen.TryGetInt32(out var g) ? g : 0,
+                BrewerId: el.TryGetProperty("brewer_id", out var bid) ? bid.GetString() : null,
+                CupsMade: el.TryGetProperty("cups_made", out var cm) && cm.ValueKind == JsonValueKind.Number ? cm.GetInt32() : null,
+                BrewerModifierGain: el.TryGetProperty("brewer_modifier_gain", out var bmg) && bmg.ValueKind == JsonValueKind.Number ? bmg.GetInt32() : null,
+                ResolvedAt: el.TryGetProperty("resolved_at", out var ra) ? ra.GetString() : null,
+                Trace: el.TryGetProperty("resolution_trace", out var rt) ? ParseStoredTrace(rt) : [],
+                Summary: el.TryGetProperty("players", out var pl) ? ParseStoredSummary(pl) : null,
+                Layers: rolls,
+                LayerParticipants: participants));
+        }
+        return list;
+    }
 
     private static IReadOnlyList<RecapSummaryEntry>? ParseStoredSummary(JsonElement? stored)
     {
@@ -151,7 +315,7 @@ public static class RoundRecapPreview
                 TargetPlayerId: c.TargetPlayerId,
                 TargetPending: c.TargetPending,
                 EffectKind: c.EffectKind,
-                Phase: c.ReactionWindowId is null ? "preroll" : "reaction",
+                Phase: c.ReactionWindowId is null ? CastPhaseKind.Preroll : CastPhaseKind.Reaction,
                 Negated: c.Negated,
                 RedirectedToCastId: c.RedirectedToCastId,
                 CompelledByCastId: c.CastInputs.Text("compelled_by"),

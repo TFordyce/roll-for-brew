@@ -36,7 +36,8 @@ public static class CastingEndpoints
         app.MapPut("/rounds/{roundId:guid}/casts/{castId:guid}/target", async (Guid roundId, Guid castId, SetTargetRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
-                (snap, player) => SpellCasting.SetTarget(snap, roundId, castId, player, body.TargetPlayerId),
+                (snap, player) => SpellCasting.SetTarget(snap, roundId, castId, player, body.TargetPlayerId)
+                    .AndThenAdvance(snap, roundId, AdvanceRound.Entry.Advance, new RandomDieRoller()),
                 new CommandOptions(MissingRefusal: Refusals.CastNotFound), ct);
             return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
         })

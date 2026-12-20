@@ -1408,6 +1408,8 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        /** @enum {unknown} */
+        CastPhaseKind: "preroll" | "reaction";
         CastRequest: {
             targetPlayerId: null | string;
             chosenPlayerIds: null | string[];
@@ -1570,6 +1572,8 @@ export interface components {
             layer: number;
             rolls: components["schemas"]["RevealedRollDto"][];
         };
+        /** @enum {unknown} */
+        LayerZeroOutcomeKind: "brewer" | "tie" | null;
         LogRequest: {
             targetPlayerId: string;
             /** Format: int32 */
@@ -1627,6 +1631,8 @@ export interface components {
             /** Format: int32 */
             score: null | number;
         };
+        /** @enum {unknown} */
+        NatKind: "nat1" | "nat20" | null;
         Panels: {
             brewRating: boolean;
             menu: boolean;
@@ -1741,8 +1747,10 @@ export interface components {
         };
         ReactionSkip: {
             playerId: string;
-            reason: string;
+            reason: components["schemas"]["ReactionSkipReason"];
         };
+        /** @enum {unknown} */
+        ReactionSkipReason: "vote" | "timeout";
         ReactionStackRow: {
             /** Format: uuid */
             castId: string;
@@ -1782,7 +1790,7 @@ export interface components {
             targetPlayerId: null | string;
             targetPending: boolean;
             effectKind: null | string;
-            phase: string;
+            phase: components["schemas"]["CastPhaseKind"];
             negated: boolean;
             /** Format: uuid */
             redirectedToCastId: null | string;
@@ -1806,6 +1814,20 @@ export interface components {
             discardedValue: null | number;
             enteredByAdmin: boolean;
         };
+        RecapScrappedGeneration: {
+            /** Format: int32 */
+            generation: number;
+            brewerId: null | string;
+            /** Format: int32 */
+            cupsMade: null | number;
+            /** Format: int32 */
+            brewerModifierGain: null | number;
+            resolvedAt: null | string;
+            trace: components["schemas"]["RecapTraceStep"][];
+            summary: null | components["schemas"]["RecapSummaryEntry"][];
+            layers: components["schemas"]["RecapLayerRoll"][];
+            layerParticipants: components["schemas"]["RecapLayerParticipant"][];
+        };
         RecapSummaryEntry: {
             playerId: string;
             /** Format: double */
@@ -1816,8 +1838,33 @@ export interface components {
             composed: number;
             /** Format: double */
             total: number;
-            nat: null | string;
+            nat: null | components["schemas"]["NatKind"];
             diceReduced: boolean;
+        };
+        RecapTraceSourceCast: {
+            /** Format: uuid */
+            castId: null | string;
+            /** Format: uuid */
+            activeEffectId: null | string;
+            cardName: null | string;
+            casterPlayerId: null | string;
+        };
+        RecapTraceStep: {
+            /** Format: int32 */
+            index: number;
+            displayKind: string;
+            sourceCast: components["schemas"]["RecapTraceSourceCast"];
+            targetPlayer: null | string;
+            before: components["schemas"]["RecapTraceValue"];
+            after: components["schemas"]["RecapTraceValue"];
+            outcome: string;
+            negated: boolean;
+            backfire: boolean;
+            extras: null | Record<string, never>;
+        };
+        RecapTraceValue: {
+            type: string;
+            value: null | components["schemas"]["JsonElement"];
         };
         RecentAdjustment: {
             /** Format: uuid */
@@ -1972,12 +2019,12 @@ export interface components {
         };
         RoundRecapResponse: {
             resolved: boolean;
-            layerZeroOutcome: null | string;
-            trace: components["schemas"]["JsonElement"];
+            layerZeroOutcome: null | components["schemas"]["LayerZeroOutcomeKind"];
+            trace: components["schemas"]["RecapTraceStep"][];
             players: null | components["schemas"]["RecapSummaryEntry"][];
             provisional: boolean;
             casts: components["schemas"]["RecapCast"][];
-            scrappedGenerations: components["schemas"]["JsonElement"];
+            scrappedGenerations: components["schemas"]["RecapScrappedGeneration"][];
             layers: components["schemas"]["RecapLayerRoll"][];
             layerParticipants: components["schemas"]["RecapLayerParticipant"][];
             reactionSkips: components["schemas"]["ReactionSkip"][];

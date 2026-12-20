@@ -86,8 +86,8 @@ public class RoundRecapTests
             """);
         var ticks = $"select count(*) from public.spell_casts where cast_inputs ? 'dice_tick'";
         var recap = await Same(db, Round, viewer);
-        var tick = recap.Trace.EnumerateArray().First(s => s.GetProperty("display_kind").GetString() == "dice_tick");
-        Assert.False(tick.TryGetProperty("rolled", out var rolled) && rolled.ValueKind != JsonValueKind.Null);
+        var tick = recap.Trace.First(s => s.DisplayKind == "dice_tick");
+        Assert.False(tick.Extras is not null && tick.Extras.TryGetValue("rolled", out var rolled) && rolled.ValueKind != JsonValueKind.Null);
         Assert.Equal(0L, await db.Scalar<long>(ticks));
     }
 
@@ -106,7 +106,7 @@ public class RoundRecapTests
             """);
         var open = await Same(db, Round, viewer);
         Assert.True(open.Provisional);
-        Assert.Contains(open.Trace.EnumerateArray(), s => s.GetProperty("display_kind").GetString() == "roll_exemption");
+        Assert.Contains(open.Trace, s => s.DisplayKind == "roll_exemption");
 
         await db.Execute($"update public.spell_reaction_windows set status = 'closed', closed_at = now() where id = '{Window}'");
         await Same(db, Round, viewer);
@@ -176,7 +176,7 @@ public class RoundRecapTests
         await SeedHold(db, "tea_maker_override", """{"mode": "chosen", "picker": "lowest_roller"}""");
         var recap = await Same(db, Round, viewer);
         Assert.True(recap.Provisional);
-        Assert.Contains("pick_pending", recap.Trace.GetRawText());
+        Assert.Contains(recap.Trace, s => s.Extras is not null && s.Extras.TryGetValue("override_reason", out var r) && r.GetString() == "pick_pending");
     }
 
     [Fact]
@@ -242,7 +242,9 @@ public class RoundRecapTests
              where id = '{{Round}}';
             """);
         var recap = await Same(db, Round, viewer);
-        Assert.Contains("1.50", recap.ScrappedGenerations.GetRawText());
+        Assert.Single(recap.ScrappedGenerations);
+        Assert.Equal("p-b", recap.ScrappedGenerations[0].BrewerId);
+        Assert.Equal(3, recap.ScrappedGenerations[0].CupsMade);
     }
 
     [Fact]
@@ -291,7 +293,7 @@ public class RoundRecapTests
 
         Assert.False(recap.Provisional);
         Assert.Null(recap.Players);
-        Assert.Empty(recap.Trace.EnumerateArray());
+        Assert.Empty(recap.Trace);
     }
 
     /// <summary>Reads the Recap through C# and proves the read wrote nothing.</summary>

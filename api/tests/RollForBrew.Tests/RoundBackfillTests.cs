@@ -221,8 +221,8 @@ public class RoundBackfillTests
         var db = await Seed();
         var result = await CSharp(db, Boss, [A, B, C], Layers(L((A, 6), (B, 6), (C, 12)), L((A, 3), (B, 9))));
         var recap = await Same(db, result.RoundId!.Value, await db.AddUser(A));
-        Assert.Equal("tie", recap.LayerZeroOutcome);
-        Assert.Empty(recap.Trace.EnumerateArray());
+        Assert.Equal(RollForBrew.Domain.Recap.LayerZeroOutcomeKind.Tie, recap.LayerZeroOutcome);
+        Assert.Empty(recap.Trace);
     }
 
     [Fact]

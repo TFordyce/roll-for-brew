@@ -3224,6 +3224,12 @@
           }
         }
       },
+      "CastPhaseKind": {
+        "enum": [
+          "preroll",
+          "reaction"
+        ]
+      },
       "CastRequest": {
         "required": [
           "targetPlayerId",
@@ -3858,6 +3864,13 @@
           }
         }
       },
+      "LayerZeroOutcomeKind": {
+        "enum": [
+          "brewer",
+          "tie",
+          null
+        ]
+      },
       "LogRequest": {
         "required": [
           "targetPlayerId",
@@ -4058,6 +4071,13 @@
             "format": "int32"
           }
         }
+      },
+      "NatKind": {
+        "enum": [
+          "nat1",
+          "nat20",
+          null
+        ]
       },
       "Panels": {
         "required": [
@@ -4494,9 +4514,15 @@
             "type": "string"
           },
           "reason": {
-            "type": "string"
+            "$ref": "#/components/schemas/ReactionSkipReason"
           }
         }
+      },
+      "ReactionSkipReason": {
+        "enum": [
+          "vote",
+          "timeout"
+        ]
       },
       "ReactionStackRow": {
         "required": [
@@ -4663,7 +4689,7 @@
             ]
           },
           "phase": {
-            "type": "string"
+            "$ref": "#/components/schemas/CastPhaseKind"
           },
           "negated": {
             "type": "boolean"
@@ -4740,6 +4766,79 @@
           }
         }
       },
+      "RecapScrappedGeneration": {
+        "required": [
+          "generation",
+          "brewerId",
+          "cupsMade",
+          "brewerModifierGain",
+          "resolvedAt",
+          "trace",
+          "summary",
+          "layers",
+          "layerParticipants"
+        ],
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "brewerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cupsMade": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "brewerModifierGain": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "trace": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapTraceStep"
+            }
+          },
+          "summary": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecapSummaryEntry"
+            }
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapLayerRoll"
+            }
+          },
+          "layerParticipants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapLayerParticipant"
+            }
+          }
+        }
+      },
       "RecapSummaryEntry": {
         "required": [
           "playerId",
@@ -4772,13 +4871,130 @@
             "format": "double"
           },
           "nat": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NatKind"
+              }
+            ]
+          },
+          "diceReduced": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecapTraceSourceCast": {
+        "required": [
+          "castId",
+          "activeEffectId",
+          "cardName",
+          "casterPlayerId"
+        ],
+        "type": "object",
+        "properties": {
+          "castId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "activeEffectId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "cardName": {
             "type": [
               "null",
               "string"
             ]
           },
-          "diceReduced": {
+          "casterPlayerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RecapTraceStep": {
+        "required": [
+          "index",
+          "displayKind",
+          "sourceCast",
+          "targetPlayer",
+          "before",
+          "after",
+          "outcome",
+          "negated",
+          "backfire",
+          "extras"
+        ],
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "displayKind": {
+            "type": "string"
+          },
+          "sourceCast": {
+            "$ref": "#/components/schemas/RecapTraceSourceCast"
+          },
+          "targetPlayer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "before": {
+            "$ref": "#/components/schemas/RecapTraceValue"
+          },
+          "after": {
+            "$ref": "#/components/schemas/RecapTraceValue"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "negated": {
             "type": "boolean"
+          },
+          "backfire": {
+            "type": "boolean"
+          },
+          "extras": {
+            "type": [
+              "null",
+              "object"
+            ]
+          }
+        }
+      },
+      "RecapTraceValue": {
+        "required": [
+          "type",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
           }
         }
       },
@@ -5380,13 +5596,20 @@
             "type": "boolean"
           },
           "layerZeroOutcome": {
-            "type": [
-              "null",
-              "string"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LayerZeroOutcomeKind"
+              }
             ]
           },
           "trace": {
-            "$ref": "#/components/schemas/JsonElement"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapTraceStep"
+            }
           },
           "players": {
             "type": [
@@ -5407,7 +5630,10 @@
             }
           },
           "scrappedGenerations": {
-            "$ref": "#/components/schemas/JsonElement"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapScrappedGeneration"
+            }
           },
           "layers": {
             "type": "array",

@@ -23,18 +23,22 @@ public static class RollEndpoints
     {
         app.MapPost("/rounds/{roundId:guid}/rolls", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
+            var dice = new RandomDieRoller();
             var outcome = await store.Command(roundId, http.GetCaller(),
-                (snap, player) => RollSubmission.Auto(snap, roundId, player, new RandomDieRoller(), asAdmin: false), ct: ct);
+                (snap, player) => RollSubmission.Auto(snap, roundId, player, dice, asAdmin: false)
+                    .AndThenAdvance(snap, roundId, AdvanceRound.Entry.Advance, dice), ct: ct);
             return Results.Ok(new RollResponse(outcome.Result, outcome.Version));
         })
         .Produces<RollResponse>().WithName("submitRoll");
 
         app.MapPost("/rounds/{roundId:guid}/rolls/as", async (Guid roundId, RollAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
+            var dice = new RandomDieRoller();
             var outcome = await store.Command(roundId, http.GetCaller(), async ctx =>
             {
                 await RequireAdmin(ctx.Session, ct);
-                return RollSubmission.Auto(ctx.Snapshot, roundId, body.PlayerId, new RandomDieRoller(), asAdmin: true);
+                return RollSubmission.Auto(ctx.Snapshot, roundId, body.PlayerId, dice, asAdmin: true)
+                    .AndThenAdvance(ctx.Snapshot, roundId, AdvanceRound.Entry.Advance, dice);
             }, new CommandOptions(ResolveActor: false), ct);
             return Results.Ok(new RollResponse(outcome.Result, outcome.Version));
         })
@@ -43,7 +47,8 @@ public static class RollEndpoints
         app.MapPost("/rounds/{roundId:guid}/rolls/manual", async (Guid roundId, ManualRollRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
-                (snap, player) => RollSubmission.Manual(snap, roundId, player, body.Value, asAdmin: false), ct: ct);
+                (snap, player) => RollSubmission.Manual(snap, roundId, player, body.Value, asAdmin: false)
+                    .AndThenAdvance(snap, roundId, AdvanceRound.Entry.Advance, new RandomDieRoller()), ct: ct);
             return Results.Ok(new RollResponse(body.Value, outcome.Version));
         })
         .Produces<RollResponse>().WithName("submitManualRoll");
@@ -54,7 +59,8 @@ public static class RollEndpoints
             {
                 RequireValue(body.Value);
                 await RequireAdmin(ctx.Session, ct);
-                return RollSubmission.Manual(ctx.Snapshot, roundId, body.PlayerId, body.Value, asAdmin: true);
+                return RollSubmission.Manual(ctx.Snapshot, roundId, body.PlayerId, body.Value, asAdmin: true)
+                    .AndThenAdvance(ctx.Snapshot, roundId, AdvanceRound.Entry.Advance, new RandomDieRoller());
             }, new CommandOptions(ResolveActor: false), ct);
             return Results.Ok(new RollResponse(body.Value, outcome.Version));
         })
