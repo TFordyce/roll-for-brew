@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -27,9 +27,8 @@ public static class SpellDice
     public static Decision<int> Roll(RoundSnapshot? s, Guid roundId, Guid castId, string player, IDieRoller dice)
     {
         const string fn = "resolve_pending_spell_die_in_app";
-        var (count, sides) = PendingDie(s, roundId, castId, player, fn);
-        var total = 0;
-        for (var i = 0; i < count; i++) total += dice.Roll(sides);
+        var spec = PendingDie(s, roundId, castId, player, fn);
+        var total = spec.Roll(dice);
         return new Decision<int>([new SetCastDiceRoll(castId, total)], Changed, total);
     }
 
@@ -37,13 +36,13 @@ public static class SpellDice
     public static Decision<bool> Enter(RoundSnapshot? s, Guid roundId, Guid castId, string player, int? value)
     {
         const string fn = "resolve_pending_spell_die_manual";
-        var (count, sides) = PendingDie(s, roundId, castId, player, fn);
-        if (value is not { } v || v < count || v > count * sides)
-            throw new CommandRefusal("die_value_out_of_range", $"{fn}: value must be between {count} and {count * sides}");
+        var spec = PendingDie(s, roundId, castId, player, fn);
+        if (value is not { } v || !spec.Contains(v))
+            throw new CommandRefusal("die_value_out_of_range", $"{fn}: value must be between {spec.Min} and {spec.Max}");
         return new Decision<bool>([new SetCastDiceRoll(castId, v)], Changed, true);
     }
 
-    private static (int Count, int Sides) PendingDie(RoundSnapshot? s, Guid roundId, Guid castId, string player, string fn)
+    private static DiceSpec PendingDie(RoundSnapshot? s, Guid roundId, Guid castId, string player, string fn)
     {
         var cast = s?.SpellCasts.FirstOrDefault(c => c.Id == castId && c.RoundId == roundId)
             ?? throw new CommandRefusal("cast_not_found", $"{fn}: cast not found");
@@ -52,9 +51,7 @@ public static class SpellDice
             throw new CommandRefusal("not_die_target", $"{fn}: only the affected player can resolve this die");
         if (cast.EffectKind != "dice_modifier" || cast.CastInputs.Has("dice_roll"))
             throw new CommandRefusal("no_pending_spell_die", $"{fn}: this cast has no pending die to resolve");
-        var m = Regex.Match(((JsonElement?)cast.EffectParams).Text("dice") ?? "", @"^(\d+)d(\d+)$");
-        if (!m.Success) throw new InvalidOperationException($"{fn}: bad dice spec on cast {castId}");
-        return (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+        return DiceSpec.Parse(((JsonElement?)cast.EffectParams).Text("dice"), $"{fn}: on cast {castId}");
     }
 
     /// <summary>set_tea_party_revolt_target: the Revolt Picker (the lowest raw Layer-0 roller,
@@ -67,31 +64,18 @@ public static class SpellDice
         if (round.Status != "closed")
             throw new CommandRefusal("round_not_open_for_casting", $"{fn}: round is not awaiting a pick");
 
-        // _revolt_outstanding_casts: over the stored rows, as SQL read them.
-        var outstanding = s!.SpellCasts
-            .Where(c => c.RoundId == roundId && c.EffectKind == "tea_maker_override"
-                && ((JsonElement?)c.EffectParams).Text("picker") == "lowest_roller"
-                && !c.Negated && c.TargetPlayerId is null && !c.CastInputs.Has("revolt_pick_abandoned"))
-            .Select(c => c.Id).ToList();
+        var outstanding = RoundQueries.OutstandingRevoltCasts(s!, roundId).Select(c => c.Id).ToList();
         if (outstanding.Count == 0)
             throw new CommandRefusal("no_revolt_pick_outstanding", $"{fn}: no Tea Party Revolt pick is outstanding");
 
-        var picker = RevoltPicker(s, roundId)
+        var picker = RoundQueries.RevoltPicker(s!, roundId)
             ?? throw new CommandRefusal("revolt_picker_not_ready", $"{fn}: not everyone has rolled yet");
         if (player != picker)
             throw new CommandRefusal("not_revolt_picker", $"{fn}: only the lowest roller can choose who makes tea");
-        if (!s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == targetPlayerId && p.ExcludedAt is null))
+        if (!s!.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == targetPlayerId && p.ExcludedAt is null))
             throw new CommandRefusal("invalid_cast_target", $"{fn}: target is not a participant in this round");
 
         return new Decision<bool>([new PickRevoltTarget(outstanding, targetPlayerId, player)], Changed, true);
-    }
-
-    /// <summary>_revolt_picker: null until every expected Layer-0 roller has rolled.</summary>
-    public static string? RevoltPicker(RoundSnapshot s, Guid roundId)
-    {
-        var rolls = s.Rolls.Where(r => r.RoundId == roundId && r.Layer == 0).ToList();
-        if (rolls.Count < LayerReadiness.Of(s, roundId, 0).ExpectedRollerIds.Count) return null;
-        return rolls.OrderBy(r => r.Value).ThenBy(r => r.PlayerId, StringComparer.Ordinal).FirstOrDefault()?.PlayerId;
     }
 
     /// <summary>spend_courage_token: the caller spends their oldest live, unspent Courage Token in

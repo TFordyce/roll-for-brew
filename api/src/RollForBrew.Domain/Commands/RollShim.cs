@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -154,8 +155,8 @@ internal sealed class RollShim
 
     private static string Polarity(int before, int after) => after > before ? "positive" : after < before ? "negative" : "neutral";
 
-    private (Guid CastId, string CardName)? Ward(string player, string polarity, long? beforeSeq) =>
-        WardGate.Find(_s, _liveEffects, _casts, _roundId, player, polarity, beforeSeq);
+    private WardHit? Ward(string player, string polarity, long? beforeSeq) =>
+        WardRules.FindHit(_s, _liveEffects, _casts, _roundId, player, "roll", polarity, beforeSeq);
 
     private void SetRoll(string player, int value)
     {
@@ -166,7 +167,7 @@ internal sealed class RollShim
     private static JsonObject Moved(string player, int before, int after) =>
         new() { ["player_id"] = player, ["before"] = before, ["after"] = after };
 
-    private static JsonObject Warded(string player, int value, int wouldBe, (Guid CastId, string CardName) ward) => new()
+    private static JsonObject Warded(string player, int value, int wouldBe, WardHit ward) => new()
     {
         ["player_id"] = player, ["before"] = value, ["after"] = value, ["warded"] = true, ["would_be_after"] = wouldBe,
         ["ward_cast_id"] = ward.CastId.ToString(), ["ward_card_name"] = ward.CardName,

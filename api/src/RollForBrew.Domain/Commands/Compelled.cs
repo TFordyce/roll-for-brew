@@ -1,30 +1,96 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Commands;
 
 /// <summary>
-/// Brewmageddon's compelled casts, ported at #672: _fix_compelled_set, _forfeit_compelled_card,
-/// _forfeit_untargetable_compelled_reactions and _compelled_card_has_legal_target. SQL forfeited one
-/// player at a time, and a forfeit (the card back in the deck, a <c>forfeit</c> row) can change the
-/// next player's legal targets, so each forfeit is applied to the snapshot before the next check.
+/// Brewmageddon's Compelled Cast rules (single owner, no reverse dependency on <see cref="LayerReadiness"/>):
+/// outstanding compulsions, <see cref="OwesCompelledAction"/>, <see cref="OwesCompelledReaction"/>,
+/// <see cref="FinishCompelledCast"/>, <see cref="FixSet"/>, <see cref="ForfeitUntargetableReactions"/>,
+/// <see cref="Forfeit"/>, and <see cref="HasLegalTarget"/>.
 /// </summary>
 public static class Compelled
 {
-    // cast_spell_card's by-name branches Genie in the Teapot cannot name (keep in sync with SpellCasting.NotInvokable,
-    // which adds Tea Heist: this list is the SQL check's own).
-    private static readonly HashSet<string> GenieExcluded =
-        ["Genie in the Teapot", "Bes-Tea", "Tea Leaf", "Spillage", "Chai-nge of Heart", "Bitter Leech", "Wild Brew Surge", "Kettle Crash"];
+    public sealed record OutstandingCompulsion(string Player, Guid? Instance, string? CastingTime, Guid CompelledBy);
 
     /// <summary>Whether the round has a Brewmageddon whose compelled set <see cref="FixSet"/> would fix.</summary>
     public static bool HasCompulsion(RoundSnapshot s, Guid roundId) =>
         s.SpellCasts.Any(c => c.RoundId == roundId && c.EffectKind == "compel_cast" && !c.Negated);
 
-    /// <summary>_fix_compelled_set, run once the round closes: every unnegated Brewmageddon records each
-    /// non-excluded participant's held card, then an owed Action card with no legal target is forfeited.</summary>
+    /// <summary>Each compulsion of an unnegated Brewmageddon in <paramref name="roundId"/> not yet answered
+    /// by a cast stamped <c>compelled_by</c> it, in cast order.</summary>
+    public static IReadOnlyList<OutstandingCompulsion> OutstandingCompulsions(
+        RoundSnapshot s, Guid roundId, IReadOnlyList<ClrRow>? clr = null)
+    {
+        var resolvedClr = clr ?? RoundQueries.CastLogResolution(s, roundId);
+        var roundCasts = s.SpellCasts.Where(c => c.RoundId == roundId).OrderBy(c => c.Seq).ToList();
+        var result = new List<OutstandingCompulsion>();
+        foreach (var bm in roundCasts.Where(c => c.EffectKind == "compel_cast"))
+        {
+            var negated = bm.Negated || resolvedClr.Any(r => r.VictimGroup == bm.CardInstanceId
+                && r.CounterKind == "contested_negate" && r.CounterSucceeded && !r.CounterNegated && !r.CounterBackfired);
+            if (negated) continue;
+
+            foreach (var entry in bm.CastInputs.Get("compelled").Items())
+            {
+                JsonElement? h = entry;
+                var player = h.Text("player_id");
+                var instance = h.GuidOf("card_instance_id");
+                var answered = roundCasts.Any(c => c.CasterId == player && c.CardInstanceId == instance
+                    && c.CastInputs.Text("compelled_by") == bm.Id.ToString());
+                if (!answered && player is not null)
+                    result.Add(new OutstandingCompulsion(player, instance, h.Text("casting_time"), bm.Id));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Distinct players who owe a Compelled Cast of <paramref name="castingTime"/> (<c>A</c> or <c>R</c>).</summary>
+    public static List<string> OwedCompelledPlayers(
+        RoundSnapshot s, Guid roundId, string castingTime, IReadOnlyList<ClrRow>? clr = null) =>
+        [.. OutstandingCompulsions(s, roundId, clr)
+            .Where(o => o.CastingTime == castingTime)
+            .Select(o => o.Player)
+            .Distinct()
+            .Order(StringComparer.Ordinal)];
+
+    /// <summary>Whether <paramref name="player"/> owes Brewmageddon a compelled Action cast now:
+    /// casting and dispelling accept it while the round is closed.</summary>
+    public static bool OwesCompelledAction(RoundSnapshot s, Guid roundId, string player) =>
+        OwedCompelledPlayers(s, roundId, "A").Contains(player);
+
+    /// <summary>Whether <paramref name="player"/> owes Brewmageddon a compelled Reaction cast:
+    /// they cannot pass the Layer-0 Reaction Window (#558).</summary>
+    public static bool OwesCompelledReaction(RoundSnapshot s, Guid roundId, string player) =>
+        OwedCompelledPlayers(s, roundId, "R").Contains(player);
+
+    /// <summary>When <paramref name="player"/>'s cast of <paramref name="instance"/> answers an outstanding
+    /// Brewmageddon compulsion, the card's TABLE and ALL_OTHER_PLAYERS placeholders fan out
+    /// (<see cref="ActiveEffectPersistence.FanOut"/>), then every row of the cast is stamped <c>compelled_by</c>.
+    /// <paramref name="writes"/> are the cast's writes so far: the outstanding set is judged with its new rows in place.</summary>
+    public static IReadOnlyList<Write> FinishCompelledCast(
+        RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance, IDieRoller dice)
+    {
+        var writeList = writes.ToList();
+        var seq = s.SpellCasts.Select(c => c.Seq).DefaultIfEmpty(0).Max();
+        var after = s with { SpellCasts = [.. s.SpellCasts, .. writeList.OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq })] };
+        if (OutstandingCompulsions(after, roundId).FirstOrDefault(o => o.Player == player && o.Instance == instance) is not { } owed)
+            return [];
+        return
+        [
+            .. ActiveEffectPersistence.FanOut(s, writeList, roundId, instance, dice),
+            new MergeCastInputs(roundId, instance, player,
+                new JsonObject { ["compelled_by"] = owed.CompelledBy.ToString() }.ToJsonString()),
+        ];
+    }
+
+    /// <summary>Run once the round closes: every unnegated Brewmageddon records each non-excluded
+    /// participant's held card, then an owed Action card with no legal target is forfeited.</summary>
     public static IReadOnlyList<Write> FixSet(RoundSnapshot s, Guid roundId)
     {
         if (!HasCompulsion(s, roundId)) return [];
@@ -52,27 +118,25 @@ public static class Compelled
                 ? c with { CastInputs = Merge(c.CastInputs, patch) } : c)],
         };
         var inDeck = s.InDeck.ToHashSet();
-        foreach (var owed in LayerReadiness.OutstandingCompulsions(sim, roundId).Where(o => o.CastingTime == "A").ToList())
+        foreach (var owed in OutstandingCompulsions(sim, roundId).Where(o => o.CastingTime == "A").ToList())
             if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, inDeck))
                 ApplyForfeit(ref sim, writes, inDeck, roundId, owed.Player, "no_legal_target");
         return writes;
     }
 
-    /// <summary>_forfeit_untargetable_compelled_reactions, as the Layer-0 window opens: an owed Reaction card
-    /// with nothing to answer is forfeited.</summary>
+    /// <summary>As the Layer-0 Reaction Window opens: an owed Reaction card with nothing to answer is forfeited.</summary>
     public static IReadOnlyList<Write> ForfeitUntargetableReactions(RoundSnapshot s, Guid roundId)
     {
         var writes = new List<Write>();
         var sim = s;
         var inDeck = new HashSet<Guid>();
-        foreach (var owed in LayerReadiness.OutstandingCompulsions(s, roundId).Where(o => o.CastingTime == "R").ToList())
+        foreach (var owed in OutstandingCompulsions(s, roundId).Where(o => o.CastingTime == "R").ToList())
             if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, inDeck))
                 ApplyForfeit(ref sim, writes, inDeck, roundId, owed.Player, "no_legal_target");
         return writes;
     }
 
-    /// <summary>_forfeit_compelled_card: the player's first outstanding compulsion is forfeited, or nothing
-    /// when they owe none.</summary>
+    /// <summary>The player's first outstanding compulsion is forfeited, or nothing when they owe none.</summary>
     public static IReadOnlyList<Write> Forfeit(RoundSnapshot s, Guid roundId, string player, string reason)
     {
         var writes = new List<Write>();
@@ -83,7 +147,7 @@ public static class Compelled
 
     private static void ApplyForfeit(ref RoundSnapshot s, List<Write> writes, HashSet<Guid> inDeck, Guid roundId, string player, string reason)
     {
-        if (LayerReadiness.OutstandingCompulsions(s, roundId).FirstOrDefault(o => o.Player == player) is not { } owed) return;
+        if (OutstandingCompulsions(s, roundId).FirstOrDefault(o => o.Player == player) is not { } owed) return;
         var instance = owed.Instance ?? throw new InvalidOperationException($"_forfeit_compelled_card: {player} owes no card instance");
         writes.Add(new ForfeitCompelledCard(roundId, player, instance, owed.CastingTime, owed.CompelledBy, reason));
 
@@ -104,7 +168,7 @@ public static class Compelled
         s = s with { DeckInstances = deck, SpellCasts = [.. s.SpellCasts, row] };
     }
 
-    /// <summary>_compelled_card_has_legal_target: whether <paramref name="player"/>'s owed card could be cast now.</summary>
+    /// <summary>Whether <paramref name="player"/>'s owed card could be legally cast now.</summary>
     public static bool HasLegalTarget(RoundSnapshot s, Guid roundId, string player, Guid? instanceId, IReadOnlySet<Guid> inDeckCardIds)
     {
         var round = s.Rounds.First(r => r.Id == roundId);
@@ -143,10 +207,7 @@ public static class Compelled
                 && s.DeckInstances.Any(i => i.HeldByPlayer == p.PlayerId && i.Location == "held"));
 
         if (card.Name == "Genie in the Teapot")
-            // Any card Genie could name: mirrors the cast's Genie checks.
-            return s.SpellCards.Any(c => inDeckCardIds.Contains(c.Id)
-                && c.CastingTime == "A" && c.Tier != "epic" && c.Target != "WILD" && !GenieExcluded.Contains(c.Name)
-                && s.SpellCardEffects.Any(e => e.CardId == c.Id && e.TargetRole != "WILD"));
+            return s.SpellCards.Any(c => RoundQueries.IsGenieInvokable(s, c, inDeckCardIds));
 
         if (card.Target == "OPPONENT") return others >= 1;
         return card.Target is "SELF" or "PLAYER" or "CHOSEN_PLAYERS" or "TABLE" or "WILD";

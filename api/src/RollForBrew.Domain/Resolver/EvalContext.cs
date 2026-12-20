@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Resolver;
@@ -51,9 +52,6 @@ internal sealed class WorkingCast
     public CastFlags Flags() => new(Id, Negated, RedirectedToCastId, SeizedByCastId, CopiedCastId, TargetPlayerId, TargetRole, TargetPending, SeizedKept);
 }
 
-internal sealed record Ward(
-    JsonElement? Domain, JsonElement? Polarity, bool BlockEarnedModifier, long? WardSeq, Guid WardCastId, string WardCardName);
-
 internal sealed record ModEffect(
     long Ord, string Kind, Guid? CastId, Guid? ActiveEffectId, string? CardName, string? CasterPlayerId,
     string TargetPlayer, decimal? Flat, decimal? Mult, decimal? Set, bool Backfire, bool CourageToken);
@@ -80,7 +78,7 @@ internal sealed class EvalContext
     public bool IsPreview { get; init; }
 
     /// <summary>A counter can itself be countered until Layer 0's window closes.</summary>
-    public bool Layer0WindowClosed => S.Windows.Any(w => w.RoundId == RoundId && w.Layer == 0 && w.Status == "closed");
+    public bool Layer0WindowClosed => RoundQueries.IsLayer0WindowClosed(S, RoundId);
 
     public Dictionary<Guid, WorkingCast> AllCasts { get; }
     public List<WorkingCast> Casts { get; }
@@ -117,7 +115,7 @@ internal sealed class EvalContext
     public List<ClrRow> ClrRows { get; set; } = [];
     public HashSet<Guid> NegatedGroups { get; } = [];
     public Dictionary<Guid, string> RedirectMap { get; } = [];
-    public Dictionary<string, List<Ward>> WardMap { get; } = [];
+    public List<ActiveEffectRow> WardEffects { get; } = [];
     public Dictionary<string, (Guid AeId, string CasterId)> SkipMap { get; } = [];
     public Dictionary<string, int> RoomPlayerModifierWrites { get; } = [];
     public List<HeistMove> HeistMoves { get; } = [];

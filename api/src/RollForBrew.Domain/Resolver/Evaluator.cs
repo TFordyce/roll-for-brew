@@ -1,4 +1,5 @@
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver.Phases;
 using RollForBrew.Domain.Snapshot;
 
@@ -67,7 +68,7 @@ public static class Evaluator
         var rolls = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == layer).OrderBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
         if (rolls.Count < expected) throw ResolveException.NotAllRolled();
 
-        var tied = Rules.PickLowest(rolls.Select(r => r.PlayerId).ToList(), rolls.Select(r => r.Value).ToList(),
+        var tied = RoundQueries.PickLowest(rolls.Select(r => r.PlayerId).ToList(), rolls.Select(r => r.Value).ToList(),
             rolls.Select(r => (decimal)r.ModifierSnapshot).ToList(), null);
         var one = tied.Count == 1;
         return new Resolution(
@@ -90,10 +91,10 @@ public static class Evaluator
     private static void CheckAllRolled(EvalContext ctx)
     {
         var rollCount = ctx.S.Rolls.Count(r => r.RoundId == ctx.RoundId && r.Layer == 0);
-        var exempt = Rules.RollExemptions(ctx, Rules.CastLogResolution(ctx)).Select(e => e.Player).ToHashSet();
+        var exempt = Rules.RollExemptions(ctx, Rules.CastLogResolution(ctx)).Select(e => e.PlayerId).ToHashSet();
         var expected = ctx.S.RoundParticipants.Count(p => p.RoundId == ctx.RoundId && p.ExcludedAt is null && !exempt.Contains(p.PlayerId));
         if (rollCount >= expected) return;
-        if (Rules.BrewDebtDue(ctx) is not null) return;
+        if (RoundQueries.BrewDebtDue(ctx.S, ctx.RoundId, ctx.LiveEffects) is not null) return;
         throw ResolveException.NotAllRolled();
     }
 

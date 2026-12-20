@@ -96,7 +96,7 @@ public static class ReactionWindows
         const string fn = "pass_reaction_window";
         var window = Locked(s, open)
             ?? throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
-        if (LayerReadiness.OwesCompelledReaction(s!, roundId, player))
+        if (Compelled.OwesCompelledReaction(s!, roundId, player))
             throw new CommandRefusal("compelled_cast_required", $"{fn}: Brewmageddon compels you to play your card");
 
         var writes = new List<Write>();

@@ -29,7 +29,7 @@ public static class RoundSnapshotLoader
     /// Cross-room inventory (all other rules — BaseModifier, SpellModifierDelta, LastDripTarget,
     /// EndOlderEarlTitles, RoundRecapPreview, RollExemptions, CastLogResolution, InvocationResolution,
     /// StallCheck — are strictly same-room):
-    /// 1. Carried Effects &amp; Participation Clock (ActiveEffects.AsOf, ViewerReadsBuilder.RoomActiveEffects,
+    /// 1. Carried Effects &amp; Participation Clock (ActiveEffects.AsOf, RoomViewProjector.Project,
     ///    DrawRedirects.NextCritMark/LockNextDrawMark): cross-room spell_active_effects of the same
     ///    rooms.is_test kind targeting today's participants that are not negated, consumed, ended,
     ///    dispelled, spent, or expired before the room's earliest round (carried_candidates -&gt; player_clock

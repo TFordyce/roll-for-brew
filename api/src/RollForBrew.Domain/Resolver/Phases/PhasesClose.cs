@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Queries;
 
 namespace RollForBrew.Domain.Resolver.Phases;
 
@@ -92,7 +93,7 @@ internal sealed class Phase6HeistsAndMarks : EvalPhase
             {
                 outcome = "countered";
             }
-            else if (FreeHandSlot(ctx, c.CasterId) is not { } free)
+            else if (RoundQueries.FreeHandSlot(ctx.S, c.CasterId) is not { } free)
             {
                 outcome = "fizzled";
                 reason = "thief_hand_full";
@@ -106,9 +107,4 @@ internal sealed class Phase6HeistsAndMarks : EvalPhase
             yield return new HeistRow(c.Id, c.CasterId, victim, instanceId, card.Name, outcome, reason, slot);
         }
     }
-
-    internal static string? FreeHandSlot(EvalContext ctx, string player) =>
-        !ctx.S.DeckInstances.Any(d => d.HeldByPlayer == player && d.Location == "held") ? "held"
-        : !ctx.S.DeckInstances.Any(d => d.HeldByPlayer == player && d.Location == "pending_swap") ? "pending_swap"
-        : null;
 }

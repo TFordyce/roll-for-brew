@@ -1,4 +1,5 @@
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -67,7 +68,7 @@ public static class RoundLifecycle
 
         List<Write> writes = [new CloseRound(roundId)];
         writes.AddRange(ActiveEffectPersistence.FanOut(s, writes, roundId, null, dice));
-        var fix = Rules.BrewDebtDue(new EvalContext(s, round, new NoDiceRoller())) is null && Compelled.HasCompulsion(s, roundId);
+        var fix = RoundQueries.BrewDebtDue(s, roundId) is null && Compelled.HasCompulsion(s, roundId);
         return new Decision<bool>(writes, Changed, true, ReloadAfterWrite: fix);
     }
 

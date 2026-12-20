@@ -94,19 +94,23 @@ public static class ActiveEffects
             live.Add(sae with { RoundsRemaining = fromLeft ?? afterLeft ?? durationLeft });
         }
 
-        static bool IsEarl(ActiveEffectRow e) => e.EffectKind == "brewer_immunity" && Param(e.EffectParams, "mode") == "earl";
-        static bool Newer(ActiveEffectRow a, ActiveEffectRow b) =>
-            a.CreatedAt != b.CreatedAt ? a.CreatedAt > b.CreatedAt
-            : string.CompareOrdinal(a.Id.ToString("N"), b.Id.ToString("N")) > 0;
-
         return live
             .Where(l => !(IsEarl(l) && live.Any(n =>
-                IsEarl(n) && Newer(n, l)
+                IsEarl(n) && IsNewer(n, l)
                 && rounds[casts[n.SourceCastId].RoundId].StartedAt <= asOfStarted)))
             .Select(l => l with { RoomId = roomId })
             .OrderBy(l => l.CreatedAt).ThenBy(l => l.Id.ToString("N"), StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>Whether an active effect is an Earl of Earl Grey title row.</summary>
+    public static bool IsEarl(ActiveEffectRow e) =>
+        e.EffectKind == "brewer_immunity" && Param(e.EffectParams, "mode") == "earl";
+
+    /// <summary>Whether <paramref name="a"/> is newer than <paramref name="b"/> (by <c>created_at</c>, then UUID).</summary>
+    public static bool IsNewer(ActiveEffectRow a, ActiveEffectRow b) =>
+        a.CreatedAt != b.CreatedAt ? a.CreatedAt > b.CreatedAt
+        : string.CompareOrdinal(a.Id.ToString("N"), b.Id.ToString("N")) > 0;
 
     public static string? Param(JsonElement? obj, string key)
     {
