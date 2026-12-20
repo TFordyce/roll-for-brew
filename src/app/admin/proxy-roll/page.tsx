@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getAbsentRealPlayers, getActiveRound, getIsAdmin } from "@/lib/api/reads";
+import { getAdminModeEnabled } from "@/lib/preferences";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
-import { enterTodaysRoom, getAbsentRealPlayers } from "@/lib/supabase/rooms";
-import { getActiveRound, roundHasAnyRolls } from "@/lib/supabase/rounds";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { ProxyRollForm } from "./ProxyRollForm";
 
@@ -18,18 +17,19 @@ export default async function AdminProxyRollPage() {
   }
 
   const { playerId: realPlayerId } = current;
-  const isAdmin = await getIsAdmin(supabase, realPlayerId);
+  const api = await serverApi(supabase);
+  const isAdmin = await getIsAdmin(api, realPlayerId);
   const adminModeEnabled = await getAdminModeEnabled();
 
   if (!canAccessTestRoom({ isAdmin, adminModeEnabled })) {
     redirect("/");
   }
 
-  const roomId = await enterTodaysRoom(supabase);
-  const activeRound = await getActiveRound(supabase, roomId);
-  const hasAnyRolls = activeRound ? await roundHasAnyRolls(supabase, activeRound.id) : false;
+  const { roomId } = await api.enterTodaysRoom();
+  const activeRound = await getActiveRound(api, roomId);
+  const hasAnyRolls = activeRound ? (await api.getRoundHasAnyRolls(activeRound.id)).hasAnyRolls : false;
   const eligible = activeRound !== null && !hasAnyRolls;
-  const absentPlayers = eligible ? await getAbsentRealPlayers(supabase, roomId) : [];
+  const absentPlayers = eligible ? await getAbsentRealPlayers(api, roomId) : [];
 
   return (
     <main className="relative isolate flex min-h-screen flex-col items-center gap-6 bg-tavern-plank p-8">

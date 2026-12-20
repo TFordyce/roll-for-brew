@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { submitBrewRating, withdrawBrewRating, type RateableRound } from "@/lib/supabase/brewRatings";
+import { browserApi } from "@/lib/api/browser";
+import type { RateableRound } from "@/lib/api/types";
 import { PixelStar } from "@/app/_components/PixelStar";
 
 
@@ -44,14 +44,14 @@ function BrewRatingPanelActive({
     if (pending || (!stamped && score === 0)) return;
     setPending(true);
     setError(null);
-    const supabase = createClient();
+    const api = browserApi();
     try {
       if (stamped) {
-        await withdrawBrewRating(supabase, round.roundId);
+        await api.withdrawBrewRating(round.roundId);
         setStamped(false);
         setCommittedScore(null);
       } else {
-        await submitBrewRating(supabase, round.roundId, score);
+        await api.submitBrewRating(round.roundId, score);
         setStamped(true);
         setCommittedScore(score);
       }

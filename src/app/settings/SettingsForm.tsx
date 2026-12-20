@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { updateRollInputModeAction, type UpdateRollInputModeState } from "@/app/settings/actions";
-import type { RollInputMode } from "@/lib/supabase/playerSettings";
+import type { RollInputMode } from "@/lib/api/types";
 import { SelectableOption } from "@/app/_components/SelectableOption";
 
 const ROLL_INPUT_MODE_OPTIONS = [

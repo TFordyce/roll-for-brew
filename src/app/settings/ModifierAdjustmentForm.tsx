@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { logModifierAdjustmentAction, type LogModifierAdjustmentState } from "@/app/settings/actions";
-import type { RosterEntry } from "@/lib/supabase/rooms";
+import type { RosterEntry } from "@/lib/api/types";
 
 const initialState: LogModifierAdjustmentState = { status: "idle" };
 

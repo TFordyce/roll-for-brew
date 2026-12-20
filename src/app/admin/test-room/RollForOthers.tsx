@@ -1,6 +1,6 @@
 import { submitManualRollAsAction, submitRollAsAction } from "@/app/admin/test-room/actions";
 import { CardFrame } from "@/app/_components/CardFrame";
-import type { InDeckSpellCard } from "@/lib/supabase/spellCards";
+import type { InDeckSpellCard } from "@/lib/api/types";
 
 export type PendingRoller = {
   playerId: string;

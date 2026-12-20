@@ -1,7 +1,7 @@
 "use client";
 
 import { deleteModifierAdjustmentAction } from "@/app/settings/actions";
-import type { ModifierAdjustment } from "@/lib/supabase/modifierAdjustments";
+import type { ModifierAdjustment } from "@/lib/api/types";
 
 const UNDO_WINDOW_MS = 5 * 60 * 1000;
 

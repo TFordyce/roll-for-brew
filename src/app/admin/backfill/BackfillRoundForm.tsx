@@ -1,11 +1,11 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { browserApi } from "@/lib/api/browser";
 import { resolveLayer } from "@/lib/game/resolveLayer";
-import { getTodaysModifiers, type BackfillLayer } from "@/lib/supabase/adminBackfill";
+import { getTodaysModifiers } from "@/lib/api/reads";
 import { backfillRoundAction, type BackfillRoundState } from "./actions";
-import type { RealPlayer } from "@/lib/supabase/players";
+import type { BackfillLayer, RealPlayer } from "@/lib/api/types";
 
 const initialState: BackfillRoundState = { status: "idle" };
 
@@ -34,8 +34,7 @@ export function BackfillRoundForm({ players }: { players: RealPlayer[] }) {
   async function startEnteringRolls() {
     setModifiersLoading(true);
     try {
-      const supabase = createClient();
-      const mods = await getTodaysModifiers(supabase, selectedIds);
+      const mods = await getTodaysModifiers(browserApi(), selectedIds);
       setModifiers(mods);
       setCompletedLayers([]);
       setCurrentRoster(selectedIds);

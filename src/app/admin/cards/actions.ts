@@ -1,20 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { allocateSpellCard, unassignSpellCard, type MarkChoice } from "@/lib/supabase/adminCards";
+import { serverApi } from "@/lib/api/server";
+import { allocateCardFailure } from "@/lib/api/refusals";
+import type { MarkChoice } from "@/lib/api/types";
 
 export type AllocateSpellCardState =
   | { status: "idle" }
   | { status: "error"; message: string }
   | { status: "mark_warning"; playerId: string; beneficiaryId: string; message: string }
   | { status: "notice"; message: string };
-
-function rpcMessage(error: unknown): string {
-  const rawMessage = (error as { message?: string } | null)?.message ?? "";
-  const message = rawMessage.replace(/^admin_allocate_spell_card:\s*/, "");
-  return message ? message.charAt(0).toUpperCase() + message.slice(1) + "." : "";
-}
 
 export async function allocateSpellCardAction(
   _prevState: AllocateSpellCardState,
@@ -34,24 +29,24 @@ export async function allocateSpellCardAction(
   if (markChoiceField === "cancel") {
     return { status: "idle" };
   }
-  const markChoice: MarkChoice | undefined =
-    markChoiceField === "target" || markChoiceField === "beneficiary" ? markChoiceField : undefined;
+  const markChoice: MarkChoice | null =
+    markChoiceField === "target" || markChoiceField === "beneficiary" ? markChoiceField : null;
 
-  const supabase = await createClient();
+  const api = await serverApi();
   let result;
   try {
-    result = await allocateSpellCard(supabase, cardId, playerId, markChoice);
+    result = await api.adminAllocateSpellCard(cardId, playerId, markChoice);
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    if (code === "RFB07" || code === "RFB08" || code === "RFB58") {
-      return { status: "error", message: rpcMessage(error) || "That assignment conflicts with an existing hold." };
+    const failure = allocateCardFailure(error);
+    if (failure?.kind === "error") {
+      return { status: "error", message: failure.message };
     }
-    if (code === "RFB57") {
+    if (failure?.kind === "mark_warning") {
       return {
         status: "mark_warning",
         playerId,
-        beneficiaryId: (error as { details?: string }).details ?? "",
-        message: rpcMessage(error) || "That player has a live Stale Biscuit mark.",
+        beneficiaryId: failure.beneficiaryId,
+        message: failure.message,
       };
     }
     throw error;
@@ -83,7 +78,7 @@ export async function unassignSpellCardAction(formData: FormData): Promise<void>
   }
 
   const instanceId = formData.get("instanceId");
-  const supabase = await createClient();
-  await unassignSpellCard(supabase, cardId, typeof instanceId === "string" && instanceId ? instanceId : undefined);
+  const api = await serverApi();
+  await api.adminUnassignSpellCard(cardId, typeof instanceId === "string" && instanceId ? instanceId : undefined);
   revalidatePath("/admin/cards");
 }

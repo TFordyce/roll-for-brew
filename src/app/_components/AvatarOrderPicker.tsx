@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { submitOrder, type DrinkType } from "@/lib/supabase/orders";
+import { browserApi } from "@/lib/api/browser";
+import { isOrderWindowClosedError } from "@/lib/api/refusals";
+import type { DrinkType } from "@/lib/api/types";
 
 export function AvatarOrderPicker({
   roundId,
@@ -30,13 +31,11 @@ export function AvatarOrderPicker({
     setSelected(drinkType);
     setPlaced(true);
     try {
-      const supabase = createClient();
-      await submitOrder(supabase, roundId, drinkType);
+      await browserApi().submitOrder(roundId, drinkType);
     } catch (err) {
       setSelected(previous);
       setPlaced(wasPlaced);
-      const code = (err as { code?: string } | null)?.code;
-      if (code === "RFB29" || code === "RFB30") {
+      if (isOrderWindowClosedError(err)) {
         setWindowClosed(true);
         setError("Order window closed");
       } else {

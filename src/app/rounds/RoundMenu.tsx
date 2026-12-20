@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { firstNameOrFallback } from "@/lib/game/displayName";
-import { type MenuEntry } from "@/lib/supabase/menu";
+import { type MenuEntry } from "@/lib/api/types";
 
 export type RoundMenuParticipant = {
   playerId: string;

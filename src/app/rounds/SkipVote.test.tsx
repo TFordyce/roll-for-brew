@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SkipVoteState } from "@/lib/game/skipVote";
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { ReactionStackEntry } from "@/lib/supabase/reactionWindow";
+import type { HeldSpellCard, ReactionStackEntry } from "@/lib/api/types";
 
 vi.mock("@/app/rounds/actions", () => ({
   voteSkipReactionWindowAction: vi.fn(),

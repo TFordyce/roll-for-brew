@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
-import { getRollInputMode } from "@/lib/supabase/playerSettings";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
-import { getHoldOwnDieUntilReveal } from "@/lib/supabase/diceLanding";
-import { enterTodaysRoom, getRoomRoster } from "@/lib/supabase/rooms";
-import { getTodaysModifierAdjustments } from "@/lib/supabase/modifierAdjustments";
-import { getUsualDrinks } from "@/lib/supabase/usualDrinks";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import {
+  getIsAdmin,
+  getRollInputMode,
+  getRoomRoster,
+  getTodaysModifierAdjustments,
+  getUsualDrinks,
+} from "@/lib/api/reads";
+import { getAdminModeEnabled, getHoldOwnDieUntilReveal } from "@/lib/preferences";
 import { SettingsForm } from "@/app/settings/SettingsForm";
 import { AdminModeToggle } from "@/app/settings/AdminModeToggle";
 import { HoldDieToggle } from "@/app/settings/HoldDieToggle";
@@ -25,16 +27,17 @@ export default async function SettingsPage() {
     redirect("/login");
   }
 
-  const rollInputMode = await getRollInputMode(supabase);
-  const usualDrinks = await getUsualDrinks(supabase, current.playerId);
-  const isAdmin = await getIsAdmin(supabase, current.playerId);
+  const api = await serverApi(supabase);
+  const rollInputMode = await getRollInputMode(api);
+  const usualDrinks = await getUsualDrinks(api, current.playerId);
+  const isAdmin = await getIsAdmin(api, current.playerId);
   const adminModeEnabled = isAdmin ? await getAdminModeEnabled() : false;
   const holdOwnDieUntilReveal = await getHoldOwnDieUntilReveal();
 
-  const roomId = await enterTodaysRoom(supabase);
+  const { roomId } = await api.enterTodaysRoom();
   const [roster, adjustments] = await Promise.all([
-    getRoomRoster(supabase, roomId),
-    getTodaysModifierAdjustments(supabase, roomId),
+    getRoomRoster(api, roomId),
+    getTodaysModifierAdjustments(api, roomId),
   ]);
 
   return (

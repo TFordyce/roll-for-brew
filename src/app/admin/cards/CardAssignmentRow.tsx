@@ -3,8 +3,7 @@
 import { useActionState } from "react";
 import { MarkWarning } from "./MarkWarning";
 import { allocateSpellCardAction, unassignSpellCardAction, type AllocateSpellCardState } from "./actions";
-import type { CardAssignment } from "@/lib/supabase/adminCards";
-import type { RealPlayer } from "@/lib/supabase/players";
+import type { CardAssignment, RealPlayer } from "@/lib/api/types";
 
 const initialState: AllocateSpellCardState = { status: "idle" };
 

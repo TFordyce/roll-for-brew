@@ -1,21 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
-import { ROLL_INPUT_MODES, setRollInputMode, type RollInputMode } from "@/lib/supabase/playerSettings";
-import { setAdminModeEnabled } from "@/lib/supabase/adminMode";
-import { setHoldOwnDieUntilReveal } from "@/lib/supabase/diceLanding";
-import { deleteModifierAdjustment, logModifierAdjustment } from "@/lib/supabase/modifierAdjustments";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getIsAdmin } from "@/lib/api/reads";
+import { logAdjustmentFailureMessage } from "@/lib/api/refusals";
 import {
   DRINK_TYPES,
   MILK_OPTIONS,
+  ROLL_INPUT_MODES,
   SUGAR_OPTIONS,
-  setUsualDrink,
   type DrinkType,
   type Milk,
+  type RollInputMode,
   type Sugar,
-} from "@/lib/supabase/usualDrinks";
+} from "@/lib/api/types";
+import { setAdminModeEnabled, setHoldOwnDieUntilReveal } from "@/lib/preferences";
 
 export type UpdateRollInputModeState = { status: "idle" } | { status: "saved" };
 
@@ -34,7 +34,8 @@ export async function updateRollInputModeAction(
     throw new Error("updateRollInputModeAction: not authenticated");
   }
 
-  await setRollInputMode(supabase, mode as RollInputMode);
+  const api = await serverApi(supabase);
+  await api.setMySettings(mode);
   revalidatePath("/settings");
   return { status: "saved" };
 }
@@ -66,7 +67,8 @@ export async function updateUsualDrinkAction(
     throw new Error("updateUsualDrinkAction: not authenticated");
   }
 
-  await setUsualDrink(supabase, drinkType as DrinkType, milk as Milk, sugar as Sugar, decaf);
+  const api = await serverApi(supabase);
+  await api.setMyUsualDrink(drinkType, { milk, sugar, decaf });
   revalidatePath("/settings");
   return { status: "saved", drinkType: drinkType as DrinkType };
 }
@@ -78,7 +80,8 @@ export async function setAdminModeAction(formData: FormData): Promise<void> {
     throw new Error("setAdminModeAction: not authenticated");
   }
 
-  const isAdmin = await getIsAdmin(supabase, current.playerId);
+  const api = await serverApi(supabase);
+  const isAdmin = await getIsAdmin(api, current.playerId);
   if (!isAdmin) {
     throw new Error("setAdminModeAction: caller is not an admin");
   }
@@ -127,13 +130,12 @@ export async function logModifierAdjustmentAction(
     throw new Error("logModifierAdjustmentAction: not authenticated");
   }
 
+  const api = await serverApi(supabase);
   try {
-    await logModifierAdjustment(supabase, targetPlayerId, delta, reason);
+    await api.logModifierAdjustment(targetPlayerId, delta, reason);
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    if (code === "RFB10") return { status: "error", message: "Enter a non-zero whole number." };
-    if (code === "RFB11") return { status: "error", message: "A reason is required." };
-    if (code === "RFB12") return { status: "error", message: "That player isn't in today's room." };
+    const message = logAdjustmentFailureMessage(error);
+    if (message) return { status: "error", message };
     throw error;
   }
 
@@ -147,7 +149,7 @@ export async function deleteModifierAdjustmentAction(formData: FormData): Promis
     throw new Error("deleteModifierAdjustmentAction: missing adjustmentId");
   }
 
-  const supabase = await createClient();
-  await deleteModifierAdjustment(supabase, adjustmentId);
+  const api = await serverApi();
+  await api.deleteModifierAdjustment(adjustmentId);
   revalidatePath("/settings");
 }

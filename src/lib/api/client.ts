@@ -406,8 +406,12 @@ export function createApiClient(
   };
 }
 
-export function apiClientFor(supabase: SupabaseClient): ApiClient {
+export function requireApiBaseUrl(): string {
   const base = process.env.NEXT_PUBLIC_API_URL;
   if (!base) throw new Error("NEXT_PUBLIC_API_URL must be set to use a ported (API) path.");
-  return createApiClient(base, async () => (await supabase.auth.getSession()).data.session?.access_token ?? null);
+  return base;
+}
+
+export function apiClientFor(supabase: SupabaseClient): ApiClient {
+  return createApiClient(requireApiBaseUrl(), async () => (await supabase.auth.getSession()).data.session?.access_token ?? null);
 }

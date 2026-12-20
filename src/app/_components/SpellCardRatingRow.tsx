@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { browserApi } from "@/lib/api/browser";
 import { PixelStar } from "@/app/_components/PixelStar";
-import { rateSpellCard, withdrawSpellCardRating } from "@/lib/supabase/spellCardRatings";
 
 export function SpellCardRatingRow({
   cardId,
@@ -26,14 +25,14 @@ export function SpellCardRatingRow({
     if (pending || readOnly) return;
     setPending(true);
     setError(null);
-    const supabase = createClient();
+    const api = browserApi();
     const withdrawing = n === committedScore;
     try {
       if (withdrawing) {
-        await withdrawSpellCardRating(supabase, cardId);
+        await api.withdrawSpellCardRating(cardId);
         setCommittedScore(null);
       } else {
-        await rateSpellCard(supabase, cardId, n);
+        await api.rateSpellCard(cardId, n);
         setCommittedScore(n);
       }
     } catch {

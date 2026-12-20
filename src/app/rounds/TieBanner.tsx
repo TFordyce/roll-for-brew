@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
-import type { RollInputMode } from "@/lib/supabase/playerSettings";
+import type { RollInputMode } from "@/lib/api/types";
 import { firstNameOrFallback, joinNames } from "@/lib/game/displayName";
 import { TieRollBar } from "@/app/rounds/TieRollBar";
 

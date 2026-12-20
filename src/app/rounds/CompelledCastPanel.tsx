@@ -1,6 +1,4 @@
-import type { HeldSpellCard } from "@/lib/supabase/spellCards";
-import type { CompelledCast, DispellableEffect } from "@/lib/supabase/spellCasts";
-import type { RoundParticipant } from "@/lib/supabase/rounds";
+import type { CompelledCast, DispellableEffect, HeldSpellCard, RoundParticipant } from "@/lib/api/types";
 import { joinNames } from "@/lib/game/displayName";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { CastForm, DispelForm } from "@/app/rounds/SpellCardForms";

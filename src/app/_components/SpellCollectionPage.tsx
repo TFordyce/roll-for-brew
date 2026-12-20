@@ -1,4 +1,4 @@
-import type { SpellCollectionCard as SpellCollectionCardData } from "@/lib/supabase/spellCards";
+import type { SpellCollectionCard as SpellCollectionCardData } from "@/lib/api/types";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { CompletionGauge } from "@/app/_components/CompletionGauge";
 import { ParallaxBackdrop } from "@/app/_components/ParallaxBackdrop";

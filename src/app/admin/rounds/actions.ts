@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { adminDeleteRound } from "@/lib/supabase/adminRounds";
+import { serverApi } from "@/lib/api/server";
+import { deleteRoundFailureMessage } from "@/lib/api/refusals";
 
 export type DeleteRoundState = { status: "idle" } | { status: "error"; message: string };
 
@@ -20,19 +20,12 @@ export async function deleteRoundAction(
     return { status: "error", message: "A reason is required." };
   }
 
-  const supabase = await createClient();
+  const api = await serverApi();
   try {
-    await adminDeleteRound(supabase, roundId, reason);
+    await api.adminDeleteRound(roundId, reason);
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    if (code === "RFB16" || code === "RFB17" || code === "RFB18") {
-      const rawMessage = (error as { message?: string } | null)?.message ?? "";
-      const message = rawMessage.replace(/^admin_delete_round:\s*/, "");
-      return {
-        status: "error",
-        message: message ? message.charAt(0).toUpperCase() + message.slice(1) + "." : "Could not delete that round.",
-      };
-    }
+    const message = deleteRoundFailureMessage(error);
+    if (message) return { status: "error", message };
     throw error;
   }
 

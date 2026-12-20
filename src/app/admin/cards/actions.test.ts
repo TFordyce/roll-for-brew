@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/client";
 
-const allocateSpellCard = vi.fn();
-const unassignSpellCard = vi.fn();
+const api = {
+  adminAllocateSpellCard: vi.fn(),
+  adminUnassignSpellCard: vi.fn(),
+};
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
-vi.mock("@/lib/supabase/adminCards", () => ({ allocateSpellCard, unassignSpellCard }));
+vi.mock("@/lib/api/server", () => ({ serverApi: vi.fn(async () => api) }));
 
 const { allocateSpellCardAction, unassignSpellCardAction } = await import("./actions");
 
@@ -16,49 +18,46 @@ function submit(fields: Record<string, string>) {
 
 describe("allocateSpellCardAction with a live Stale Biscuit mark (issue #471)", () => {
   beforeEach(() => {
-    allocateSpellCard.mockReset();
+    api.adminAllocateSpellCard.mockReset();
   });
 
-  it("turns RFB57 into a mark warning naming the beneficiary", async () => {
-    allocateSpellCard.mockRejectedValue({
-      code: "RFB57",
-      message: "admin_allocate_spell_card: that player has a live Stale Biscuit mark from Milo",
-      details: "p-marker",
-    });
+  it("turns stale_biscuit_choice_required into a mark warning naming the beneficiary", async () => {
+    api.adminAllocateSpellCard.mockRejectedValue(
+      new ApiError("/admin/cards/c1/allocation", 409, "stale_biscuit_choice_required", "p-marker"),
+    );
 
     expect(await submit({ cardId: "c1", playerId: "p-target" })).toEqual({
       status: "mark_warning",
       playerId: "p-target",
       beneficiaryId: "p-marker",
-      message: "That player has a live Stale Biscuit mark from Milo.",
+      message: "That player has a live Stale Biscuit mark.",
     });
-    expect(allocateSpellCard).toHaveBeenCalledWith({}, "c1", "p-target", undefined);
+    expect(api.adminAllocateSpellCard).toHaveBeenCalledWith("c1", "p-target", null);
   });
 
   it("cancel allocates nothing", async () => {
     expect(await submit({ cardId: "c1", playerId: "p-target", markChoice: "cancel" })).toEqual({ status: "idle" });
-    expect(allocateSpellCard).not.toHaveBeenCalled();
+    expect(api.adminAllocateSpellCard).not.toHaveBeenCalled();
   });
 
   it.each(["target", "beneficiary"] as const)("passes the %s choice through", async (choice) => {
-    allocateSpellCard.mockResolvedValue({ recipientPlayerId: "p-target", drawRedirectOutcome: null });
+    api.adminAllocateSpellCard.mockResolvedValue({ recipientPlayerId: "p-target", drawRedirectOutcome: null, isTestCopy: false });
 
     expect(await submit({ cardId: "c1", playerId: "p-target", markChoice: choice })).toEqual({ status: "idle" });
-    expect(allocateSpellCard).toHaveBeenCalledWith({}, "c1", "p-target", choice);
+    expect(api.adminAllocateSpellCard).toHaveBeenCalledWith("c1", "p-target", choice);
   });
 
   it("says so when the beneficiary option fizzled", async () => {
-    allocateSpellCard.mockResolvedValue({ recipientPlayerId: "p-target", drawRedirectOutcome: "fizzled" });
+    api.adminAllocateSpellCard.mockResolvedValue({ recipientPlayerId: "p-target", drawRedirectOutcome: "fizzled", isTestCopy: false });
 
     const state = await submit({ cardId: "c1", playerId: "p-target", markChoice: "beneficiary" });
     expect(state).toMatchObject({ status: "notice", message: expect.stringContaining("fizzled") });
   });
 
-  it("a mark spent since the warning (RFB58) is a retryable error", async () => {
-    allocateSpellCard.mockRejectedValue({
-      code: "RFB58",
-      message: "admin_allocate_spell_card: that player no longer has a live Stale Biscuit mark",
-    });
+  it("a mark spent since the warning (stale_biscuit_mark_gone) is a retryable error", async () => {
+    api.adminAllocateSpellCard.mockRejectedValue(
+      new ApiError("/admin/cards/c1/allocation", 409, "stale_biscuit_mark_gone", "that player no longer has a live Stale Biscuit mark"),
+    );
 
     expect(await submit({ cardId: "c1", playerId: "p-target", markChoice: "beneficiary" })).toEqual({
       status: "error",
@@ -69,12 +68,12 @@ describe("allocateSpellCardAction with a live Stale Biscuit mark (issue #471)", 
 
 describe("test copies (issue #644)", () => {
   beforeEach(() => {
-    allocateSpellCard.mockReset();
-    unassignSpellCard.mockReset();
+    api.adminAllocateSpellCard.mockReset();
+    api.adminUnassignSpellCard.mockReset();
   });
 
   it("says a test copy was made and the real card was not touched", async () => {
-    allocateSpellCard.mockResolvedValue({ recipientPlayerId: "test-player-1", drawRedirectOutcome: null, isTestCopy: true });
+    api.adminAllocateSpellCard.mockResolvedValue({ recipientPlayerId: "test-player-1", drawRedirectOutcome: null, isTestCopy: true });
 
     const state = await submit({ cardId: "c1", playerId: "test-player-1" });
     expect(state).toMatchObject({ status: "notice", message: expect.stringContaining("Test copy created") });
@@ -87,8 +86,8 @@ describe("test copies (issue #644)", () => {
       return formData;
     };
     await unassignSpellCardAction(form({ cardId: "c1", instanceId: "copy-1" }));
-    expect(unassignSpellCard).toHaveBeenLastCalledWith({}, "c1", "copy-1");
+    expect(api.adminUnassignSpellCard).toHaveBeenLastCalledWith("c1", "copy-1");
     await unassignSpellCardAction(form({ cardId: "c1" }));
-    expect(unassignSpellCard).toHaveBeenLastCalledWith({}, "c1", undefined);
+    expect(api.adminUnassignSpellCard).toHaveBeenLastCalledWith("c1", undefined);
   });
 });

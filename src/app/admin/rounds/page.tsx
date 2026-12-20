@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPlayer, getIsAdmin } from "@/lib/supabase/players";
-import { getAdminModeEnabled } from "@/lib/supabase/adminMode";
+import { createClient, getCurrentPlayer } from "@/lib/supabase/server";
+import { serverApi } from "@/lib/api/server";
+import { getIsAdmin, listRecentRounds } from "@/lib/api/reads";
+import { getAdminModeEnabled } from "@/lib/preferences";
 import { canAccessTestRoom } from "@/lib/game/testRoomAccess";
-import { listRecentRounds } from "@/lib/supabase/adminRounds";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { DeleteRoundRow } from "@/app/admin/rounds/DeleteRoundRow";
 
@@ -17,14 +17,15 @@ export default async function AdminRoundsPage() {
   }
 
   const { playerId: realPlayerId } = current;
-  const isAdmin = await getIsAdmin(supabase, realPlayerId);
+  const api = await serverApi(supabase);
+  const isAdmin = await getIsAdmin(api, realPlayerId);
   const adminModeEnabled = await getAdminModeEnabled();
 
   if (!canAccessTestRoom({ isAdmin, adminModeEnabled })) {
     redirect("/");
   }
 
-  const rounds = await listRecentRounds(supabase);
+  const rounds = await listRecentRounds(api);
 
   return (
     <main className="relative isolate flex min-h-screen flex-col items-center gap-6 bg-tavern-plank p-8">

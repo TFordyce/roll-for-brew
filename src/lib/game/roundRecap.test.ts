@@ -5,15 +5,15 @@ import type {
   RoundRecapCast,
   RoundRecapData,
   ScrappedGeneration,
-} from "@/lib/supabase/roundRecap";
+} from "@/lib/api/roundRecap";
+import type { CompletedLayer } from "@/lib/api/types";
 import {
   parseResolutionTrace,
-  type CompletedLayer,
   type ForfeitReason,
   type ImmunityTier,
   type ResolutionTraceStep,
   type TraceStepDetail,
-} from "@/lib/supabase/rolls";
+} from "@/lib/game/traceStepKinds";
 
 
 const NAMES: Record<string, string> = {
