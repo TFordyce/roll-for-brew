@@ -2,8 +2,8 @@ export function firstName(displayName: string): string {
   return displayName.trim().split(/\s+/)[0] || displayName;
 }
 
-export function firstNameOrFallback(displayName: string | null, fallback: string): string {
-  return displayName === null ? fallback : firstName(displayName);
+export function firstNameOrFallback(displayName: string | null, fallback?: string | null): string {
+  return displayName === null ? (fallback ?? "") : firstName(displayName);
 }
 
 export function joinNames(names: string[], emptyFallback: string): string {

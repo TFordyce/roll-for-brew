@@ -1,7 +1,7 @@
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 
@@ -22,28 +22,28 @@ public static class RoundBackfillRules
 {
     private const string Prefix = "admin_backfill_round: ";
 
-    private static ProblemException Problem(string sqlState, string message) =>
-        ProblemException.FromInfo(ProblemCatalog.FromSqlState(sqlState)!, Prefix + message);
+    private static RefusalException Problem(Refusal refusal, string message) =>
+        refusal.Exception(Prefix + message);
 
     /// <summary>Only an empty roster reaches this: it passes the roster checks with nothing to
     /// match, so the rolls it names belong to nobody in the round.</summary>
-    private static ProblemException NotInRound(string message) =>
-        new("backfill_not_resolvable", ProblemClass.Rule, "Those rolls do not belong to the round's participants.", message);
+    private static RefusalException NotInRound(string message) =>
+        Refusals.BackfillNotResolvable.Exception(message);
 
     public static Task<Guid> Run(RoomStore store, Caller caller, BackfillRequest request, CancellationToken ct = default) =>
         store.Filler(caller, async s =>
         {
             var admin = await s.CurrentPlayerId(ct: ct);
-            if (!await IsAdmin(s, admin, ct)) throw Problem("RFB33", "caller is not an admin");
+            if (!await IsAdmin(s, admin, ct)) throw Problem(Refusals.AdminRequiredBackfill, "caller is not an admin");
 
             var roster = request.ParticipantIds;
             // An empty roster is let through on purpose: SQL's array_length is null there.
-            if (roster is null || roster.Count == 1) throw Problem("RFB34", "at least 2 participants required");
+            if (roster is null || roster.Count == 1) throw Problem(Refusals.BackfillTooFewParticipants, "at least 2 participants required");
             var layers = request.Layers ?? [];
-            if (layers.Count < 1) throw Problem("RFB35", "at least one layer of rolls is required");
+            if (layers.Count < 1) throw Problem(Refusals.BackfillNoLayers, "at least one layer of rolls is required");
 
             var roomId = await TodaysRoom(s, ct);
-            if (await HasLiveRound(s, roomId, ct)) throw Problem("RFB36", "another round is already in progress in today's room");
+            if (await HasLiveRound(s, roomId, ct)) throw Problem(Refusals.BackfillRoundInProgress, "another round is already in progress in today's room");
 
             await AddToRoom(s, roomId, roster, ct);
             var roundId = await InsertRound(s, roomId, admin, roster, ct);
@@ -62,7 +62,7 @@ public static class RoundBackfillRules
                 if (lowest.Count == 1)
                 {
                     if (i != layers.Count - 1)
-                        throw Problem("RFB39", $"round already resolved at layer {i} — no further layers expected");
+                        throw Problem(Refusals.BackfillExtraLayer, $"round already resolved at layer {i} — no further layers expected");
                     if (!roster.Contains(lowest[0]))
                         throw NotInRound("resolve_round: brewer is not a participant in this round");
 
@@ -72,7 +72,7 @@ public static class RoundBackfillRules
                 else
                 {
                     if (i == layers.Count - 1)
-                        throw Problem("RFB40", $"layer {i} is still tied — a further layer is required");
+                        throw Problem(Refusals.BackfillLayerStillTied, $"layer {i} is still tied — a further layer is required");
                     if (lowest.FirstOrDefault(p => !roster.Contains(p)) is { } stranger)
                         throw NotInRound($"advance_round_layer: {stranger} did not roll in the current layer");
 
@@ -94,15 +94,15 @@ public static class RoundBackfillRules
         // The same comparisons SQL makes: an empty roster expects nothing and so checks nothing,
         // and a null player compares as unknown, which never counts as missing.
         if (entries.Count == 0 || (expected.Count > 0 && entries.Count != expected.Count))
-            throw Problem("RFB37", $"layer {layer} must have exactly the expected tied roster");
+            throw Problem(Refusals.BackfillLayerRosterMismatch, $"layer {layer} must have exactly the expected tied roster");
         if (expected.FirstOrDefault(e => entries.All(g => g.PlayerId is not null && g.PlayerId != e)) is { } missing)
-            throw Problem("RFB37", $"layer {layer} is missing a roll for {missing}");
+            throw Problem(Refusals.BackfillLayerRosterMismatch, $"layer {layer} is missing a roll for {missing}");
 
         var rolls = new List<BackfillRoll>();
         foreach (var entry in entries)
         {
             if (entry.Value is not (>= 1 and <= 20) || entry.Value is not { } value)
-                throw Problem("RFB38", $"roll value for {entry.PlayerId} must be between 1 and 20");
+                throw Problem(Refusals.BackfillRollOutOfRange, $"roll value for {entry.PlayerId} must be between 1 and 20");
 
             var modifier = entry.PlayerId is { } id ? modifiers.GetValueOrDefault(id) : 0;
             await using var cmd = new NpgsqlCommand("""

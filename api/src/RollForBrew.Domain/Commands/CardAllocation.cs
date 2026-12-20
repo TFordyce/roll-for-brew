@@ -44,21 +44,21 @@ public static class CardAllocation
     public static void RequireMarkChoice(string? markChoice)
     {
         if (markChoice is not (null or "target" or "beneficiary"))
-            throw new CommandRefusal("invalid_mark_choice", $"unknown mark choice {markChoice}");
+            throw Refusals.InvalidMarkChoice.Exception($"unknown mark choice {markChoice}");
     }
 
     public static AllocationPlan Decide(AllocationFacts f, string targetId, string? markChoice)
     {
         RequireMarkChoice(markChoice);
-        if (!f.TargetExists) throw new CommandRefusal("target_player_not_found", "target player does not exist");
-        if (f.InstanceId is not { } instance) throw new CommandRefusal("card_not_found", "unknown card");
+        if (!f.TargetExists) throw Refusals.TargetPlayerNotFound.Exception("target player does not exist");
+        if (f.InstanceId is not { } instance) throw Refusals.CardNotFound.Exception("unknown card");
         if (f.Location != "in_deck" && !f.TargetIsTest)
             throw CardAlreadyHeld(f);
 
         // SQL raises RFB57 with the beneficiary's name in the message and their id in the detail;
         // the API's problem detail carries the id, which is what the admin page needs.
         if (f.Mark is { } live && markChoice is null)
-            throw new CommandRefusal("stale_biscuit_choice_required", live.BeneficiaryId);
+            throw Refusals.StaleBiscuitChoiceRequired.Exception(live.BeneficiaryId);
 
         var recipient = targetId;
         var slot = "held";
@@ -66,7 +66,7 @@ public static class CardAllocation
         if (markChoice == "beneficiary")
         {
             if (f.Mark is not { } mark)
-                throw new CommandRefusal("stale_biscuit_mark_gone", "that player no longer has a live Stale Biscuit mark");
+                throw Refusals.StaleBiscuitMarkGone.Exception("that player no longer has a live Stale Biscuit mark");
             if (f.BeneficiaryFreeSlot is { } free)
             {
                 outcome = "redirected";
@@ -80,11 +80,11 @@ public static class CardAllocation
         if (!testCopy && f.Location != "in_deck") throw CardAlreadyHeld(f);
 
         if (recipient == targetId && f.TargetHeldCardName is { } held)
-            throw new CommandRefusal("player_already_holds_card", $"that player already holds {held}");
+            throw Refusals.PlayerAlreadyHoldsCard.Exception($"that player already holds {held}");
 
         return new AllocationPlan(instance, recipient, slot, outcome, outcome is null ? null : f.Mark!.SourceCastId, testCopy);
     }
 
-    private static CommandRefusal CardAlreadyHeld(AllocationFacts f) =>
-        new("card_already_held", $"that card is already held by {f.CurrentHolderName}");
+    private static RefusalException CardAlreadyHeld(AllocationFacts f) =>
+        Refusals.CardAlreadyHeld.Exception($"that card is already held by {f.CurrentHolderName}");
 }

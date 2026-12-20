@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Tests;
 
@@ -23,21 +23,27 @@ public class ProblemCatalogTests
             .ToList();
 
         Assert.NotEmpty(rows);
-        Assert.Equal(rows.Select(r => r.Sql), ProblemCatalog.All.Select(c => c.SqlState));
         foreach (var r in rows)
         {
-            var info = ProblemCatalog.FromSqlState(r.Sql)!;
-            Assert.Equal(r.Code, info.Code);
-            Assert.Equal(r.Status, (int)info.Class);
+            var refusal = Refusals.Find(r.Code);
+            Assert.NotNull(refusal);
+            Assert.Equal(r.Code, refusal.Code);
+            Assert.Equal(r.Status, refusal.Status);
         }
     }
 
     [Fact]
-    public void Codes_are_unique()
+    public void Codes_are_unique_and_non_empty()
     {
-        Assert.Equal(ProblemCatalog.All.Count, ProblemCatalog.All.Select(c => c.Code).Distinct().Count());
+        Assert.NotEmpty(Refusals.All);
+        Assert.All(Refusals.All, r =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(r.Code));
+            Assert.False(string.IsNullOrWhiteSpace(r.Title));
+        });
+        Assert.Equal(Refusals.All.Count, Refusals.All.Select(c => c.Code).Distinct().Count());
     }
 
     [Fact]
-    public void Unknown_sqlstate_is_not_mapped() => Assert.Null(ProblemCatalog.FromSqlState("23505"));
+    public void Unknown_code_is_not_found() => Assert.Null(Refusals.Find("does_not_exist"));
 }

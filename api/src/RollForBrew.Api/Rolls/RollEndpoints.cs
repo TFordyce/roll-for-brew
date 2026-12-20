@@ -1,6 +1,7 @@
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
 
@@ -68,7 +69,7 @@ public static class RollEndpoints
                 await using var exists = new NpgsqlCommand("select exists (select 1 from public.players where id = @id)", ctx.Session.Connection, ctx.Session.Transaction);
                 exists.Parameters.AddWithValue("id", body.PlayerId);
                 if (!(bool)(await exists.ExecuteScalarAsync(ct))!)
-                    throw new CommandRefusal("target_player_not_found", "target player not found");
+                    throw Refusals.TargetPlayerNotFound.Exception("target player not found");
                 return RollSubmission.Proxy(ctx.Snapshot, roundId, body.PlayerId, body.Value);
             }, new CommandOptions(ViewerOverride: body.PlayerId, ResolveActor: false), ct);
             return Results.Ok(new RollResponse(body.Value, outcome.Version));
@@ -80,7 +81,7 @@ public static class RollEndpoints
     private static void RequireValue(int value)
     {
         if (value is < 1 or > 20)
-            throw new CommandRefusal("roll_value_out_of_range", "a roll must be between 1 and 20");
+            throw Refusals.RollValueOutOfRange.Exception("a roll must be between 1 and 20");
     }
 
     /// <summary>The caller (not the puppet) must be an admin, as <c>CurrentPlayerId()</c> with no round says.</summary>
@@ -90,6 +91,6 @@ public static class RollEndpoints
         await using var cmd = new NpgsqlCommand("select is_admin from public.players where id = @id", s.Connection, s.Transaction);
         cmd.Parameters.AddWithValue("id", caller);
         if (await cmd.ExecuteScalarAsync(ct) is not true)
-            throw new CommandRefusal("admin_required", "caller is not an admin");
+            throw Refusals.AdminRequired.Exception("caller is not an admin");
     }
 }

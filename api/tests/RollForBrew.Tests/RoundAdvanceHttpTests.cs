@@ -58,7 +58,7 @@ public class RoundAdvanceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var payload = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("brewer", payload.GetProperty("outcome").GetString());
-        Assert.Equal("g-adv-fin-2", payload.GetProperty("brewer_id").GetString()); // the lowest total brews
+        Assert.Equal("g-adv-fin-2", payload.GetProperty("brewerId").GetString()); // the lowest total brews
         Assert.Equal("g-adv-fin-2", await api.Db.Scalar<string>($"select brewer_id from public.rounds where id = '{round}'"));
     }
 
@@ -83,7 +83,7 @@ public class RoundAdvanceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var payload = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("brewer", payload.GetProperty("outcome").GetString());
-        Assert.Equal("g-on-2", payload.GetProperty("brewer_id").GetString());
+        Assert.Equal("g-on-2", payload.GetProperty("brewerId").GetString());
         Assert.Equal(1, payload.GetProperty("version").GetInt64());
         Assert.Equal(1L, await RoomVersion(round));
         Assert.Equal("g-on-2", await api.Db.Scalar<string>($"select brewer_id from public.rounds where id = '{round}'"));
@@ -99,7 +99,7 @@ public class RoundAdvanceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         await api.Db.Execute($"update public.rounds set status = 'resolved', brewer_id = 'g-noop' where id = '{round}'");
         var payload = await (await api.Client(api.Token(u)).PostAsync($"/rounds/{round}/advance", null)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("round_not_closed", payload.GetProperty("reason").GetString());
-        Assert.False(payload.TryGetProperty("version", out _));
+        Assert.True(!payload.TryGetProperty("version", out var v) || v.ValueKind == JsonValueKind.Null);
         Assert.Equal(0L, await SentFor(round));
     }
 
@@ -159,8 +159,8 @@ public class RoundAdvanceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var payload = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("windowOpened", payload.GetProperty("outcome").GetString());
-        Assert.True(payload.GetProperty("window_closed").GetBoolean());
-        Assert.Equal(p2.PlayerId, payload.GetProperty("finalization").GetProperty("brewer_id").GetString());
+        Assert.True(payload.GetProperty("windowClosed").GetBoolean());
+        Assert.Equal(p2.PlayerId, payload.GetProperty("finalization").GetProperty("brewerId").GetString());
 
         var persistedForfeitId = await api.Db.Scalar<Guid>(
             $"select id from public.spell_casts where round_id = '{round}' and effect_kind = 'forfeit'");

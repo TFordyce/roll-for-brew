@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Snapshot;
 
@@ -52,6 +53,15 @@ internal sealed class WorkingCast
     public CastFlags Flags() => new(Id, Negated, RedirectedToCastId, SeizedByCastId, CopiedCastId, TargetPlayerId, TargetRole, TargetPending, SeizedKept);
 }
 
+internal sealed class RollerState(string playerId, int roll, decimal snapshotModifier)
+{
+    public string PlayerId { get; } = playerId;
+    public int Roll { get; set; } = roll;
+    public decimal SnapshotModifier { get; } = snapshotModifier;
+    public decimal ComposedModifier { get; set; } = snapshotModifier;
+    public bool DiceReduced { get; set; }
+}
+
 internal sealed record ModEffect(
     long Ord, string Kind, Guid? CastId, Guid? ActiveEffectId, string? CardName, string? CasterPlayerId,
     string TargetPlayer, decimal? Flat, decimal? Mult, decimal? Set, bool Backfire, bool CourageToken);
@@ -67,6 +77,7 @@ internal sealed class EvalContext
         Casts = AllCasts.Values.Where(c => c.RoundId == RoundId).OrderBy(c => c.Seq).ToList();
         _live = new Lazy<IReadOnlyList<ActiveEffectRow>>(() =>
             ActiveEffects.AsOf(snapshot, RoomId, RoundId).Where(e => e.RoomId == RoomId).ToList());
+        _skipMap = new Lazy<IReadOnlyDictionary<string, (Guid AeId, string CasterId)>>(BuildSkipMap);
     }
 
     public RoundSnapshot S { get; }
@@ -89,6 +100,12 @@ internal sealed class EvalContext
         var c = make(++_nextSeq);
         AllCasts[c.Id] = c;
         Casts.Add(c);
+        if (EffectKinds.IsCounter(c.EffectKind))
+        {
+            _clrCache = null;
+            _exemptionsCache = null;
+            _invocationsCache = null;
+        }
         return c;
     }
 
@@ -102,13 +119,44 @@ internal sealed class EvalContext
     private readonly Lazy<IReadOnlyList<ActiveEffectRow>> _live;
     public IReadOnlyList<ActiveEffectRow> LiveEffects => _live.Value;
 
-    public List<string> Players { get; } = [];
-    public List<int> Rolls { get; } = [];
-    public List<decimal> Base { get; } = [];
-    public List<decimal> Composed { get; } = [];
-    public List<decimal> Snapshots { get; } = [];
-    public List<bool> DiceReduced { get; } = [];
+    private readonly Lazy<IReadOnlyDictionary<string, (Guid AeId, string CasterId)>> _skipMap;
+    public IReadOnlyDictionary<string, (Guid AeId, string CasterId)> SkipMap => _skipMap.Value;
+
+    private IReadOnlyDictionary<string, (Guid AeId, string CasterId)> BuildSkipMap()
+    {
+        var map = new Dictionary<string, (Guid AeId, string CasterId)>(StringComparer.Ordinal);
+        foreach (var g in LiveEffects.Where(e => e.EffectKind == EffectKind.TargetingSkip.ToWire()).GroupBy(e => e.TargetPlayerId))
+        {
+            var first = g.OrderBy(e => e.CreatedAt).First();
+            map[g.Key] = (first.Id, first.CasterId);
+        }
+        return map;
+    }
+
+    private List<ClrRow>? _clrCache;
+    private List<RollExemption>? _exemptionsCache;
+    private List<Invocation>? _invocationsCache;
+
+    public List<ClrRow> GetCastLogResolution() => _clrCache ??= Rules.CastLogResolution(this);
+    public List<RollExemption> GetRollExemptions() => _exemptionsCache ??= Rules.RollExemptions(this, GetCastLogResolution());
+    public List<Invocation> GetInvocationResolution() => _invocationsCache ??= Rules.InvocationResolution(this);
+
+    private readonly Dictionary<string, RollerState> _rollersById = new(StringComparer.Ordinal);
+    public List<RollerState> Rollers { get; } = [];
     public Dictionary<string, List<ModEffect>> Effects { get; } = [];
+
+    public void AddRoller(RollerState roller)
+    {
+        Rollers.Add(roller);
+        _rollersById[roller.PlayerId] = roller;
+        Effects[roller.PlayerId] = [];
+    }
+
+    public RollerState? FindRoller(string? playerId) =>
+        playerId is not null && _rollersById.TryGetValue(playerId, out var r) ? r : null;
+
+    public bool HasRoller(string? playerId) =>
+        playerId is not null && _rollersById.ContainsKey(playerId);
 
     public bool HasInvocations { get; set; }
     public bool HasCounters { get; set; }
@@ -116,7 +164,6 @@ internal sealed class EvalContext
     public HashSet<Guid> NegatedGroups { get; } = [];
     public Dictionary<Guid, string> RedirectMap { get; } = [];
     public List<ActiveEffectRow> WardEffects { get; } = [];
-    public Dictionary<string, (Guid AeId, string CasterId)> SkipMap { get; } = [];
     public Dictionary<string, int> RoomPlayerModifierWrites { get; } = [];
     public List<HeistMove> HeistMoves { get; } = [];
 
@@ -140,5 +187,4 @@ internal sealed class EvalContext
     public BrewerRecord? BrewerRecord { get; set; }
 
     public int ParticipantCount => S.RoundParticipants.Count(p => p.RoundId == RoundId);
-    public int PlayerIndex(string player) => Players.IndexOf(player);
 }

@@ -7,14 +7,10 @@ import { buildRoundRecap, type RoundRecapModel } from "@/lib/game/roundRecap";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { RoundRecap } from "@/app/_components/RoundRecap";
 import { ScrappedGenerationDisclosure } from "@/app/_components/ScrappedGenerationDisclosure";
+import type { RoomHistoryEntry } from "@/lib/room/viewTypes";
 
 
-export type RoundRecapHistoryEntry = {
-  roundId: string;
-  resolvedAt: string;
-  cupsMade: number;
-  brewerName: string;
-};
+export type RoundRecapHistoryEntry = RoomHistoryEntry;
 
 type RowState = "idle" | "loading" | "error" | "empty" | "ready";
 
@@ -49,7 +45,7 @@ function HistoryRow({
     }
   }
 
-  const when = new Date(entry.resolvedAt).toLocaleString(undefined, {
+  const when = new Date(entry.resolvedAt ?? "").toLocaleString(undefined, {
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -59,7 +55,7 @@ function HistoryRow({
   return (
     <details onToggle={onToggle} className="border-b border-gilt-dark/30 py-1.5 last:border-b-0">
       <summary className="cursor-pointer font-body text-xs text-parchment-dim marker:text-gilt-dark">
-        <span className="text-parchment">{when}</span> · {entry.brewerName} brewed {entry.cupsMade}
+        <span className="text-parchment">{when}</span> · {entry.brewerName ?? ""} brewed {entry.cupsMade ?? 0}
       </summary>
       <div className="mt-2">
         {state === "loading" ? (

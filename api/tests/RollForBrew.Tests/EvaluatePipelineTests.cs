@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Resolver;
@@ -105,7 +106,7 @@ public class EvaluatePipelineTests
     {
         var s = TieLayerSnapshot([9, 4], [0, 0]);
         var short1 = s with { Rolls = s.Rolls.Take(1).ToList() };
-        var e = Assert.Throws<ResolveException>(() => Evaluator.Evaluate(short1, new NoDiceRoller()));
+        var e = Assert.Throws<RefusalException>(() => Evaluator.Evaluate(short1, new NoDiceRoller()));
         Assert.Equal("resolve_round_not_all_rolled", e.Code);
     }
 
@@ -113,7 +114,7 @@ public class EvaluatePipelineTests
     public void Unknown_round_is_a_named_error()
     {
         var s = TieLayerSnapshot([9, 4], [0, 0]);
-        var e = Assert.Throws<ResolveException>(() => Evaluator.Evaluate(s, Guid.NewGuid(), new NoDiceRoller()));
+        var e = Assert.Throws<RefusalException>(() => Evaluator.Evaluate(s, Guid.NewGuid(), new NoDiceRoller()));
         Assert.Equal("resolve_round_not_found", e.Code);
     }
 

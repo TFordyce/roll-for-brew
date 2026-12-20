@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -22,7 +23,7 @@ public static class RoomViewProjector
 
         // Only a room member, or an Admin in the Test Room, may read the room view.
         if (!(x.ViewerIsAdmin && room.IsTest) && !s.RoomPlayers.Any(rp => rp.RoomId == s.RoomId && rp.PlayerId == me))
-            throw new CommandRefusal("not_room_member", "get_room_active_effects: caller is not a member of this room");
+            throw Refusals.NotRoomMember.Exception("get_room_active_effects: caller is not a member of this room");
 
         var players = x.Players.ToDictionary(p => p.Id);
         PlayerInfo? P(string id) => players.GetValueOrDefault(id);
@@ -46,7 +47,7 @@ public static class RoomViewProjector
 
         // Active effect badges as of the room's latest round.
         var latestRound = s.Rounds.Where(rd => rd.RoomId == s.RoomId)
-            .OrderByDescending(rd => rd.StartedAt).ThenBy(rd => rd.Id, Jb.UuidOrder).FirstOrDefault();
+            .OrderByDescending(rd => rd.StartedAt).ThenBy(rd => rd.Id, DomainJson.UuidOrder).FirstOrDefault();
         IReadOnlyList<ActiveEffectRow> latestLive = latestRound is null ? [] : ActiveEffects.AsOf(s, s.RoomId, latestRound.Id);
         var badges = latestLive
             .Select(e => (Effect: e, Card: cardsById.GetValueOrDefault(e.CardId)))

@@ -1,6 +1,7 @@
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Domain;
 using RollForBrew.Api.Problems;
 using RollForBrew.Tests.Harness;
 
@@ -96,21 +97,21 @@ public class RoomStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sql_raised_rfb_is_translated_to_its_named_problem()
+    public async Task Active_round_unique_constraint_is_translated_to_round_already_active()
     {
-        await _db.Execute("""
-            create function public.test_raise_rfb() returns void language plpgsql as $f$
-            begin raise exception 'round is closed' using errcode = 'RFB01', detail = 'extra'; end $f$;
-            grant execute on function public.test_raise_rfb() to rfb_api;
-            """);
         var u = await _db.AddUser("g-rfb");
-        var ex = await Assert.ThrowsAsync<ProblemException>(() => _store.Filler(CallerFor(u), async s =>
+        var roomId = await _db.Scalar<Guid>("insert into public.rooms (date) values (current_date) returning id");
+        await _db.Execute($"insert into public.rounds (room_id, started_by, status) values ('{roomId}', 'g-rfb', 'open')");
+        var ex = await Assert.ThrowsAsync<RefusalException>(() => _store.Filler(CallerFor(u), async s =>
         {
-            await using var cmd = new NpgsqlCommand("select public.test_raise_rfb()", s.Connection, s.Transaction);
+            await using var cmd = new NpgsqlCommand(
+                "insert into public.rounds (room_id, started_by, status) values (@room, 'g-rfb', 'open')",
+                s.Connection, s.Transaction);
+            cmd.Parameters.AddWithValue("room", roomId);
             await cmd.ExecuteNonQueryAsync();
             return 0;
         }));
-        Assert.Equal("round_not_open_for_rolling", ex.Code);
+        Assert.Equal("round_already_active", ex.Code);
         Assert.Equal(409, ex.Status);
     }
 

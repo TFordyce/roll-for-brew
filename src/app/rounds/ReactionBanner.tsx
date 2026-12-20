@@ -6,10 +6,10 @@ import type { SpellCastActionState } from "@/app/rounds/roundActionHelpers";
 import type {
   CourageToken,
   HeldSpellCard,
-  ReactionStackEntry,
   ReactionWindowPendingPlayer,
   RoundParticipant,
 } from "@/lib/api/types";
+import type { RoomReactionStackEntry } from "@/lib/room/viewTypes";
 import { joinNames } from "@/lib/game/displayName";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { SkipVote } from "@/app/rounds/SkipVote";
@@ -42,7 +42,7 @@ export function ReactionBanner({
   eligible: boolean;
   alreadyPassed: boolean;
   heldReactionCard: HeldSpellCard | null;
-  stack: ReactionStackEntry[];
+  stack: RoomReactionStackEntry[];
   participants: RoundParticipant[];
   pendingPlayers: ReactionWindowPendingPlayer[];
   skipVote: SkipVoteState | null;

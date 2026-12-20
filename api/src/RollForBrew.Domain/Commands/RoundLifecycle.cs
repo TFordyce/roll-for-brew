@@ -5,13 +5,6 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Commands;
 
-/// <summary>A command the rules refuse. <paramref name="code"/> is the problem code the API
-/// answers with; the API maps it to a status.</summary>
-public sealed class CommandRefusal(string code, string message) : Exception(message)
-{
-    public string Code { get; } = code;
-}
-
 /// <summary>
 /// The round lifecycle commands (spec #533, slice 3a): what declare_in, declare_in_late,
 /// withdraw_declaration, close_round, cancel_round, exclude_round_participant and the replay
@@ -29,13 +22,13 @@ public static class RoundLifecycle
         {
             // Closed and nobody has rolled yet: the window Late Declare exists for.
             if (round.Status != "closed" || s!.Rolls.Any(r => r.RoundId == roundId))
-                throw new CommandRefusal("round_closed_for_late_declare", "declare_in_late: round is no longer open for a late declare");
+                throw Refusals.RoundClosedForLateDeclare.Exception("declare_in_late: round is no longer open for a late declare");
         }
         else if (round.Status != "open")
-            throw new CommandRefusal("round_not_open_for_declarations", "declare_in: round is not open for declarations");
+            throw Refusals.RoundNotOpenForDeclarations.Exception("declare_in: round is not open for declarations");
 
         if (!s!.RoomPlayers.Any(p => p.RoomId == round.RoomId && p.PlayerId == me))
-            throw new CommandRefusal("not_present_in_room", "caller is not present in this round's room");
+            throw Refusals.NotPresentInRoom.Exception("caller is not present in this round's room");
 
         // Declaring twice is fine: nothing changes, so nothing is announced.
         if (s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == me)) return None();
@@ -46,9 +39,9 @@ public static class RoundLifecycle
     {
         var round = Find(s, roundId);
         if (round.Status != "open")
-            throw new CommandRefusal("round_not_open_for_declarations", "withdraw_declaration: round is not open for declarations");
+            throw Refusals.RoundNotOpenForDeclarations.Exception("withdraw_declaration: round is not open for declarations");
         if (round.StartedBy == me)
-            throw new CommandRefusal("starter_cannot_withdraw", "the round starter cannot withdraw their own declaration");
+            throw Refusals.StarterCannotWithdraw.Exception("the round starter cannot withdraw their own declaration");
         if (!s!.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == me)) return None();
         return Some(new DeleteRoundParticipant(roundId, me));
     }
@@ -60,11 +53,11 @@ public static class RoundLifecycle
     {
         var round = Find(s, roundId);
         if (round.Status != "open")
-            throw new CommandRefusal("round_not_open_for_declarations", "close_round: round is not open");
+            throw Refusals.RoundNotOpenForDeclarations.Exception("close_round: round is not open");
         if (round.StartedBy != me)
-            throw new CommandRefusal("close_not_starter", "close_round: only the round starter can close declarations");
+            throw Refusals.CloseNotStarter.Exception("close_round: only the round starter can close declarations");
         if (s!.RoundParticipants.Count(p => p.RoundId == roundId) < 2)
-            throw new CommandRefusal("close_too_few_declared", "close_round: at least 2 players must declare in before closing");
+            throw Refusals.CloseTooFewDeclared.Exception("close_round: at least 2 players must declare in before closing");
 
         List<Write> writes = [new CloseRound(roundId)];
         writes.AddRange(ActiveEffectPersistence.FanOut(s, writes, roundId, null, dice));
@@ -102,9 +95,9 @@ public static class RoundLifecycle
     {
         var pendingCaster = s?.PendingReplays.FirstOrDefault(r => r.RoundId == roundId)?.CasterId;
         if (pendingCaster is null)
-            throw new CommandRefusal("replay_decision_state", "confirm_round_replay: no replay decision is pending for this round");
+            throw Refusals.ReplayDecisionState.Exception("confirm_round_replay: no replay decision is pending for this round");
         if (pendingCaster != me)
-            throw new CommandRefusal("replay_not_caster", "confirm_round_replay: only the Time for Brew caster can scrap the round");
+            throw Refusals.ReplayNotCaster.Exception("confirm_round_replay: only the Time for Brew caster can scrap the round");
         return new Decision<bool>([.. ReplayScrap.Scrap(s!, roundId), new ClearPendingReplay(roundId)], Changed, true);
     }
 
@@ -114,12 +107,12 @@ public static class RoundLifecycle
         var pendingCaster = s?.PendingReplays.FirstOrDefault(r => r.RoundId == roundId)?.CasterId;
         if (pendingCaster is null) return None();
         if (pendingCaster != me)
-            throw new CommandRefusal("replay_not_caster", "decline_round_replay: only the Time for Brew caster can keep or scrap the round");
+            throw Refusals.ReplayNotCaster.Exception("decline_round_replay: only the Time for Brew caster can keep or scrap the round");
         return new Decision<bool>([new MarkReplayKept(roundId), new ClearPendingReplay(roundId)], Changed, true);
     }
 
     private static RoundRow Find(RoundSnapshot? s, Guid roundId) =>
-        s?.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw new CommandRefusal("round_not_found", "round not found");
+        s?.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw Refusals.RoundNotFound.Exception("round not found");
 
     private static Decision<bool> None() => new([], [], false);
 

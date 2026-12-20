@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
@@ -67,10 +68,10 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
     [Fact]
     public async Task A_viewer_who_is_not_a_player_in_the_room_is_refused()
     {
-        var e = await Assert.ThrowsAsync<CommandRefusal>(() => sc.Project(sc.E, sc.R1));
+        var e = await Assert.ThrowsAsync<RefusalException>(() => sc.Project(sc.E, sc.R1));
         Assert.Equal("not_room_member", e.Code);
         // An admin is not a player in a normal room either.
-        await Assert.ThrowsAsync<CommandRefusal>(() => sc.Project(sc.F, sc.R1));
+        await Assert.ThrowsAsync<RefusalException>(() => sc.Project(sc.F, sc.R1));
     }
 
     [Fact]

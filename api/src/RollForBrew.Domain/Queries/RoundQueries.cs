@@ -1,6 +1,6 @@
 using System.Text.Json;
 using RollForBrew.Domain.Liveness;
-using RollForBrew.Domain.Resolver;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Queries;
@@ -40,19 +40,46 @@ public static class RoundQueries
     public static bool IsLayer0WindowClosed(RoundSnapshot s, Guid roundId) =>
         s.Windows.Any(w => w.RoundId == roundId && w.Layer == 0 && w.Status == "closed");
 
-    private sealed class CounterEntry
+    internal interface IFixpointNode
+    {
+        bool IsCounter { get; }
+        Guid OwnGroup { get; }
+        Guid TargetGroup { get; }
+        long Seq { get; }
+        bool Succeeded { get; }
+        bool IsNegated { get; set; }
+    }
+
+    internal static void ResolveCounterFixpoint<T>(IList<T> entries) where T : IFixpointNode
+    {
+        for (var pass = 1; pass <= 2 * entries.Count + 2; pass++)
+        {
+            var changed = false;
+            foreach (var c in entries)
+            {
+                var neg = entries.Any(d => d.IsCounter && d.TargetGroup == c.OwnGroup
+                    && d.Seq > c.Seq && d.Succeeded && !d.IsNegated);
+                if (neg != c.IsNegated) { c.IsNegated = neg; changed = true; }
+            }
+            if (!changed) break;
+        }
+    }
+
+    private sealed class CounterEntry : IFixpointNode
     {
         public required SpellCastRow Cast;
         public required string Kind;
-        public required Guid TargetGroup;
-        public required Guid OwnGroup;
+        public required Guid TargetGroup { get; init; }
+        public required Guid OwnGroup { get; init; }
         public required string? VictimOrigTarget;
         public required string VictimCaster;
         public int? DcD20;
         public int? Dc;
         public bool HasBackfire;
-        public bool Succeeded;
-        public bool IsNegated;
+        public bool Succeeded { get; init; }
+        public bool IsNegated { get; set; }
+        public bool IsCounter => Kind == EffectKind.ContestedNegate.ToWire();
+        public long Seq => Cast.Seq;
     }
 
     /// <summary>Recursive Cast-Log counter/redirect negation fixpoint for <paramref name="roundId"/>.</summary>
@@ -72,11 +99,11 @@ public static class RoundQueries
         Func<Guid, SpellCardRow?> cardOfInstance)
     {
         var counters = new List<CounterEntry>();
-        foreach (var c in roundCasts.Where(c => c.EffectKind is "contested_negate" or "redirect").OrderBy(c => c.Seq))
+        foreach (var c in roundCasts.Where(c => EffectKinds.IsCounter(c.EffectKind)).OrderBy(c => c.Seq))
         {
             if (c.ParentCastId is not { } pid || !allCasts.TryGetValue(pid, out var tgt)) continue;
             if (cardOfInstance(tgt.CardInstanceId) is not { } tcard) continue;
-            var isRedirect = c.EffectKind == "redirect";
+            var isRedirect = c.EffectKind == EffectKind.Redirect.ToWire();
             int? dc = isRedirect ? null : c.CastInputs.Int("dc") ?? TierDefaultDc(tcard.Tier);
             var d20 = c.CastInputs.Int("dc_d20");
             counters.Add(new CounterEntry
@@ -89,22 +116,12 @@ public static class RoundQueries
         }
         if (counters.Count == 0) return [];
 
-        for (var pass = 1; pass <= 2 * counters.Count + 2; pass++)
-        {
-            var changed = false;
-            foreach (var c in counters)
-            {
-                var neg = counters.Any(d => d.Kind == "contested_negate" && d.TargetGroup == c.OwnGroup
-                    && d.Cast.Seq > c.Cast.Seq && d.Succeeded && !d.IsNegated);
-                if (neg != c.IsNegated) { c.IsNegated = neg; changed = true; }
-            }
-            if (!changed) break;
-        }
+        ResolveCounterFixpoint(counters);
 
         return counters.Select(c => new ClrRow(
             c.Cast.Id, c.Kind, c.Cast.Seq, c.IsNegated, c.Succeeded, c.HasBackfire && !c.IsNegated, c.DcD20, c.Dc,
             c.Cast.CasterId, c.TargetGroup, c.Cast.ParentCastId!.Value, c.VictimOrigTarget, c.VictimCaster,
-            c.Kind == "redirect" && !c.IsNegated ? c.VictimCaster : null)).ToList();
+            c.Kind == EffectKind.Redirect.ToWire() && !c.IsNegated ? c.VictimCaster : null)).ToList();
     }
 
     /// <summary>Participants with a live Roll Exemption in <paramref name="roundId"/>.
@@ -189,7 +206,7 @@ public static class RoundQueries
         var round = s.Rounds.First(r => r.Id == roundId);
         var prev = s.Rounds
             .Where(r => r.RoomId == round.RoomId && r.Status == "resolved" && r.Id != round.Id && r.StartedAt < round.StartedAt)
-            .OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id, Jb.UuidOrder)
+            .OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id, DomainJson.UuidOrder)
             .FirstOrDefault();
         if (prev is null) return new LastDripResult(null, "no_previous_round", []);
 
@@ -252,7 +269,7 @@ public static class RoundQueries
         {
             if (!rounds.TryGetValue(sc.RoundId, out var r)) continue;
             if (sc.TargetPlayerId != playerId) continue;
-            if (sc.EffectKind is not ("persistent_modifier_transfer" or "persistent_modifier_spend")) continue;
+            if (!EffectKinds.IsPersistentTransfer(sc.EffectKind)) continue;
             if (sc.Negated) continue;
             if (sc.Generation != r.ReplayGeneration) continue;
             if (excludeRoundId is { } ex && sc.RoundId == ex) continue;

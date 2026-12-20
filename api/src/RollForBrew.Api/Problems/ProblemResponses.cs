@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Extensions.Logging;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.Problems;
 
@@ -23,9 +24,9 @@ public static class ProblemResponses
         await ctx.Response.WriteAsync(JsonSerializer.Serialize(body));
     }
 
-    // A 4xx ProblemException is an expected refusal ("A round is already in progress", "Player not found"), so it is
+    // A 4xx RefusalException is an expected refusal ("A round is already in progress", "Player not found"), so it is
     // logged here at Information with its status, code and route and no stack trace, and the middleware's own
-    // ERROR-with-stack diagnostic is suppressed for it. Anything else, including a 5xx ProblemException, keeps that
+    // ERROR-with-stack diagnostic is suppressed for it. Anything else, including a 5xx RefusalException, keeps that
     // diagnostic.
     public static IApplicationBuilder UseProblemHandling(this IApplicationBuilder app) =>
         app.UseExceptionHandler(new ExceptionHandlerOptions
@@ -34,20 +35,20 @@ public static class ProblemResponses
             ExceptionHandler = async ctx =>
             {
                 var feature = ctx.Features.Get<IExceptionHandlerFeature>();
-                if (feature?.Error is ProblemException p)
+                if (feature?.Error is RefusalException p)
                 {
                     if (IsRefusal(p))
                         ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ProblemResponses))
                             .LogInformation("rfb-problem {Status} {Code} {Method} {Route}",
                                 p.Status, p.Code, ctx.Request.Method, RouteOf(feature));
-                    await WriteAsync(ctx, p.Status, p.Code, p.Title, p.ProblemDetail);
+                    await WriteAsync(ctx, p.Status, p.Code, p.Title, p.Detail);
                 }
                 else
                     await WriteAsync(ctx, 500, "internal_error", "Something went wrong.");
             },
         });
 
-    private static bool IsRefusal(Exception e) => e is ProblemException { Status: < 500 };
+    private static bool IsRefusal(Exception e) => e is RefusalException { Status: < 500 };
 
     private static string RouteOf(IExceptionHandlerFeature feature) =>
         (feature.Endpoint as RouteEndpoint)?.RoutePattern.RawText ?? feature.Path;

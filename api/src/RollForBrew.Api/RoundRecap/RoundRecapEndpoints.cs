@@ -1,9 +1,8 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Recap;
 
 namespace RollForBrew.Api.RoundRecap;
@@ -15,24 +14,24 @@ public static class RoundRecapEndpoints
         app.MapGet("/rounds/{roundId:guid}/recap", async (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return Results.Json(await RoundRecapReader.Read(store, http.GetCaller(), roundId, ct));
-        }).Produces<JsonObject>().WithName("getRoundRecap");
+            return Results.Ok(await RoundRecapReader.Read(store, http.GetCaller(), roundId, ct));
+        }).Produces<RoundRecapResponse>().WithName("getRoundRecap");
         return app;
     }
 }
 
 public static class RoundRecapReader
 {
-    public static Task<JsonObject> Read(RoomStore store, Caller caller, Guid roundId, CancellationToken ct = default) =>
+    public static Task<RoundRecapResponse> Read(RoomStore store, Caller caller, Guid roundId, CancellationToken ct = default) =>
         store.Read(caller, async session =>
         {
             var (roomId, isTest, stored) = await RoundHead(session, roundId, ct)
-                ?? throw ProblemException.FromInfo(ProblemCatalog.FromSqlState("RFB18")!, null);
+                ?? throw Refusals.RoundNotFound.Exception();
             var viewer = await session.CurrentPlayerId(roundId, roomId, isTest, ct);
             var snapshot = await session.Load(roomId, ct);
             var round = snapshot.Rounds.First(r => r.Id == roundId);
             if (!RoundRecapPreview.MayRead(snapshot, round, viewer))
-                throw new ProblemException("recap_not_in_room", ProblemClass.Auth, "You are not in this round's room.");
+                throw Refusals.RecapNotInRoom.Exception();
             return RoundRecapPreview.Build(snapshot, round, stored);
         }, ct);
 

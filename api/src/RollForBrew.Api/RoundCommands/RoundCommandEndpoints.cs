@@ -2,6 +2,7 @@ using Npgsql;
 using NpgsqlTypes;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Resolver;
@@ -69,7 +70,7 @@ public static class RoundStart
     public static async Task<RoundCommandEndpoints.StartRoundResponse> Start(StoreSession s, Guid? roomId, CancellationToken ct)
     {
         var room = roomId ?? await TodaysRoom(s, ct)
-            ?? throw new CommandRefusal("no_room_today", "start_round: no room for today");
+            ?? throw Refusals.NoRoomToday.Exception("start_round: no room for today");
 
         // A pending replay decision locks new rounds. Clear any stalled replays via Domain's StallCheck/StallEnforcement.
         var snap = await s.Load(room, ct);
@@ -89,7 +90,7 @@ public static class RoundStart
         }
 
         if (snap.PendingReplays.Any(r => r.RoomId == room))
-            throw new CommandRefusal("replay_decision_state", "start_round: a round replay decision is still pending for this room");
+            throw Refusals.ReplayDecisionState.Exception("start_round: a round replay decision is still pending for this room");
 
         var isTest = snap.Rooms.FirstOrDefault(r => r.Id == room)?.IsTest;
         var me = await s.CurrentPlayerId(roomId: room, isTest: isTest, ct: ct);

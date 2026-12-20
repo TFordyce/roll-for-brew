@@ -1,6 +1,6 @@
 using System.Text.Json;
 using RollForBrew.Domain.Liveness;
-using RollForBrew.Domain.Resolver;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Queries;
@@ -17,12 +17,10 @@ public static class WardRules
 {
     /// <summary>Whether <paramref name="effect"/> is a ward matching <paramref name="domain"/> and
     /// <paramref name="polarity"/>. A neutral change is never warded.</summary>
-    public static bool Matches(ActiveEffectRow effect, string domain, string polarity)
-    {
-        if (polarity == "neutral" || effect.EffectKind != "ward") return false;
-        JsonElement? ep = effect.EffectParams;
-        return Contains(ep.Get("domain"), domain) && Contains(ep.Get("polarity"), polarity);
-    }
+    public static bool Matches(ActiveEffectRow effect, string domain, string polarity) =>
+        effect.EffectKind == EffectKind.Ward.ToWire()
+        && ((JsonElement?)effect.EffectParams).Read<WardSpec>() is { } spec
+        && spec.Matches(domain, polarity);
 
     /// <summary>Earliest matching live ward on <paramref name="targetPlayerId"/> for <paramref name="roundId"/>
     /// that predates <paramref name="beforeSeq"/> (when both are in the same round).</summary>
@@ -64,8 +62,8 @@ public static class WardRules
     public static WardHit? FindBlockCopy(RoundSnapshot s, IReadOnlyList<ActiveEffectRow> liveEffects, string targetPlayerId)
     {
         var hit = liveEffects
-            .Where(e => e.TargetPlayerId == targetPlayerId && e.EffectKind == "ward"
-                && ((JsonElement?)e.EffectParams).Flag("block_copy"))
+            .Where(e => e.TargetPlayerId == targetPlayerId && e.EffectKind == EffectKind.Ward.ToWire()
+                && ((JsonElement?)e.EffectParams).Read<WardSpec>()?.BlockCopy == true)
             .OrderBy(e => e.CreatedAt)
             .FirstOrDefault();
         if (hit is null || s.SpellCards.FirstOrDefault(c => c.Id == hit.CardId) is not { } card) return null;
@@ -77,8 +75,8 @@ public static class WardRules
     public static WardHit? FindEarnedModifierBlock(RoundSnapshot s, IReadOnlyList<ActiveEffectRow> liveEffects, string targetPlayerId)
     {
         var hit = liveEffects
-            .Where(e => e.TargetPlayerId == targetPlayerId && e.EffectKind == "ward"
-                && ((JsonElement?)e.EffectParams).Flag("block_earned_modifier"))
+            .Where(e => e.TargetPlayerId == targetPlayerId && e.EffectKind == EffectKind.Ward.ToWire()
+                && ((JsonElement?)e.EffectParams).Read<WardSpec>()?.BlockEarnedModifier == true)
             .OrderBy(e => e.CreatedAt)
             .FirstOrDefault();
         if (hit is null || s.SpellCards.FirstOrDefault(c => c.Id == hit.CardId) is not { } card) return null;
@@ -100,13 +98,5 @@ public static class WardRules
 
     /// <summary>_rr_ward_wards_ward: whether an earlier ward's domain and polarity sets both overlap a later ward's.</summary>
     public static bool Overlaps(JsonElement? earlier, JsonElement? later) =>
-        earlier.Get("domain").Items().Any(d => d.ValueKind == JsonValueKind.String && Contains(later.Get("domain"), d.GetString()!))
-        && earlier.Get("polarity").Items().Any(p => p.ValueKind == JsonValueKind.String && Contains(later.Get("polarity"), p.GetString()!));
-
-    /// <summary>jsonb <c>?</c> membership: a string element of an array, a key of an object, or the string itself.</summary>
-    internal static bool Contains(JsonElement? j, string value) => j is { } e && e.ValueKind switch
-    {
-        JsonValueKind.Object => e.TryGetProperty(value, out _),
-        _ => ((JsonElement?)e).ContainsString(value),
-    };
+        earlier.Read<WardSpec>() is { } e && later.Read<WardSpec>() is { } l && e.Overlaps(l);
 }

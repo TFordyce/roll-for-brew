@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Resolver;
@@ -62,7 +63,7 @@ public class DrawLandingTests
     [Fact]
     public void RecordCritDraw_rejects_invalid_triggers()
     {
-        var ex = Assert.Throws<CommandRefusal>(() => DrawLanding.RecordCritDraw(Snapshot(), Round, "p-a", "nat19"));
+        var ex = Assert.Throws<RefusalException>(() => DrawLanding.RecordCritDraw(Snapshot(), Round, "p-a", "nat19"));
         Assert.Equal("invalid_draw_trigger", ex.Code);
     }
 

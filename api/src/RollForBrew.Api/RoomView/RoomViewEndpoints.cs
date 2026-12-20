@@ -1,6 +1,6 @@
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.RoomView;
 
@@ -14,7 +14,7 @@ public static class RoomViewEndpoints
         {
             var caller = http.GetCaller();
             var view = await StallEnforcer.LoadView(store, caller, roomId, new RandomDieRoller(), logs.CreateLogger("RollForBrew.Api.StallCheck"), ct)
-                ?? throw new ProblemException("room_not_found", ProblemClass.Missing, "Room not found.");
+                ?? throw Refusals.RoomNotFound.Exception();
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(view);
         }).Produces<RoomViewResponse>().WithName("getRoomView");

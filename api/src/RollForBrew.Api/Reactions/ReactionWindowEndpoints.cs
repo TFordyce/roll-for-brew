@@ -1,5 +1,6 @@
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 
 namespace RollForBrew.Api.Reactions;
@@ -18,7 +19,7 @@ public static class ReactionWindowEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => ReactionWindows.Pass(snap, roundId, player),
-                new CommandOptions(MissingCode: "round_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound), ct);
             return Results.Ok(new WindowResponse(outcome.Result, outcome.Version));
         })
         .Produces<WindowResponse>().WithName("passReactionWindow");
@@ -27,7 +28,7 @@ public static class ReactionWindowEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => ReactionWindows.VoteSkip(snap, roundId, player),
-                new CommandOptions(MissingCode: "round_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound), ct);
             return Results.Ok(new WindowResponse(outcome.Result, outcome.Version));
         })
         .Produces<WindowResponse>().WithName("voteSkipReactionWindow");
@@ -36,7 +37,7 @@ public static class ReactionWindowEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 snap => ReactionWindows.TimeOut(snap, roundId),
-                new CommandOptions(MissingCode: "round_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound), ct);
             return Results.Ok(new TimeOutResponse(outcome.Result, outcome.Version));
         })
         .Produces<TimeOutResponse>().WithName("timeOutReactionWindow");
@@ -45,7 +46,7 @@ public static class ReactionWindowEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 snap => ReactionWindows.CloseIfNoSources(snap, roundId, windowId),
-                new CommandOptions(MissingCode: "round_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound), ct);
             return Results.Ok(new WindowResponse(outcome.Result, outcome.Version));
         })
         .Produces<WindowResponse>().WithName("closeReactionWindow");

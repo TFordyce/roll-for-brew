@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Domain.Commands;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.Admin;
 
@@ -35,7 +35,7 @@ public static partial class WhitelistEndpoints
         app.MapGet("/admin/whitelist", async (HttpContext http, RoomStore store, CancellationToken ct) =>
             Results.Ok(await store.Read(http.GetCaller(), async s =>
             {
-                await AdminEndpoints.RequireAdmin(s, "admin_required", ct);
+                await AdminEndpoints.RequireAdmin(s, Refusals.AdminRequired, ct);
                 return await List(s, ct);
             }, ct)))
             .Produces<List<WhitelistEntry>>().WithName("adminListWhitelist");
@@ -43,7 +43,7 @@ public static partial class WhitelistEndpoints
         app.MapPost("/admin/whitelist", async (AddWhitelistRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
             Results.Ok(await store.Filler(http.GetCaller(), async s =>
             {
-                await AdminEndpoints.RequireAdmin(s, "admin_required", ct);
+                await AdminEndpoints.RequireAdmin(s, Refusals.AdminRequired, ct);
                 return await Add(s, Normalise(body.Emails), ct);
             }, ct)))
             .Produces<AddWhitelistResponse>().WithName("adminAddToWhitelist");
@@ -52,7 +52,7 @@ public static partial class WhitelistEndpoints
         {
             await store.Filler(http.GetCaller(), async s =>
             {
-                await AdminEndpoints.RequireAdmin(s, "admin_required", ct);
+                await AdminEndpoints.RequireAdmin(s, Refusals.AdminRequired, ct);
                 await Remove(s, email.Trim().ToLowerInvariant(), ct);
                 return 0;
             }, ct);
@@ -67,11 +67,11 @@ public static partial class WhitelistEndpoints
     public static List<string> Normalise(IEnumerable<string>? emails)
     {
         var cleaned = (emails ?? []).Select(e => (e ?? "").Trim().ToLowerInvariant()).Where(e => e.Length > 0).Distinct().ToList();
-        if (cleaned.Count == 0) throw new CommandRefusal("whitelist_emails_required", "send at least one email");
+        if (cleaned.Count == 0) throw Refusals.WhitelistEmailsRequired.Exception("send at least one email");
         if (cleaned.Count > MaxEmailsPerRequest)
-            throw new CommandRefusal("whitelist_too_many_emails", $"send at most {MaxEmailsPerRequest} emails at once");
+            throw Refusals.WhitelistTooManyEmails.Exception($"send at most {MaxEmailsPerRequest} emails at once");
         var invalid = cleaned.Where(e => e.Length > MaxEmailLength || !EmailShape().IsMatch(e)).ToList();
-        if (invalid.Count > 0) throw new CommandRefusal("whitelist_email_invalid", $"not a valid email: {string.Join(", ", invalid)}");
+        if (invalid.Count > 0) throw Refusals.WhitelistEmailInvalid.Exception($"not a valid email: {string.Join(", ", invalid)}");
         return cleaned;
     }
 
@@ -111,6 +111,6 @@ public static partial class WhitelistEndpoints
         await using var cmd = new NpgsqlCommand("delete from public.whitelist where lower(email) = @email", s.Connection, s.Transaction);
         cmd.Parameters.AddWithValue("email", email);
         if (await cmd.ExecuteNonQueryAsync(ct) == 0)
-            throw new CommandRefusal("whitelist_email_not_found", "that email is not on the whitelist");
+            throw Refusals.WhitelistEmailNotFound.Exception("that email is not on the whitelist");
     }
 }

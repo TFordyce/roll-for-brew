@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 
 namespace RollForBrew.Domain.Resolver.Phases;
@@ -8,13 +9,11 @@ internal sealed class SummaryPhase : EvalPhase
     public override string Id => "summary";
     public override void Run(EvalContext ctx)
     {
-        for (var i = 0; i < ctx.Players.Count; i++)
+        foreach (var r in ctx.Rollers)
         {
-            var roll = ctx.Rolls[i];
-            var reduced = ctx.DiceReduced[i];
             ctx.Summary.Add(new SummaryEntry(
-                ctx.Players[i], roll, ctx.Snapshots[i], ctx.Composed[i], roll + ctx.Composed[i],
-                roll == 1 && !reduced ? "nat1" : roll == 20 ? "nat20" : null, reduced));
+                r.PlayerId, r.Roll, r.SnapshotModifier, r.ComposedModifier, r.Roll + r.ComposedModifier,
+                r.Roll == 1 && !r.DiceReduced ? "nat1" : r.Roll == 20 ? "nat20" : null, r.DiceReduced));
         }
     }
 }
@@ -36,7 +35,7 @@ internal sealed class Phase6HeistsAndMarks : EvalPhase
 
         var round = ctx.RoundId.ToString();
         var marks = new List<(int KindOrder, long Seq, Guid Id, WorkingCast Cast, string CardName, string? Outcome)>();
-        foreach (var c in ctx.AllCasts.Values.Where(c => c.EffectKind == "draw_redirect"))
+        foreach (var c in ctx.AllCasts.Values.Where(c => c.EffectKind == EffectKind.DrawRedirect.ToWire()))
         {
             if (ctx.CardOfCast(c) is not { } card) continue;
             if (c.RoundId == ctx.RoundId && c.TargetPlayerId is not null && !c.Negated && !c.CastInputs.Flag("is_copy"))
@@ -45,11 +44,11 @@ internal sealed class Phase6HeistsAndMarks : EvalPhase
                 marks.Add((1, c.Seq, c.Id, c, card.Name, c.CastInputs.Text("draw_redirect_outcome")));
         }
 
-        foreach (var m in marks.OrderBy(m => m.KindOrder).ThenBy(m => m.Seq).ThenBy(m => m.Id, Jb.UuidOrder))
+        foreach (var m in marks.OrderBy(m => m.KindOrder).ThenBy(m => m.Seq).ThenBy(m => m.Id, DomainJson.UuidOrder))
         {
             var before = m.Outcome == "marked" ? null : "marked";
             ctx.Emit("draw_redirect", new SourceCast(m.Cast.Id, null, m.CardName, m.Cast.CasterId), m.Cast.TargetPlayerId,
-                TraceValue.Status(before), TraceValue.Status(m.Outcome),
+                TraceValue.Status(before!), TraceValue.Status(m.Outcome!),
                 ("outcome", m.Outcome == "fizzled" ? "no-op" : "applied"),
                 ("redirect_trigger", ((JsonElement?)m.Cast.EffectParams).Text("trigger")));
         }
@@ -68,12 +67,12 @@ internal sealed class Phase6HeistsAndMarks : EvalPhase
     private static IEnumerable<HeistRow> HeistOutcomes(EvalContext ctx)
     {
         foreach (var c in ctx.Casts
-                     .Where(c => c.EffectKind == "card_heist" && c.CastInputs.Has("stolen_instance_id")
+                     .Where(c => c.EffectKind == EffectKind.CardHeist.ToWire() && c.CastInputs.Has("stolen_instance_id")
                          && !c.CastInputs.Flag("is_copy"))
                      .OrderBy(c => c.Seq))
         {
             if (ctx.CardOfCast(c) is not { } card) continue;
-            if (!Guid.TryParse(c.CastInputs.Text("stolen_instance_id"), out var instanceId)) continue;
+            if (c.CastInputs.GuidOf("stolen_instance_id") is not { } instanceId) continue;
             var inst = ctx.S.DeckInstances.FirstOrDefault(d => d.Id == instanceId);
             var victim = c.TargetPlayerId;
 

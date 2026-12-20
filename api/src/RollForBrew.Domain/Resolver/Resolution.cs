@@ -34,7 +34,8 @@ public sealed record DerivedCastState(
     Guid RoundId,
     DateTimeOffset DbNow,
     IReadOnlyList<HeistMove> HeistMoves,
-    string? PendingReplayCaster = null)
+    string? PendingReplayCaster = null,
+    IReadOnlyList<Guid>? SupersededEarlEffectIds = null)
 {
     public static readonly DerivedCastState Empty = new([], [], new Dictionary<string, int>(), Guid.Empty, Guid.Empty, DateTimeOffset.MinValue, []);
 }
@@ -42,16 +43,3 @@ public sealed record DerivedCastState(
 public sealed record CastFlags(
     Guid CastId, bool Negated, Guid? RedirectedToCastId, Guid? SeizedByCastId, Guid? CopiedCastId,
     string? TargetPlayerId, string? TargetRole, bool TargetPending, bool SeizedKept = false);
-
-public sealed class ResolveException(string code, string message) : Exception(message)
-{
-    public string Code { get; } = code;
-    public static ResolveException RoundNotFound() => new("resolve_round_not_found", "resolve_round: round not found");
-    public static ResolveException NotAllRolled() => new("resolve_round_not_all_rolled", "resolve_round: not all participants have rolled yet");
-}
-
-public sealed class PhasePendingException(string phaseId, string reason)
-    : Exception($"phase {phaseId} not ported yet: {reason}")
-{
-    public string PhaseId { get; } = phaseId;
-}

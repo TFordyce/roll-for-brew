@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Resolver;
@@ -38,7 +39,7 @@ public class Phase5BrewDebtTests
             "brew_debt", castId, null);
         var snapshot = fx.Snapshot with { Rounds = [.. fx.Snapshot.Rounds, paid] };
 
-        var e = Assert.Throws<ResolveException>(() => Evaluator.Evaluate(snapshot, fx.RoundId, new ScriptedDieRoller()));
+        var e = Assert.Throws<RefusalException>(() => Evaluator.Evaluate(snapshot, fx.RoundId, new ScriptedDieRoller()));
         Assert.Equal("resolve_round_not_all_rolled", e.Code);
     }
 
@@ -57,7 +58,7 @@ public class Phase5BrewDebtTests
             ActiveEffects = [.. fx.Snapshot.ActiveEffects, immunity],
         };
 
-        var e = Assert.Throws<ResolveException>(() => Evaluator.Evaluate(snapshot, fx.RoundId, new ScriptedDieRoller()));
+        var e = Assert.Throws<RefusalException>(() => Evaluator.Evaluate(snapshot, fx.RoundId, new ScriptedDieRoller()));
         Assert.Equal("resolve_round_not_all_rolled", e.Code);
     }
 
@@ -96,6 +97,6 @@ public class Phase5BrewDebtTests
         Assert.Equal("brew_debt", Evaluator.Evaluate(before, fx.RoundId, new ScriptedDieRoller()).BrewerSource);
 
         var after = fx.Snapshot with { Rounds = RoundsWithResolvedAt(closedAt) };
-        Assert.Throws<ResolveException>(() => Evaluator.Evaluate(after, fx.RoundId, new ScriptedDieRoller()));
+        Assert.Throws<RefusalException>(() => Evaluator.Evaluate(after, fx.RoundId, new ScriptedDieRoller()));
     }
 }

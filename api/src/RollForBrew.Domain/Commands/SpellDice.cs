@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -33,19 +34,19 @@ public static class SpellDice
         const string fn = "resolve_pending_spell_die_manual";
         var spec = PendingDie(s, roundId, castId, player, fn);
         if (value is not { } v || !spec.Contains(v))
-            throw new CommandRefusal("die_value_out_of_range", $"{fn}: value must be between {spec.Min} and {spec.Max}");
+            throw Refusals.DieValueOutOfRange.Exception($"{fn}: value must be between {spec.Min} and {spec.Max}");
         return new Decision<bool>([new SetCastDiceRoll(castId, v)], Changed, true);
     }
 
     private static DiceSpec PendingDie(RoundSnapshot? s, Guid roundId, Guid castId, string player, string fn)
     {
         var cast = s?.SpellCasts.FirstOrDefault(c => c.Id == castId && c.RoundId == roundId)
-            ?? throw new CommandRefusal("cast_not_found", $"{fn}: cast not found");
+            ?? throw Refusals.CastNotFound.Exception($"{fn}: cast not found");
         // SQL compared with <>, so a cast with no target (a TABLE placeholder) passed this check.
         if (cast.TargetPlayerId is not null && cast.TargetPlayerId != player)
-            throw new CommandRefusal("not_die_target", $"{fn}: only the affected player can resolve this die");
+            throw Refusals.NotDieTarget.Exception($"{fn}: only the affected player can resolve this die");
         if (cast.EffectKind != "dice_modifier" || cast.CastInputs.Has("dice_roll"))
-            throw new CommandRefusal("no_pending_spell_die", $"{fn}: this cast has no pending die to resolve");
+            throw Refusals.NoPendingSpellDie.Exception($"{fn}: this cast has no pending die to resolve");
         return DiceSpec.Parse(((JsonElement?)cast.EffectParams).Text("dice"), $"{fn}: on cast {castId}");
     }
 
@@ -55,20 +56,20 @@ public static class SpellDice
     {
         const string fn = "set_tea_party_revolt_target";
         var round = s?.Rounds.FirstOrDefault(r => r.Id == roundId)
-            ?? throw new CommandRefusal("round_not_found", $"{fn}: round not found");
+            ?? throw Refusals.RoundNotFound.Exception($"{fn}: round not found");
         if (round.Status != "closed")
-            throw new CommandRefusal("round_not_open_for_casting", $"{fn}: round is not awaiting a pick");
+            throw Refusals.RoundNotOpenForCasting.Exception($"{fn}: round is not awaiting a pick");
 
         var outstanding = RoundQueries.OutstandingRevoltCasts(s!, roundId).Select(c => c.Id).ToList();
         if (outstanding.Count == 0)
-            throw new CommandRefusal("no_revolt_pick_outstanding", $"{fn}: no Tea Party Revolt pick is outstanding");
+            throw Refusals.NoRevoltPickOutstanding.Exception($"{fn}: no Tea Party Revolt pick is outstanding");
 
         var picker = RoundQueries.RevoltPicker(s!, roundId)
-            ?? throw new CommandRefusal("revolt_picker_not_ready", $"{fn}: not everyone has rolled yet");
+            ?? throw Refusals.RevoltPickerNotReady.Exception($"{fn}: not everyone has rolled yet");
         if (player != picker)
-            throw new CommandRefusal("not_revolt_picker", $"{fn}: only the lowest roller can choose who makes tea");
+            throw Refusals.NotRevoltPicker.Exception($"{fn}: only the lowest roller can choose who makes tea");
         if (!s!.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == targetPlayerId && p.ExcludedAt is null))
-            throw new CommandRefusal("invalid_cast_target", $"{fn}: target is not a participant in this round");
+            throw Refusals.InvalidCastTarget.Exception($"{fn}: target is not a participant in this round");
 
         return new Decision<bool>([new PickRevoltTarget(outstanding, targetPlayerId, player)], Changed, true);
     }
@@ -82,28 +83,28 @@ public static class SpellDice
         const string fn = "spend_courage_token";
         var window = s is null ? null : ReactionWindows.NewestOpen(s, roundId);
         if (window is null || s is null)
-            throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
+            throw Refusals.NoOpenReactionWindow.Exception($"{fn}: no open reaction window for this round");
         if (!s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == player))
-            throw new CommandRefusal("not_round_participant", $"{fn}: caller is not a participant in this round");
+            throw Refusals.NotRoundParticipant.Exception($"{fn}: caller is not a participant in this round");
         if (window.Layer != 0)
-            throw new CommandRefusal("no_courage_token_play",
+            throw Refusals.NoCourageTokenPlay.Exception(
                 $"{fn}: a Courage Token adds to your first roll, so it can only be spent in the first reaction window");
         if (!s.Rolls.Any(r => r.RoundId == roundId && r.PlayerId == player && r.Layer == 0))
-            throw new CommandRefusal("no_courage_token_play", $"{fn}: you have no roll this round to add to");
+            throw Refusals.NoCourageTokenPlay.Exception($"{fn}: you have no roll this round to add to");
 
         // _unspent_courage_tokens: the live projection, oldest first.
         var round = s.Rounds.First(r => r.Id == roundId);
         var token = ActiveEffects.AsOf(s, round.RoomId, roundId)
             .FirstOrDefault(e => e.EffectKind == "courage_token" && e.TargetPlayerId == player)
-            ?? throw new CommandRefusal("no_courage_token_play", $"{fn}: you have no Courage Token to spend");
+            ?? throw Refusals.NoCourageTokenPlay.Exception($"{fn}: you have no Courage Token to spend");
         var gift = s.SpellCasts.First(c => c.Id == token.SourceCastId);
         var diceSpec = ((JsonElement?)token.EffectParams).Text("dice") ?? "1d6";
 
         var castId = (newId ?? Guid.NewGuid)();
         var row = new SpellCastRow(
-            castId, roundId, player, gift.CardInstanceId, player, false, "dice_modifier",
-            Json(new JsonObject { ["dice"] = diceSpec }), null, s.DbNow, window.Id, false, 0, "CASTER",
-            Json(new JsonObject { ["courage_token_cast_id"] = token.SourceCastId.ToString() }),
+            castId, roundId, player, gift.CardInstanceId, player, false, EffectKind.DiceModifier.ToWire(),
+            DomainJson.ToElement(new JsonObject { ["dice"] = diceSpec }), null, s.DbNow, window.Id, false, 0, "CASTER",
+            DomainJson.ToElement(new JsonObject { ["courage_token_cast_id"] = token.SourceCastId.ToString() }),
             null, null, null, 0, null);
         var insert = new InsertSpellCast(row);
         var after = SnapshotPatcher.Apply(s, insert);
@@ -111,6 +112,4 @@ public static class SpellDice
             [insert, .. ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id)],
             Changed, castId);
     }
-
-    private static JsonElement Json(JsonObject o) => JsonDocument.Parse(o.ToJsonString()).RootElement;
 }

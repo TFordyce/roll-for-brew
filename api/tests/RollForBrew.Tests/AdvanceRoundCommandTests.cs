@@ -45,7 +45,7 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
           ('{_round}', 'p-a', 0, {a}, 'in_app', 0), ('{_round}', 'p-b', 0, {b}, 'in_app', 0);
         """);
 
-    private Task<CommandOutcome<System.Text.Json.Nodes.JsonObject>> Advance(AdvanceRound.Entry entry = AdvanceRound.Entry.Advance)
+    private Task<CommandOutcome<AdvanceOutcome>> Advance(AdvanceRound.Entry entry = AdvanceRound.Entry.Advance)
     {
         var advance = new AdvanceRound(new NoDiceRoller());
         return _store.Command(_round, _caller, s => advance.Decide(s, _round, entry));
@@ -111,7 +111,7 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
 
         Assert.Equal(1, outcome.Version);
         Assert.Equal(["layer-rolls-revealed"], (await Sent()).Select(m => m.Event));
-        Assert.False((bool?)outcome.Result["window_closed"]);
+        Assert.False(outcome.Result.WindowClosed);
         Assert.Equal("open", await _db.Scalar<string>($"select status from public.spell_reaction_windows where round_id = '{_round}'"));
     }
 
@@ -137,7 +137,7 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
 
         var outcome = await Advance();
 
-        Assert.True((bool?)outcome.Result["window_closed"] == false, outcome.Result.ToJsonString());
+        Assert.True(outcome.Result.WindowClosed == false, outcome.Result.ToString());
         var window = await _db.Scalar<Guid>($"select id from public.spell_reaction_windows where round_id = '{_round}' and layer = 0");
         var attached = await _db.Scalar<string>(
             $"select string_agg(right(id::text, 1), ',' order by id::text) from public.spell_casts where reaction_window_id = '{window}'");
@@ -158,7 +158,7 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
 
         var outcome = await Advance(AdvanceRound.Entry.Finalize);
 
-        Assert.True((bool?)outcome.Result["replay_pending"]);
+        Assert.True(outcome.Result.ReplayPending);
         Assert.Equal(["round-revealed", "room-changed"], (await Sent()).Select(m => m.Event));
     }
 
@@ -170,7 +170,7 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
 
         var outcome = await Advance();
 
-        Assert.Equal("layer_incomplete", (string?)outcome.Result["reason"]);
+        Assert.Equal("layer_incomplete", outcome.Result.Reason);
         Assert.Null(outcome.Version);
         Assert.Empty(await Sent());
     }
@@ -182,8 +182,8 @@ public class AdvanceRoundCommandTests : IAsyncLifetime
 
         var outcomes = await Task.WhenAll(Advance(), Advance());
 
-        Assert.Single(outcomes, o => (string?)o.Result["outcome"] == "windowOpened");
-        Assert.Single(outcomes, o => (string?)o.Result["reason"] == "round_not_closed");
+        Assert.Single(outcomes, o => o.Result.Outcome == "windowOpened");
+        Assert.Single(outcomes, o => o.Result.Reason == "round_not_closed");
         Assert.Equal(1, await _db.Scalar<long>($"select version from public.rooms where id = '{_room}'"));
         Assert.Equal(2, await _db.Scalar<int>($"select modifier from public.room_players where room_id = '{_room}' and player_id = 'p-b'"));
         Assert.Equal(1L, await _db.Scalar<long>($"select count(*) from public.spell_reaction_windows where round_id = '{_round}'"));

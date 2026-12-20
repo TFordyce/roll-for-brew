@@ -1,7 +1,7 @@
 using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -57,12 +57,13 @@ public class RoomStoreCommandTests : IAsyncLifetime
     [InlineData("resolve_round_not_found", 404)]
     public async Task A_resolver_refusal_becomes_a_problem_and_rolls_back(string code, int status)
     {
-        var ex = await Assert.ThrowsAsync<ProblemException>(() => _store.Command<string>(_round, _caller,
-            (RoundSnapshot? _) => throw new ResolveException(code, "resolve_round: the message")));
+        var refusal = Refusals.Find(code)!;
+        var ex = await Assert.ThrowsAsync<RefusalException>(() => _store.Command<string>(_round, _caller,
+            (RoundSnapshot? _) => throw refusal.Exception("resolve_round: the message")));
 
         Assert.Equal(code, ex.Code);
         Assert.Equal(status, ex.Status);
-        Assert.Equal("resolve_round: the message", ex.ProblemDetail);
+        Assert.Equal("resolve_round: the message", ex.Detail);
     }
 
     [Fact]
@@ -121,7 +122,7 @@ public class RoomStoreCommandTests : IAsyncLifetime
             begin raise warning 'ErrorSendingBroadcastMessage: boom'; end $f$;
             """);
 
-        var ex = await Assert.ThrowsAsync<ProblemException>(() => _store.Command(_round, _caller, _ => Touch()));
+        var ex = await Assert.ThrowsAsync<RefusalException>(() => _store.Command(_round, _caller, _ => Touch()));
 
         Assert.Equal("broadcast_failed", ex.Code);
         Assert.Equal(0, await Version());

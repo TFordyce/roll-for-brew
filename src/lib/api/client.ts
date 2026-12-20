@@ -210,7 +210,7 @@ export interface ApiClient {
   getRoomHistory(): Promise<RoomHistoryEntryResponse[]>;
   getRoomRounds(roomId: string): Promise<RoomRoundEntryResponse[]>;
   getRoomAdjustments(roomId: string): Promise<RoomAdjustmentEntryResponse[]>;
-  getBrewRatingAverage(playerId: string, window: StatsWindowParam): Promise<{ averageScore: number | string | null }>;
+  getBrewRatingAverage(playerId: string, window: StatsWindowParam): Promise<Json<"/stats/brew-rating/{playerId}">>;
 }
 
 function query(params: Record<string, string | number | boolean | string[] | undefined>): string {

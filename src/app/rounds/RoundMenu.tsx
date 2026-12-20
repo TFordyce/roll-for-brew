@@ -3,12 +3,9 @@
 import { useEffect, useState } from "react";
 import { firstNameOrFallback } from "@/lib/game/displayName";
 import { type MenuEntry } from "@/lib/api/types";
+import type { RoomMenuParticipant } from "@/lib/room/viewTypes";
 
-export type RoundMenuParticipant = {
-  playerId: string;
-  displayName: string | null;
-  email: string;
-};
+export type RoundMenuParticipant = RoomMenuParticipant;
 
 export function RoundMenu({
   entries,

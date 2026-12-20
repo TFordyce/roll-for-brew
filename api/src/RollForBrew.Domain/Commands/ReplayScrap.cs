@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -14,8 +15,6 @@ namespace RollForBrew.Domain.Commands;
 /// </summary>
 public static class ReplayScrap
 {
-    private static readonly HashSet<string> TransferKinds = ["persistent_modifier_transfer", "persistent_modifier_spend"];
-
     public static IReadOnlyList<Write> Scrap(RoundSnapshot s, Guid roundId)
     {
         var round = s.Rounds.FirstOrDefault(r => r.Id == roundId)
@@ -31,7 +30,7 @@ public static class ReplayScrap
         var affected = new HashSet<string>();
         if (round.BrewerId is { } brewer) affected.Add(brewer);
         affected.UnionWith(participants);
-        affected.UnionWith(casts.Where(c => c.EffectKind is { } k && TransferKinds.Contains(k) && c.TargetPlayerId is not null)
+        affected.UnionWith(casts.Where(c => EffectKinds.IsPersistentTransfer(c.EffectKind) && c.TargetPlayerId is not null)
             .Select(c => c.TargetPlayerId!));
 
         // #351: a participant holding a live negative-polarity roll-domain ward keeps their Layer-0 roll.
@@ -41,7 +40,7 @@ public static class ReplayScrap
         var current = SnapshotPatcher.Apply(s, writes);
 
         // #438: a Heist the attempt carried out goes back to the victim's free slot, or the deck, while the thief holds it.
-        foreach (var heist in casts.Where(c => c.EffectKind == "card_heist" && ((JsonElement?)c.CastInputs).Flag("heist_moved")))
+        foreach (var heist in casts.Where(c => c.EffectKind == EffectKind.CardHeist.ToWire() && ((JsonElement?)c.CastInputs).Flag("heist_moved")))
         {
             if (((JsonElement?)heist.CastInputs).GuidOf("stolen_instance_id") is not { } stolen || heist.TargetPlayerId is not { } victim)
                 continue;

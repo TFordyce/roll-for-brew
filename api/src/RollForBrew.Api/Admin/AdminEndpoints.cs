@@ -3,6 +3,7 @@ using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Draws;
 using RollForBrew.Api.RoundCommands;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
@@ -36,7 +37,7 @@ public static class AdminEndpoints
         app.MapGet("/admin/card-assignments", async (HttpContext http, RoomStore store, CancellationToken ct) =>
             Results.Ok(await store.Read(http.GetCaller(), async s =>
             {
-                await RequireAdmin(s, "admin_required", ct);
+                await RequireAdmin(s, Refusals.AdminRequired, ct);
                 return await CardAssignments(s, ct);
             }, ct)))
             .Produces<List<CardAssignment>>().WithName("adminGetCardAssignments");
@@ -63,12 +64,12 @@ public static class AdminEndpoints
         return app;
     }
 
-    /// <summary>The caller, once they are known to be an admin; <paramref name="code"/> otherwise.</summary>
-    internal static async Task<string> RequireAdmin(StoreSession s, string code, CancellationToken ct)
+    /// <summary>The caller, once they are known to be an admin; <paramref name="refusal"/> otherwise.</summary>
+    internal static async Task<string> RequireAdmin(StoreSession s, Refusal refusal, CancellationToken ct)
     {
         var caller = await s.CurrentPlayerId(ct: ct);
         if (await Scalar(s, ct, "select is_admin from public.players where id = @id", ("id", caller)) is not true)
-            throw new CommandRefusal(code, "caller is not an admin");
+            throw refusal.Exception("caller is not an admin");
         return caller;
     }
 
@@ -97,7 +98,7 @@ public static class AdminEndpoints
     /// real instance (#644), so the real holder is never touched.</summary>
     private static async Task<AllocationResponse> Allocate(StoreSession s, Guid cardId, AllocateRequest body, CancellationToken ct)
     {
-        await RequireAdmin(s, "admin_required", ct);
+        await RequireAdmin(s, Refusals.AdminRequired, ct);
         CardAllocation.RequireMarkChoice(body.MarkChoice);
         var target = body.PlayerId;
         var targetIsTest = await Scalar(s, ct, "select is_test from public.players where id = @id", ("id", target)) as bool?;
@@ -157,7 +158,7 @@ public static class AdminEndpoints
     /// goes back to the deck: it is deleted, with its admin-allocation draw rows.</summary>
     private static async Task Unassign(StoreSession s, Guid cardId, Guid? instanceId, CancellationToken ct)
     {
-        await RequireAdmin(s, "admin_required", ct);
+        await RequireAdmin(s, Refusals.AdminRequired, ct);
         await using var cmd = new NpgsqlCommand(instanceId is null
             ? "select id, location, is_test_copy from public.spell_deck_instances where card_id = @card and not is_test_copy limit 1 for update"
             : "select id, location, is_test_copy from public.spell_deck_instances where card_id = @card and id = @instance for update",
@@ -169,13 +170,13 @@ public static class AdminEndpoints
         bool copy;
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
-            if (!await r.ReadAsync(ct)) throw new CommandRefusal("card_not_found", "unknown card");
+            if (!await r.ReadAsync(ct)) throw Refusals.CardNotFound.Exception("unknown card");
             instance = r.GetGuid(0);
             location = r.GetString(1);
             copy = r.GetBoolean(2);
         }
         if (location is "in_deck" or "test_spent")
-            throw new CommandRefusal("card_not_assigned", "that card is not currently assigned to anyone");
+            throw Refusals.CardNotAssigned.Exception("that card is not currently assigned to anyone");
         if (copy) await RetireTestCopies(s, ct, instance);
         else await Exec(s, ct, "update public.spell_deck_instances set location = 'in_deck', held_by_player = null where id = @id", ("id", instance));
     }
@@ -205,9 +206,9 @@ public static class AdminEndpoints
     /// the cascade removes their rows. Announces the room once (best effort, as a Filler).</summary>
     private static async Task<long?> DeleteRound(StoreSession s, Guid roundId, string? reason, CancellationToken ct)
     {
-        var caller = await RequireAdmin(s, "admin_required_delete_round", ct);
+        var caller = await RequireAdmin(s, Refusals.AdminRequiredDeleteRound, ct);
         var trimmed = (reason ?? "").Trim();
-        if (trimmed.Length == 0) throw new CommandRefusal("delete_round_reason_required", "reason is required");
+        if (trimmed.Length == 0) throw Refusals.DeleteRoundReasonRequired.Exception("reason is required");
 
         Guid room;
         string status;
@@ -222,7 +223,7 @@ public static class AdminEndpoints
         {
             cmd.Parameters.AddWithValue("id", roundId);
             await using var r = await cmd.ExecuteReaderAsync(ct);
-            if (!await r.ReadAsync(ct)) throw new CommandRefusal("round_not_found", "round not found");
+            if (!await r.ReadAsync(ct)) throw Refusals.RoundNotFound.Exception("round not found");
             room = r.GetGuid(0);
             status = r.GetString(1);
             startedBy = r.IsDBNull(2) ? null : r.GetString(2);
@@ -273,9 +274,9 @@ public static class AdminEndpoints
     /// after the rounds, so their Cast Log rows no longer hold the copies. Announces the Test Room once.</summary>
     private static async Task<long?> EndTestSession(StoreSession s, CancellationToken ct)
     {
-        var caller = await RequireAdmin(s, "admin_required", ct);
+        var caller = await RequireAdmin(s, Refusals.AdminRequired, ct);
         var room = await Scalar(s, ct, "select id from public.rooms where is_test limit 1") as Guid?
-            ?? throw new CommandRefusal("test_room_not_found", "test room not found");
+            ?? throw Refusals.TestRoomNotFound.Exception("test room not found");
 
         await Exec(s, ct, "delete from public.spell_active_effects where room_id = @room", ("room", room));
         await Exec(s, ct, "delete from public.rounds where room_id = @room", ("room", room));

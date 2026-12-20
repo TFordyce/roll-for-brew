@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -14,8 +16,6 @@ namespace RollForBrew.Domain.Commands;
 /// </summary>
 public static class ActiveEffectPersistence
 {
-    private static readonly HashSet<string> PersistKinds = ["advantage", "disadvantage", "brewer_immunity", "draw_redirect", "courage_token"];
-
     /// <summary>record_active_effect_if_persistent: the active-effect row a cast row leaves behind, or null.
     /// A card with no duration leaves none, except a ward (unbounded) and a <c>persist = true</c> effect of
     /// the kinds above. An incoming ward is suppressed by an earlier ward on the same target in this room
@@ -31,11 +31,11 @@ public static class ActiveEffectPersistence
         Guid cardId, string? effectKind, JsonElement? effectParams, Guid sourceCastId)
     {
         var duration = current.SpellCards.FirstOrDefault(c => c.Id == cardId)?.DurationRounds;
-        if (duration is null && effectKind != "ward"
-            && !(effectKind is not null && PersistKinds.Contains(effectKind) && effectParams.Flag("persist")))
+        if (duration is null && effectKind != EffectKind.Ward.ToWire()
+            && !(EffectKinds.CanPersistWithoutDuration(effectKind) && effectParams.Flag("persist")))
             return null;
 
-        if (effectKind == "ward")
+        if (effectKind == EffectKind.Ward.ToWire())
         {
             var source = current.SpellCasts.FirstOrDefault(c => c.Id == sourceCastId);
             var newRound = source?.RoundId;
@@ -46,7 +46,7 @@ public static class ActiveEffectPersistence
                 candidates = candidates.Concat(ActiveEffects.AsOf(current, roomId, nr));
 
             var blocked = candidates.Any(e =>
-                e.TargetPlayerId == targetPlayerId && e.EffectKind == "ward"
+                e.TargetPlayerId == targetPlayerId && e.EffectKind == EffectKind.Ward.ToWire()
                 && WardRules.Overlaps(e.EffectParams, effectParams)
                 && (current.SpellCasts.FirstOrDefault(c => c.Id == e.SourceCastId) is not { } wc
                     || source is null
@@ -86,8 +86,8 @@ public static class ActiveEffectPersistence
             foreach (var player in participants)
             {
                 if (ph.TargetRole == "ALL_OTHER_PLAYERS" && player == ph.CasterId) continue;
-                JsonElement? inputs = ph.EffectKind == "dice_modifier"
-                    ? SpellCasting.Json(new System.Text.Json.Nodes.JsonObject { ["dice_roll"] = DiceSpec.Parse(ph.EffectParams.Text("dice"), "_fan_out_table_placeholder_casts").Roll(dice) })
+                JsonElement? inputs = ph.EffectKind == EffectKind.DiceModifier.ToWire()
+                    ? DomainJson.ToElement(new JsonObject { ["dice_roll"] = DiceSpec.Parse(ph.EffectParams.Text("dice"), "_fan_out_table_placeholder_casts").Roll(dice) })
                     : null;
                 var castWrite = new InsertSpellCast(new SpellCastRow(
                     newId(), roundId, ph.CasterId, ph.CardInstanceId, player, false, ph.EffectKind, ph.EffectParams,

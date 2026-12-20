@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -220,8 +221,8 @@ public class RoundBackfillTests
         var db = await Seed();
         var result = await CSharp(db, Boss, [A, B, C], Layers(L((A, 6), (B, 6), (C, 12)), L((A, 3), (B, 9))));
         var recap = await Same(db, result.RoundId!.Value, await db.AddUser(A));
-        Assert.Equal("tie", (string?)recap["layer_zero_outcome"]);
-        Assert.Empty(recap["trace"]!.AsArray());
+        Assert.Equal("tie", recap.LayerZeroOutcome);
+        Assert.Empty(recap.Trace.EnumerateArray());
     }
 
     [Fact]
@@ -264,9 +265,9 @@ public class RoundBackfillTests
         {
             return new Result(await RoundBackfillRules.Run(new RoomStore(ds), CallerOf(who), request), null);
         }
-        catch (ProblemException e)
+        catch (RefusalException e)
         {
-            return new Result(null, $"{e.Code}|{e.ProblemDetail}");
+            return new Result(null, $"{e.Code}|{e.Detail}");
         }
         catch (PostgresException e)
         {

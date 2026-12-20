@@ -5,16 +5,13 @@ import { useRoomRefresh, useRoomView } from "@/lib/room/RoomViewProvider";
 import { lastDripNotice } from "@/lib/game/lastDrip";
 import { SKIP_VOTE_GRACE_MS } from "@/lib/game/skipVote";
 import type {
-  ActiveEffectBadge,
   CompelledCast,
   DispellableEffect,
   DrinkType,
   HeldSpellCard,
   MenuEntry,
   PendingCast,
-  ReactionStackEntry,
   RollInputMode,
-  RoundParticipant,
 } from "@/lib/api/types";
 import type { LastDripPreview } from "@/lib/game/lastDrip";
 import {
@@ -84,59 +81,18 @@ export function RoomScreen({
   const active = room.activeRound;
   const isTestRoom = variant === "testRoom";
 
-  const roster = room.roster.map((r) => ({
-    playerId: r.playerId,
-    displayName: r.displayName,
-    email: r.email ?? "",
-    avatarUrl: r.avatarUrl,
-    modifier: Number(r.modifier),
-    isTest: r.isTest,
-    joined: r.joined,
-    effectBadges: r.effectBadges.map(
-      (b): ActiveEffectBadge => ({
-        effectId: b.effectId,
-        targetPlayerId: r.playerId,
-        cardName: b.cardName,
-        tier: b.tier as ActiveEffectBadge["tier"],
-        polarity: b.polarity as ActiveEffectBadge["polarity"],
-        roundsRemaining: Number(b.roundsRemaining ?? 0),
-      }),
-    ),
-  }));
+  const roster = room.roster;
   const namesByPlayerId = room.namesByPlayerId;
   const nameOf = (id: string, fallback = "Someone") => namesByPlayerId[id] ?? fallback;
 
-  const participants: RoundParticipant[] = (active?.participants ?? []).map((p) => ({
-    playerId: p.playerId,
-    displayName: p.displayName,
-    email: p.email ?? "",
-    avatarUrl: p.avatarUrl,
-    declaredAt: p.declaredAt,
-    excludedAt: p.excludedAt,
-  }));
-  const revealParticipants: RoundRevealParticipant[] = (active?.participants ?? []).map((p) => ({
-    playerId: p.playerId,
-    displayName: p.displayName,
-    email: p.email ?? "",
-    modifier: Number(p.modifier),
-  }));
-
+  const participants = active?.participants ?? [];
   const heldCards = viewer.heldCards as HeldSpellCard[];
   const heldCard = viewer.heldCard as HeldSpellCard | null;
   const dispellableEffects = viewer.dispellableEffects as DispellableEffect[];
-  const currentLayer = active ? Number(active.currentLayer) : 0;
+  const currentLayer = active?.currentLayer ?? 0;
   const rollInputMode = viewer.rollInputMode as RollInputMode | null;
   const drinkDefault = viewer.defaultDrinkType as DrinkType | null;
-  const lastDrip: LastDripPreview | null = viewer.lastDripPreview
-    ? {
-        targetPlayerId: viewer.lastDripPreview.targetPlayerId,
-        reason: viewer.lastDripPreview.reason as LastDripPreview["reason"],
-        passedOver: (viewer.lastDripPreview.passedOver ?? []).map((p) => ({
-          playerId: p.playerId,
-          reason: p.reason as "absent" | "roll_exempt",
-        })),
-      }
-    : null;
+  const lastDrip = viewer.lastDripPreview as LastDripPreview | null;
   const castNotice = lastDripNotice(lastDrip, (id) => nameOf(id, "A player"));
 
   const [held, setHeld] = useState<HeldReveal | null>(null);
@@ -151,14 +107,7 @@ export function RoomScreen({
   const heldReveal = !active ? held : null;
 
   const showClosed = active?.status === "closed";
-  const tiedParticipants = (active?.tiedParticipants ?? []).map((t) => ({
-    playerId: t.playerId,
-    displayName: t.displayName,
-    email: t.email ?? "",
-    avatarUrl: t.avatarUrl,
-    modifier: Number(t.modifier),
-    excludedAt: t.excludedAt,
-  }));
+  const tiedParticipants = active?.tiedParticipants ?? [];
   const compelled = viewer.compelledCast;
   const reaction = viewer.reaction;
   const revealRoundId = active?.roundId ?? heldReveal?.roundId ?? null;
@@ -169,7 +118,7 @@ export function RoomScreen({
   // the reveal hold and clears when the hold ends — never during "Who's In?".
   const viewport = useViewportSize();
   const tableVisible = revealRoundId !== null && (showClosed || heldReveal !== null);
-  const tableParticipants = active ? revealParticipants : (heldReveal?.participants ?? []);
+  const tableParticipants = active ? participants : (heldReveal?.participants ?? []);
   const tableLayout = computeTableLayout({
     participantIds: tableParticipants.map((p) => p.playerId),
     viewport,
@@ -261,30 +210,13 @@ export function RoomScreen({
       ) : null}
 
       {!isTestRoom ? (
-        <BrewRatingPanel
-          round={
-            viewer.rateableRound
-              ? {
-                  roundId: viewer.rateableRound.roundId,
-                  brewerDisplayName: viewer.rateableRound.brewerDisplayName,
-                  brewerEmail: viewer.rateableRound.brewerEmail ?? "",
-                  resolvedAt: viewer.rateableRound.resolvedAt,
-                  myScore: viewer.rateableRound.myScore === null ? null : Number(viewer.rateableRound.myScore),
-                }
-              : null
-          }
-          raterInitials={raterInitials}
-        />
+        <BrewRatingPanel round={viewer.rateableRound} raterInitials={raterInitials} />
       ) : null}
 
       {viewer.panels.menu ? (
         <RoundMenu
           entries={viewer.menu as MenuEntry[]}
-          participants={viewer.menuParticipants.map((p) => ({
-            playerId: p.playerId,
-            displayName: p.displayName,
-            email: p.email ?? "",
-          }))}
+          participants={viewer.menuParticipants}
         />
       ) : null}
 
@@ -293,7 +225,7 @@ export function RoomScreen({
           roundId={viewer.pendingSpellDraw.roundId}
           trigger={viewer.pendingSpellDraw.trigger as "nat1" | "nat20"}
           catalogNames={viewer.pendingSpellDraw.catalogNames}
-          otherCount={Number(viewer.pendingSpellDraw.otherCount)}
+          otherCount={viewer.pendingSpellDraw.otherCount}
         />
       ) : null}
 
@@ -372,7 +304,7 @@ export function RoomScreen({
                   key={currentLayer}
                   roundId={active.roundId}
                   selfPlayerId={selfPlayerId}
-                  ownRoll={viewer.ownRoll === null ? null : Number(viewer.ownRoll)}
+                  ownRoll={viewer.ownRoll}
                   tiedParticipants={tiedParticipants}
                   rollInputMode={rollInputMode}
                 />
@@ -383,13 +315,9 @@ export function RoomScreen({
                   roomId={roomId}
                   roundId={revealRoundId}
                   selfPlayerId={selfPlayerId}
-                  ownRoll={viewer.layerZeroOwnRoll === null ? null : Number(viewer.layerZeroOwnRoll)}
-                  ownDiscardedRoll={
-                    viewer.layerZeroOwnDiscardedRoll === null
-                      ? null
-                      : Number(viewer.layerZeroOwnDiscardedRoll)
-                  }
-                  participants={active ? revealParticipants : (heldReveal?.participants ?? [])}
+                  ownRoll={viewer.layerZeroOwnRoll}
+                  ownDiscardedRoll={viewer.layerZeroOwnDiscardedRoll}
+                  participants={active ? participants : (heldReveal?.participants ?? [])}
                   die={die}
                   onLayerZeroRolls={recordLayerZeroRolls}
                   onRevealed={holdReveal}
@@ -474,7 +402,7 @@ export function RoomScreen({
                   <form action={closeRoundAction} className="mt-3">
                     <input type="hidden" name="roundId" value={active.roundId} />
                     <SubmitButton disabled={!viewer.canClose} className={PRIMARY_BUTTON}>
-                      {viewer.canClose ? "Let's roll" : `Need ${Number(viewer.needMoreToClose)} more to roll`}
+                      {viewer.canClose ? "Let's roll" : `Need ${viewer.needMoreToClose} more to roll`}
                     </SubmitButton>
                   </form>
                 ) : null}
@@ -505,15 +433,7 @@ export function RoomScreen({
         </section>
       ) : null}
 
-      <RoundRecapHistory
-        entries={room.history.map((h) => ({
-          roundId: h.roundId,
-          resolvedAt: h.resolvedAt ?? "",
-          cupsMade: Number(h.cupsMade ?? 0),
-          brewerName: h.brewerName ?? "",
-        }))}
-        namesByPlayerId={namesByPlayerId}
-      />
+      <RoundRecapHistory entries={room.history} namesByPlayerId={namesByPlayerId} />
 
       {active && reaction ? (
         <ReactionBanner
@@ -522,25 +442,14 @@ export function RoomScreen({
           eligible={reaction.eligible}
           alreadyPassed={reaction.alreadyPassed}
           heldReactionCard={viewer.heldReactionCard as HeldSpellCard | null}
-          stack={reaction.stackInResolutionOrder.map(
-            (s): ReactionStackEntry => ({
-              castId: s.castId,
-              cardName: s.cardName,
-              casterId: s.casterId,
-              casterName: s.casterName,
-              targetStamp: s.targetStamp as ReactionStackEntry["targetStamp"],
-              negated: s.negated,
-              parentCastId: s.parentCastId,
-              seq: Number(s.seq),
-            }),
-          )}
+          stack={reaction.stackInResolutionOrder}
           participants={participants}
           pendingPlayers={reaction.pendingPlayers}
           skipVote={
             reaction.skipVote
               ? {
-                  votes: Number(reaction.skipVote.votes),
-                  threshold: Number(reaction.skipVote.threshold),
+                  votes: reaction.skipVote.votes,
+                  threshold: reaction.skipVote.threshold,
                   hasVoted: reaction.skipVote.hasVoted,
                   canVote: reaction.skipVote.canVote,
                   waitedOn: reaction.skipVote.waitedOn,

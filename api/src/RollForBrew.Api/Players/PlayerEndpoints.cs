@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Data.Schema;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.Players;
 
@@ -29,7 +29,7 @@ public static class PlayerEndpoints
         app.MapGet("/players/{playerId}", async (string playerId, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
             var player = await store.Read(http.GetCaller(), s => Players(s.Db.Players.AsNoTracking().Where(p => p.Id == playerId)).SingleOrDefaultAsync(ct), ct)
-                ?? throw new ProblemException("player_not_found", ProblemClass.Missing, "Player not found.");
+                ?? throw Refusals.PlayerNotFound.Exception();
             return Results.Ok(player);
         }).Produces<PlayerResponse>().WithName("getPlayer");
 
@@ -55,9 +55,9 @@ public static class PlayerEndpoints
 
         app.MapPut("/me/usual-drinks/{drinkType}", async (string drinkType, SetUsualDrinkRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
-            if (!DrinkTypes.Contains(drinkType)) throw Invalid("usual_drink_type_invalid", "The drink type must be tea or coffee.");
-            if (body.Milk is null || !MilkOptions.Contains(body.Milk)) throw Invalid("usual_drink_milk_invalid", "The milk is not one of the options.");
-            if (body.Sugar is null || !SugarOptions.Contains(body.Sugar)) throw Invalid("usual_drink_sugar_invalid", "The sugar is not one of the options.");
+            if (!DrinkTypes.Contains(drinkType)) throw Refusals.UsualDrinkTypeInvalid.Exception();
+            if (body.Milk is null || !MilkOptions.Contains(body.Milk)) throw Refusals.UsualDrinkMilkInvalid.Exception();
+            if (body.Sugar is null || !SugarOptions.Contains(body.Sugar)) throw Refusals.UsualDrinkSugarInvalid.Exception();
             await store.Filler(http.GetCaller(), async s =>
             {
                 var me = await s.CurrentPlayerId(ct: ct);
@@ -83,7 +83,7 @@ public static class PlayerEndpoints
         app.MapPut("/me/settings", async (SetSettingsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
         {
             if (body.RollInputMode is null || !RollInputModes.Contains(body.RollInputMode))
-                throw Invalid("roll_input_mode_invalid", "The roll input mode is not one of the options.");
+                throw Refusals.RollInputModeInvalid.Exception();
             await store.Filler(http.GetCaller(), async s =>
             {
                 var me = await s.CurrentPlayerId(ct: ct);
@@ -100,6 +100,4 @@ public static class PlayerEndpoints
 
     private static IQueryable<PlayerResponse> Players(IQueryable<Player> q) =>
         q.Select(p => new PlayerResponse(p.Id, p.DisplayName, p.Email, p.AvatarUrl, p.IsAdmin, p.IsTest));
-
-    private static ProblemException Invalid(string code, string title) => new(code, ProblemClass.Input, title);
 }

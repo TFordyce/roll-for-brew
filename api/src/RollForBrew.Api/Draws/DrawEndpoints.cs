@@ -3,6 +3,7 @@ using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Rolls;
 using RollForBrew.Api.RoundCommands;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Resolver;
 
@@ -28,7 +29,7 @@ public static class DrawEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => DrawLanding.RecordCritDraw(snap!, roundId, player, body.Trigger),
-                new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound, LoadViewer: true), ct);
             return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
         })
         .Produces<RoundCommandEndpoints.CommandResponse>().WithName("recordPendingSpellDraw");
@@ -58,9 +59,9 @@ public static class DrawEndpoints
             var snap = ctx.Snapshot!;
             var player = ctx.Actor;
             var trigger = snap.PendingDraws.FirstOrDefault(d => d.RoundId == roundId && d.PlayerId == player)?.Trigger
-                ?? throw new CommandRefusal("no_pending_spell_draw", "caller has no pending spell draw for this round");
+                ?? throw Refusals.NoPendingSpellDraw.Exception("caller has no pending spell draw for this round");
             if (snap.DeckInstances.Any(d => d.HeldByPlayer == player && d.Location == "pending_swap"))
-                throw new CommandRefusal("pending_swap_decision_open", "player already has a pending keep-or-swap decision");
+                throw Refusals.PendingSwapDecisionOpen.Exception("player already has a pending keep-or-swap decision");
 
             var instance = await Claim(ctx.Session, cardId, ct);
             LiveDrawMark? mark = null;
@@ -75,7 +76,7 @@ public static class DrawEndpoints
             var land = DrawLanding.LandDrawnCard(player, instance, trigger, mark, beneficiaryFreeSlot, drawerHeld);
             IReadOnlyList<Write> writes = [new DeletePendingSpellDraw(roundId, player), .. land.Writes];
             return new Decision<(Guid? InstanceId, bool NeedsSwap)>(writes, Changed, (instance, land.NeedsSwapDecision));
-        }, new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+        }, new CommandOptions(MissingRefusal: Refusals.RoundNotFound, LoadViewer: true), ct);
         return Results.Ok(new DrawResponse(outcome.Result.InstanceId, outcome.Result.NeedsSwap, outcome.Version!.Value));
     }
 
@@ -88,10 +89,10 @@ public static class DrawEndpoints
         {
             await RollEndpoints.RequireAdmin(ctx.Session, ct);
             if (!ctx.Round!.IsTest)
-                throw new CommandRefusal("round_not_in_test_room", "round is not in the Test Room");
+                throw Refusals.RoundNotInTestRoom.Exception("round is not in the Test Room");
             DrawLanding.RequireTrigger(body.Trigger);
             if (await Scalar(ctx.Session, ct, "select exists (select 1 from public.players where id = @id)", ("id", body.PlayerId)) is not true)
-                throw new CommandRefusal("target_player_not_found", "target player not found");
+                throw Refusals.TargetPlayerNotFound.Exception("target player not found");
 
             var snap = ctx.Snapshot!;
             var crit = DrawLanding.ResolveCritRedirect(snap, roundId, body.PlayerId);
@@ -102,7 +103,7 @@ public static class DrawEndpoints
                     snap.DeckInstances.Any(d => d.HeldByPlayer == recipient && d.Location == "pending_swap"))
                 : await DrawRedirects.PlayerHand(ctx.Session, recipient, ct);
             if (recipientHand.HasPendingSwap)
-                throw new CommandRefusal("pending_swap_decision_open", "player already has a pending keep-or-swap decision");
+                throw Refusals.PendingSwapDecisionOpen.Exception("player already has a pending keep-or-swap decision");
 
             var instance = await Claim(ctx.Session, body.CardId, ct);
             LiveDrawMark? mark = null;
@@ -116,7 +117,7 @@ public static class DrawEndpoints
             var land = DrawLanding.LandDrawnCard(recipient, instance, body.Trigger, mark, beneficiaryFreeSlot, recipientHand.HeldInstanceId);
             IReadOnlyList<Write> writes = [.. crit.Writes, .. land.Writes];
             return new Decision<(Guid? InstanceId, bool NeedsSwap)>(writes, Changed, (instance, land.NeedsSwapDecision));
-        }, new CommandOptions(MissingCode: "round_not_found", ViewerOverride: body.PlayerId, ResolveActor: false, AlwaysAnnounce: true), ct);
+        }, new CommandOptions(MissingRefusal: Refusals.RoundNotFound, ViewerOverride: body.PlayerId, ResolveActor: false, AlwaysAnnounce: true), ct);
         return Results.Ok(new DrawResponse(outcome.Result.InstanceId, outcome.Result.NeedsSwap, outcome.Version!.Value));
     }
 
@@ -138,7 +139,7 @@ public static class DrawEndpoints
              limit 1
                for update skip locked
             """, ("card", cardId.Value)) as Guid?
-            ?? throw new CommandRefusal("card_not_in_deck", "that card is not currently in the deck");
+            ?? throw Refusals.CardNotInDeck.Exception("that card is not currently in the deck");
     }
 
     private static async Task<object?> Scalar(StoreSession s, CancellationToken ct, string sql, params (string Name, object Value)[] args)

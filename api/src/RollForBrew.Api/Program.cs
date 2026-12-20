@@ -1,3 +1,4 @@
+using Microsoft.OpenApi;
 using RollForBrew.Api;
 using Npgsql;
 using RollForBrew.Api.ActingAs;
@@ -38,7 +39,23 @@ var corsOrigins = (builder.Configuration["CORS_ORIGINS"] ?? "")
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.SetIsOriginAllowed(origin => CorsOrigins.IsAllowed(origin, corsOrigins)).AllowAnyHeader().AllowAnyMethod()));
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    // System.Text.Json's Web defaults enable AllowReadingFromString, which makes ASP.NET Core OpenAPI
+    // emit ["integer", "string"] / ["number", "string"]. Strip the string union so generated TS types
+    // emit pure `number` for int/long/decimal properties.
+    options.AddSchemaTransformer((schema, _, _) =>
+    {
+        if (schema.Type is { } t
+            && t.HasFlag(JsonSchemaType.String)
+            && (t.HasFlag(JsonSchemaType.Integer) || t.HasFlag(JsonSchemaType.Number)))
+        {
+            schema.Type = t & ~JsonSchemaType.String;
+            schema.Pattern = null;
+        }
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddSupabaseJwt(builder.Configuration);
 builder.Services.AddSingleton<NpgsqlDataSource>(sp =>
     RoomStore.BuildDataSource(sp.GetRequiredService<IConfiguration>().GetConnectionString("Postgres")

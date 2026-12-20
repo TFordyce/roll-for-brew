@@ -407,11 +407,7 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
+              "type": "integer",
               "format": "int32"
             }
           }
@@ -546,7 +542,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JsonObject"
+                  "$ref": "#/components/schemas/AdvanceOutcome"
                 }
               }
             }
@@ -577,7 +573,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JsonObject"
+                  "$ref": "#/components/schemas/AdvanceOutcome"
                 }
               }
             }
@@ -608,7 +604,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JsonObject"
+                  "$ref": "#/components/schemas/RoundRecapResponse"
                 }
               }
             }
@@ -2396,11 +2392,7 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
+              "type": "integer",
               "format": "int32"
             }
           }
@@ -2827,11 +2819,7 @@
             "format": "date-time"
           },
           "currentLayer": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "isTiePhase": {
@@ -2927,6 +2915,106 @@
           }
         }
       },
+      "AdvanceOutcome": {
+        "required": [
+          "outcome"
+        ],
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "layer": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "brewerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cupsMade": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "rolls": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RevealedRollDto"
+            }
+          },
+          "replayPending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "tiedPlayerIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "rolloff": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "windowClosed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "finalization": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AdvanceOutcome"
+              }
+            ]
+          },
+          "layerRolls": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LayerRollsDto"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "AllocateRequest": {
         "required": [
           "playerId",
@@ -2986,11 +3074,9 @@
             ]
           },
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -3045,11 +3131,9 @@
         "type": "object",
         "properties": {
           "averageScore": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "double"
           }
@@ -3135,11 +3219,7 @@
             "format": "uuid"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -3169,11 +3249,9 @@
             }
           },
           "declaredNumber": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
@@ -3200,11 +3278,9 @@
             "format": "uuid"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }
@@ -3277,19 +3353,13 @@
             ]
           },
           "drawCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "myRating": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
@@ -3305,11 +3375,9 @@
         "type": "object",
         "properties": {
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }
@@ -3418,11 +3486,7 @@
             "type": "string"
           },
           "cupsMade": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -3449,19 +3513,13 @@
         "type": "object",
         "properties": {
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }
@@ -3537,11 +3595,7 @@
             "type": "boolean"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -3570,11 +3624,9 @@
             "type": "string"
           },
           "roundsRemaining": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -3587,11 +3639,9 @@
         "type": "object",
         "properties": {
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -3620,11 +3670,7 @@
             "type": "string"
           },
           "layer": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -3709,11 +3755,9 @@
             "format": "date-time"
           },
           "cupsMade": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
@@ -3763,9 +3807,7 @@
           }
         }
       },
-      "JsonObject": {
-        "type": "object"
-      },
+      "JsonElement": { },
       "LastDripPreviewRow": {
         "required": [
           "targetPlayerId",
@@ -3797,6 +3839,25 @@
           }
         }
       },
+      "LayerRollsDto": {
+        "required": [
+          "layer",
+          "rolls"
+        ],
+        "type": "object",
+        "properties": {
+          "layer": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rolls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevealedRollDto"
+            }
+          }
+        }
+      },
       "LogRequest": {
         "required": [
           "targetPlayerId",
@@ -3809,11 +3870,7 @@
             "type": "string"
           },
           "delta": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "reason": {
@@ -3848,27 +3905,15 @@
             "type": "string"
           },
           "roundsPlayed": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           },
           "roundsLost": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           },
           "lossPercentage": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "double"
           }
         }
@@ -3896,11 +3941,7 @@
             "type": "string"
           },
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -3912,11 +3953,7 @@
         "type": "object",
         "properties": {
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -3967,27 +4004,15 @@
         "type": "object",
         "properties": {
           "cupsMade": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "adjustments": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "spellEffects": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -4014,11 +4039,7 @@
             "type": "string"
           },
           "peakModifier": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -4030,11 +4051,9 @@
         "type": "object",
         "properties": {
           "score": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -4142,11 +4161,7 @@
             ]
           },
           "modifier": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "declaredAt": {
@@ -4284,11 +4299,7 @@
             "type": "string"
           },
           "otherCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "catalogNames": {
@@ -4310,11 +4321,7 @@
             "type": "string"
           },
           "modifier": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -4367,11 +4374,7 @@
             "type": "string"
           },
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -4407,11 +4410,9 @@
             "format": "date-time"
           },
           "myScore": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -4451,11 +4452,9 @@
             "format": "uuid"
           },
           "spendAmount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -4476,13 +4475,26 @@
             "format": "uuid"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ReactionSkip": {
+        "required": [
+          "playerId",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -4526,11 +4538,7 @@
             "format": "uuid"
           },
           "seq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -4556,19 +4564,11 @@
             "format": "uuid"
           },
           "layer": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "pollRound": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "eligible": {
@@ -4613,6 +4613,172 @@
             "items": {
               "$ref": "#/components/schemas/ReactionStackRow"
             }
+          }
+        }
+      },
+      "RecapCast": {
+        "required": [
+          "castId",
+          "seq",
+          "cardName",
+          "casterPlayerId",
+          "targetPlayerId",
+          "targetPending",
+          "effectKind",
+          "phase",
+          "negated",
+          "redirectedToCastId",
+          "compelledByCastId",
+          "onStack"
+        ],
+        "type": "object",
+        "properties": {
+          "castId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cardName": {
+            "type": "string"
+          },
+          "casterPlayerId": {
+            "type": "string"
+          },
+          "targetPlayerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetPending": {
+            "type": "boolean"
+          },
+          "effectKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phase": {
+            "type": "string"
+          },
+          "negated": {
+            "type": "boolean"
+          },
+          "redirectedToCastId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "compelledByCastId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onStack": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecapLayerParticipant": {
+        "required": [
+          "layer",
+          "playerId"
+        ],
+        "type": "object",
+        "properties": {
+          "layer": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "playerId": {
+            "type": "string"
+          }
+        }
+      },
+      "RecapLayerRoll": {
+        "required": [
+          "playerId",
+          "layer",
+          "value",
+          "modifierSnapshot",
+          "discardedValue",
+          "enteredByAdmin"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "modifierSnapshot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "discardedValue": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "enteredByAdmin": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecapSummaryEntry": {
+        "required": [
+          "playerId",
+          "roll",
+          "snapshot",
+          "composed",
+          "total",
+          "nat",
+          "diceReduced"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "roll": {
+            "type": "number",
+            "format": "double"
+          },
+          "snapshot": {
+            "type": "number",
+            "format": "double"
+          },
+          "composed": {
+            "type": "number",
+            "format": "double"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "nat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "diceReduced": {
+            "type": "boolean"
           }
         }
       },
@@ -4661,11 +4827,7 @@
             "type": "string"
           },
           "delta": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "reason": {
@@ -4736,11 +4898,9 @@
             ]
           },
           "cupsMade": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -4754,6 +4914,34 @@
         "properties": {
           "trigger": {
             "type": "string"
+          }
+        }
+      },
+      "RevealedRollDto": {
+        "required": [
+          "playerId",
+          "value",
+          "discardedValue",
+          "enteredByAdmin"
+        ],
+        "type": "object",
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "discardedValue": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "enteredByAdmin": {
+            "type": "boolean"
           }
         }
       },
@@ -4787,19 +4975,13 @@
         "type": "object",
         "properties": {
           "value": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }
@@ -4849,11 +5031,7 @@
             "type": "string"
           },
           "delta": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "reason": {
@@ -4892,11 +5070,7 @@
             "format": "date-time"
           },
           "delta": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "reason": {
@@ -4948,11 +5122,7 @@
             "format": "date"
           },
           "resolvedRoundCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -5046,11 +5216,7 @@
             "format": "date-time"
           },
           "cupsMade": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "starterId": {
@@ -5094,11 +5260,7 @@
         "type": "object",
         "properties": {
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           },
           "room": {
@@ -5144,11 +5306,7 @@
             ]
           },
           "modifier": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "isTest": {
@@ -5195,15 +5353,79 @@
             ]
           },
           "modifier": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "isTest": {
             "type": "boolean"
+          }
+        }
+      },
+      "RoundRecapResponse": {
+        "required": [
+          "resolved",
+          "layerZeroOutcome",
+          "trace",
+          "players",
+          "provisional",
+          "casts",
+          "scrappedGenerations",
+          "layers",
+          "layerParticipants",
+          "reactionSkips"
+        ],
+        "type": "object",
+        "properties": {
+          "resolved": {
+            "type": "boolean"
+          },
+          "layerZeroOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "trace": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "players": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecapSummaryEntry"
+            }
+          },
+          "provisional": {
+            "type": "boolean"
+          },
+          "casts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapCast"
+            }
+          },
+          "scrappedGenerations": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapLayerRoll"
+            }
+          },
+          "layerParticipants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapLayerParticipant"
+            }
+          },
+          "reactionSkips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReactionSkip"
+            }
           }
         }
       },
@@ -5229,11 +5451,7 @@
             "type": "string"
           },
           "roundsLost": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -5276,11 +5494,7 @@
             "format": "date-time"
           },
           "currentLayer": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         }
@@ -5292,11 +5506,9 @@
         "type": "object",
         "properties": {
           "score": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -5399,19 +5611,11 @@
             "format": "date-time"
           },
           "votes": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "threshold": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "hasVoted": {
@@ -5437,11 +5641,9 @@
             "format": "uuid"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }
@@ -5474,11 +5676,7 @@
             "format": "uuid"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -5546,11 +5744,7 @@
             ]
           },
           "modifier": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "excludedAt": {
@@ -5579,11 +5773,9 @@
             }
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }
@@ -5676,11 +5868,7 @@
             "type": "boolean"
           },
           "needMoreToClose": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "canDeclareLate": {
@@ -5693,29 +5881,23 @@
             "type": "boolean"
           },
           "ownRoll": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
           "layerZeroOwnRoll": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
           "layerZeroOwnDiscardedRoll": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
@@ -5928,11 +6110,9 @@
             "type": "boolean"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int64"
           }

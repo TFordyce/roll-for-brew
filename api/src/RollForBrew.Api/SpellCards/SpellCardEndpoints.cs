@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.SpellCards;
 
@@ -31,9 +31,9 @@ public static class SpellCardEndpoints
                 // No room argument: the real caller, never an Acting As target.
                 var me = await s.CurrentPlayerId(ct: ct);
                 if (!await s.Db.Players.AnyAsync(p => p.Id == me && p.IsAdmin, ct))
-                    throw new ProblemException("admin_required_in_deck_cards", ProblemClass.Auth, "Only an admin can list the in-deck cards.");
+                    throw Refusals.AdminRequiredInDeckCards.Exception();
                 if (!await s.Db.Rooms.AnyAsync(r => r.Id == roomId && r.IsTest, ct))
-                    throw new ProblemException("in_deck_cards_test_room_only", ProblemClass.State, "The in-deck cards are listed only for the Test Room.");
+                    throw Refusals.InDeckCardsTestRoomOnly.Exception();
                 return await (from i in s.Db.SpellDeckInstances.AsNoTracking()
                               join c in s.Db.SpellCards on i.CardId equals c.Id
                               where i.Location == "in_deck"

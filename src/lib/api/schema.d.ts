@@ -1319,7 +1319,7 @@ export interface components {
             /** Format: date-time */
             closedAt: null | string;
             /** Format: int32 */
-            currentLayer: number | string;
+            currentLayer: number;
             isTiePhase: boolean;
             participants: components["schemas"]["ParticipantView"][];
             tiedParticipants: components["schemas"]["TiedParticipantView"][];
@@ -1340,6 +1340,24 @@ export interface components {
         AdminDeleteRequest: {
             reason: null | string;
         };
+        AdvanceOutcome: {
+            outcome: string;
+            /** Format: int32 */
+            layer?: null | number;
+            reason?: null | string;
+            brewerId?: null | string;
+            /** Format: int32 */
+            cupsMade?: null | number;
+            rolls?: null | components["schemas"]["RevealedRollDto"][];
+            replayPending?: null | boolean;
+            tiedPlayerIds?: null | string[];
+            rolloff?: null | boolean;
+            windowClosed?: null | boolean;
+            finalization?: null | components["schemas"]["AdvanceOutcome"];
+            layerRolls?: null | components["schemas"]["LayerRollsDto"];
+            /** Format: int64 */
+            version?: null | number;
+        };
         AllocateRequest: {
             playerId: string;
             markChoice: null | string;
@@ -1354,7 +1372,7 @@ export interface components {
         BackfillEntry: {
             playerId: null | string;
             /** Format: int32 */
-            value: null | number | string;
+            value: null | number;
         };
         BackfillRequest: {
             participantIds: null | string[];
@@ -1366,7 +1384,7 @@ export interface components {
         };
         BrewRatingAverageResponse: {
             /** Format: double */
-            averageScore: null | number | string;
+            averageScore: null | number;
         };
         CardAssignment: {
             /** Format: uuid */
@@ -1388,20 +1406,20 @@ export interface components {
             /** Format: uuid */
             closedRoundId: null | string;
             /** Format: int64 */
-            version: number | string;
+            version: number;
         };
         CastRequest: {
             targetPlayerId: null | string;
             chosenPlayerIds: null | string[];
             /** Format: int32 */
-            declaredNumber: null | number | string;
+            declaredNumber: null | number;
             invokedCardName: null | string;
         };
         CastResponse: {
             /** Format: uuid */
             castId: null | string;
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
         CatalogCardResponse: {
             /** Format: uuid */
@@ -1419,14 +1437,14 @@ export interface components {
             tier: string;
             effectText: null | string;
             /** Format: int32 */
-            drawCount: number | string;
+            drawCount: number;
             /** Format: int32 */
-            myRating: null | number | string;
+            myRating: null | number;
             isCastEligible: boolean;
         };
         CommandResponse: {
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
         CompelledCastRow: {
             castingTime: string;
@@ -1453,16 +1471,16 @@ export interface components {
             displayName: null | string;
             email: string;
             /** Format: int64 */
-            cupsMade: number | string;
+            cupsMade: number;
         };
         DeleteRoundRequest: {
             reason: null | string;
         };
         DieRollResponse: {
             /** Format: int32 */
-            value: number | string;
+            value: number;
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
         DispellableRow: {
             /** Format: uuid */
@@ -1483,7 +1501,7 @@ export interface components {
             instanceId: null | string;
             needsSwapDecision: boolean;
             /** Format: int64 */
-            version: number | string;
+            version: number;
         };
         EffectBadge: {
             /** Format: uuid */
@@ -1492,11 +1510,11 @@ export interface components {
             tier: string;
             polarity: string;
             /** Format: int32 */
-            roundsRemaining: null | number | string;
+            roundsRemaining: null | number;
         };
         EnterDieRequest: {
             /** Format: int32 */
-            value: null | number | string;
+            value: null | number;
         };
         EnterRoomResponse: {
             /** Format: uuid */
@@ -1505,7 +1523,7 @@ export interface components {
         ExcludeRequest: {
             playerId: string;
             /** Format: int32 */
-            layer: number | string;
+            layer: number;
         };
         HasRollsResponse: {
             hasAnyRolls: boolean;
@@ -1528,7 +1546,7 @@ export interface components {
             /** Format: date-time */
             resolvedAt: null | string;
             /** Format: int32 */
-            cupsMade: null | number | string;
+            cupsMade: null | number;
             brewerId: null | string;
             brewerName: null | string;
         };
@@ -1541,16 +1559,21 @@ export interface components {
             castingTime: string;
             edition: string;
         };
-        JsonObject: Record<string, never>;
+        JsonElement: unknown;
         LastDripPreviewRow: {
             targetPlayerId: null | string;
             reason: null | string;
             passedOver: null | components["schemas"]["PassedOverRow"][];
         };
+        LayerRollsDto: {
+            /** Format: int32 */
+            layer: number;
+            rolls: components["schemas"]["RevealedRollDto"][];
+        };
         LogRequest: {
             targetPlayerId: string;
             /** Format: int32 */
-            delta: number | string;
+            delta: number;
             reason: null | string;
         };
         LossPercentageEntry: {
@@ -1558,11 +1581,11 @@ export interface components {
             displayName: null | string;
             email: string;
             /** Format: int64 */
-            roundsPlayed: number | string;
+            roundsPlayed: number;
             /** Format: int64 */
-            roundsLost: number | string;
+            roundsLost: number;
             /** Format: double */
-            lossPercentage: number | string;
+            lossPercentage: number;
         };
         ManualDrawRequest: {
             /** Format: uuid */
@@ -1571,11 +1594,11 @@ export interface components {
         ManualRollAsRequest: {
             playerId: string;
             /** Format: int32 */
-            value: number | string;
+            value: number;
         };
         ManualRollRequest: {
             /** Format: int32 */
-            value: number | string;
+            value: number;
         };
         MenuEntryView: {
             playerId: string;
@@ -1587,22 +1610,22 @@ export interface components {
         };
         ModifierBreakdown: {
             /** Format: int32 */
-            cupsMade: number | string;
+            cupsMade: number;
             /** Format: int32 */
-            adjustments: number | string;
+            adjustments: number;
             /** Format: int32 */
-            spellEffects: number | string;
+            spellEffects: number;
         };
         ModifierPeakEntry: {
             playerId: string;
             displayName: null | string;
             email: string;
             /** Format: int64 */
-            peakModifier: number | string;
+            peakModifier: number;
         };
         MyRatingResponse: {
             /** Format: int32 */
-            score: null | number | string;
+            score: null | number;
         };
         Panels: {
             brewRating: boolean;
@@ -1627,7 +1650,7 @@ export interface components {
             email: null | string;
             avatarUrl: null | string;
             /** Format: int32 */
-            modifier: number | string;
+            modifier: number;
             /** Format: date-time */
             declaredAt: string;
             /** Format: date-time */
@@ -1668,13 +1691,13 @@ export interface components {
             roundId: string;
             trigger: string;
             /** Format: int32 */
-            otherCount: number | string;
+            otherCount: number;
             catalogNames: string[];
         };
         PlayerModifierResponse: {
             playerId: string;
             /** Format: int32 */
-            modifier: number | string;
+            modifier: number;
         };
         PlayerResponse: {
             id: string;
@@ -1687,7 +1710,7 @@ export interface components {
         ProxyRollRequest: {
             playerId: string;
             /** Format: int32 */
-            value: number | string;
+            value: number;
         };
         RateableRoundView: {
             /** Format: uuid */
@@ -1697,7 +1720,7 @@ export interface components {
             /** Format: date-time */
             resolvedAt: string;
             /** Format: int32 */
-            myScore: null | number | string;
+            myScore: null | number;
         };
         RatingIdResponse: {
             /** Format: uuid */
@@ -1708,13 +1731,17 @@ export interface components {
             /** Format: uuid */
             targetCastId: null | string;
             /** Format: int32 */
-            spendAmount: null | number | string;
+            spendAmount: null | number;
         };
         ReactionCastResponse: {
             /** Format: uuid */
             castId: null | string;
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
+        };
+        ReactionSkip: {
+            playerId: string;
+            reason: string;
         };
         ReactionStackRow: {
             /** Format: uuid */
@@ -1727,15 +1754,15 @@ export interface components {
             /** Format: uuid */
             parentCastId: null | string;
             /** Format: int64 */
-            seq: number | string;
+            seq: number;
         };
         ReactionView: {
             /** Format: uuid */
             windowId: string;
             /** Format: int32 */
-            layer: number | string;
+            layer: number;
             /** Format: int32 */
-            pollRound: number | string;
+            pollRound: number;
             eligible: boolean;
             alreadyPassed: boolean;
             stack: components["schemas"]["ReactionStackRow"][];
@@ -1744,6 +1771,53 @@ export interface components {
             courageTokens: components["schemas"]["CourageTokenRow"][];
             compelled: boolean;
             stackInResolutionOrder: components["schemas"]["ReactionStackRow"][];
+        };
+        RecapCast: {
+            /** Format: uuid */
+            castId: string;
+            /** Format: int64 */
+            seq: number;
+            cardName: string;
+            casterPlayerId: string;
+            targetPlayerId: null | string;
+            targetPending: boolean;
+            effectKind: null | string;
+            phase: string;
+            negated: boolean;
+            /** Format: uuid */
+            redirectedToCastId: null | string;
+            compelledByCastId: null | string;
+            onStack: boolean;
+        };
+        RecapLayerParticipant: {
+            /** Format: int32 */
+            layer: number;
+            playerId: string;
+        };
+        RecapLayerRoll: {
+            playerId: string;
+            /** Format: int32 */
+            layer: number;
+            /** Format: int32 */
+            value: number;
+            /** Format: int32 */
+            modifierSnapshot: number;
+            /** Format: int32 */
+            discardedValue: null | number;
+            enteredByAdmin: boolean;
+        };
+        RecapSummaryEntry: {
+            playerId: string;
+            /** Format: double */
+            roll: number;
+            /** Format: double */
+            snapshot: number;
+            /** Format: double */
+            composed: number;
+            /** Format: double */
+            total: number;
+            nat: null | string;
+            diceReduced: boolean;
         };
         RecentAdjustment: {
             /** Format: uuid */
@@ -1756,7 +1830,7 @@ export interface components {
             actorDisplayName: null | string;
             actorEmail: string;
             /** Format: int32 */
-            delta: number | string;
+            delta: number;
             reason: string;
             /** Format: date-time */
             createdAt: string;
@@ -1776,10 +1850,18 @@ export interface components {
             brewerDisplayName: null | string;
             brewerEmail: null | string;
             /** Format: int32 */
-            cupsMade: null | number | string;
+            cupsMade: null | number;
         };
         RecordDrawRequest: {
             trigger: string;
+        };
+        RevealedRollDto: {
+            playerId: string;
+            /** Format: int32 */
+            value: number;
+            /** Format: int32 */
+            discardedValue: null | number;
+            enteredByAdmin: boolean;
         };
         RevoltPickRequest: {
             targetPlayerId: string;
@@ -1789,9 +1871,9 @@ export interface components {
         };
         RollResponse: {
             /** Format: int32 */
-            value: number | string;
+            value: number;
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
         RoomAdjustment: {
             /** Format: uuid */
@@ -1803,7 +1885,7 @@ export interface components {
             actorDisplayName: null | string;
             actorEmail: string;
             /** Format: int32 */
-            delta: number | string;
+            delta: number;
             reason: string;
             /** Format: date-time */
             createdAt: string;
@@ -1814,7 +1896,7 @@ export interface components {
             /** Format: date-time */
             createdAt: null | string;
             /** Format: int32 */
-            delta: number | string;
+            delta: number;
             reason: string;
             actorId: string;
             actorDisplayName: null | string;
@@ -1829,7 +1911,7 @@ export interface components {
             /** Format: date */
             date: null | string;
             /** Format: int64 */
-            resolvedRoundCount: number | string;
+            resolvedRoundCount: number;
         };
         RoomPart: {
             /** Format: uuid */
@@ -1852,7 +1934,7 @@ export interface components {
             /** Format: date-time */
             resolvedAt: null | string;
             /** Format: int32 */
-            cupsMade: number | string;
+            cupsMade: number;
             starterId: string;
             starterDisplayName: null | string;
             starterEmail: string;
@@ -1864,7 +1946,7 @@ export interface components {
         };
         RoomViewResponse: {
             /** Format: int64 */
-            version: number | string;
+            version: number;
             room: components["schemas"]["RoomPart"];
             viewer: components["schemas"]["ViewerPart"];
         };
@@ -1874,7 +1956,7 @@ export interface components {
             email: null | string;
             avatarUrl: null | string;
             /** Format: int32 */
-            modifier: number | string;
+            modifier: number;
             isTest: boolean;
             effectBadges: components["schemas"]["EffectBadge"][];
             joined: boolean;
@@ -1885,15 +1967,27 @@ export interface components {
             email: string;
             avatarUrl: null | string;
             /** Format: int32 */
-            modifier: number | string;
+            modifier: number;
             isTest: boolean;
+        };
+        RoundRecapResponse: {
+            resolved: boolean;
+            layerZeroOutcome: null | string;
+            trace: components["schemas"]["JsonElement"];
+            players: null | components["schemas"]["RecapSummaryEntry"][];
+            provisional: boolean;
+            casts: components["schemas"]["RecapCast"][];
+            scrappedGenerations: components["schemas"]["JsonElement"];
+            layers: components["schemas"]["RecapLayerRoll"][];
+            layerParticipants: components["schemas"]["RecapLayerParticipant"][];
+            reactionSkips: components["schemas"]["ReactionSkip"][];
         };
         RoundsLostEntry: {
             playerId: string;
             displayName: null | string;
             email: string;
             /** Format: int64 */
-            roundsLost: number | string;
+            roundsLost: number;
         };
         RoundSummaryResponse: {
             /** Format: uuid */
@@ -1907,11 +2001,11 @@ export interface components {
             /** Format: date-time */
             closedAt: null | string;
             /** Format: int32 */
-            currentLayer: number | string;
+            currentLayer: number;
         };
         ScoreRequest: {
             /** Format: int32 */
-            score: null | number | string;
+            score: null | number;
         };
         SetActingAsRequest: {
             targetPlayerId: null | string;
@@ -1934,9 +2028,9 @@ export interface components {
             /** Format: date-time */
             pollRoundStartedAt: string;
             /** Format: int32 */
-            votes: number | string;
+            votes: number;
             /** Format: int32 */
-            threshold: number | string;
+            threshold: number;
             hasVoted: boolean;
             canVote: boolean;
             waitedOn: boolean;
@@ -1945,7 +2039,7 @@ export interface components {
             /** Format: uuid */
             castId: string;
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
         StartRoundRequest: {
             /** Format: uuid */
@@ -1955,7 +2049,7 @@ export interface components {
             /** Format: uuid */
             roundId: string;
             /** Format: int64 */
-            version: number | string;
+            version: number;
         };
         SubmitOrderRequest: {
             drinkType: null | string;
@@ -1970,7 +2064,7 @@ export interface components {
             email: null | string;
             avatarUrl: null | string;
             /** Format: int32 */
-            modifier: number | string;
+            modifier: number;
             /** Format: date-time */
             excludedAt: null | string;
             hasRolled: boolean;
@@ -1978,7 +2072,7 @@ export interface components {
         TimeOutResponse: {
             playerIds: string[];
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
         UsualDrinkResponse: {
             drinkType: string;
@@ -1994,16 +2088,16 @@ export interface components {
             canWithdraw: boolean;
             canClose: boolean;
             /** Format: int32 */
-            needMoreToClose: number | string;
+            needMoreToClose: number;
             canDeclareLate: boolean;
             canStartRound: boolean;
             isTied: boolean;
             /** Format: int32 */
-            ownRoll: null | number | string;
+            ownRoll: null | number;
             /** Format: int32 */
-            layerZeroOwnRoll: null | number | string;
+            layerZeroOwnRoll: null | number;
             /** Format: int32 */
-            layerZeroOwnDiscardedRoll: null | number | string;
+            layerZeroOwnDiscardedRoll: null | number;
             isExpectedToRoll: boolean;
             isPlayersTurnToRoll: boolean;
             needsRollInput: boolean;
@@ -2041,7 +2135,7 @@ export interface components {
         WindowResponse: {
             closed: boolean;
             /** Format: int64 */
-            version: null | number | string;
+            version: null | number;
         };
     };
     responses: never;
@@ -2327,7 +2421,7 @@ export interface operations {
     listRecentModifierAdjustments: {
         parameters: {
             query?: {
-                limit?: number | string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -2428,7 +2522,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonObject"];
+                    "application/json": components["schemas"]["AdvanceOutcome"];
                 };
             };
         };
@@ -2450,7 +2544,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonObject"];
+                    "application/json": components["schemas"]["AdvanceOutcome"];
                 };
             };
         };
@@ -2472,7 +2566,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JsonObject"];
+                    "application/json": components["schemas"]["RoundRecapResponse"];
                 };
             };
         };
@@ -3690,7 +3784,7 @@ export interface operations {
     listRecentRounds: {
         parameters: {
             query?: {
-                limit?: number | string;
+                limit?: number;
             };
             header?: never;
             path?: never;

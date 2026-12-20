@@ -325,7 +325,7 @@ public partial class AdvanceRoundScenarioTests
                   values ('50000000-0000-4000-8000-000000000001', '{{iouRound}}', 'p-a', '40000000-0000-4000-8000-000000000001', 'p-b', 'tea_maker_override', '{"mode": "chosen"}');
                 update public.rounds set brewer_source = 'brew_iou', brewer_source_cast_id = '50000000-0000-4000-8000-000000000001' where id = '{{iouRound}}';
                 """);
-        }, Round, AdvanceRound.Entry.Advance, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Advance, payload => Assert.Equal("brewer", payload.Outcome));
         Assert.Equal("p-a", await csharp.Scalar<string>($"select brewer_id from public.rounds where id = '{Round}'"));
         Assert.Equal("brew_debt", await csharp.Scalar<string>($"select brewer_source from public.rounds where id = '{Round}'"));
     }
@@ -337,7 +337,7 @@ public partial class AdvanceRoundScenarioTests
     /// <summary>Seeds a fresh database, runs the C# advance once with the given dice, and hands
     /// back the database for the test's own assertions.</summary>
     private static async Task<TestDatabase> Run(
-        Func<TestDatabase, Task> seed, Guid roundId, AdvanceRound.Entry entry, Action<JsonObject>? checkPayload = null, params int[] dice)
+        Func<TestDatabase, Task> seed, Guid roundId, AdvanceRound.Entry entry, Action<AdvanceOutcome>? checkPayload = null, params int[] dice)
     {
         var db = await TestPostgres.CreateDatabase();
         await seed(db);
@@ -346,7 +346,7 @@ public partial class AdvanceRoundScenarioTests
         return db;
     }
 
-    private static async Task<(JsonObject Payload, long? Version)> RunCSharp(TestDatabase db, Guid roundId, AdvanceRound.Entry entry, IDieRoller dice)
+    private static async Task<(AdvanceOutcome Payload, long? Version)> RunCSharp(TestDatabase db, Guid roundId, AdvanceRound.Entry entry, IDieRoller dice)
     {
         await db.Execute("""
             insert into auth.users (id, email, raw_user_meta_data)

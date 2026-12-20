@@ -1,5 +1,6 @@
 import Link from "next/link";
-import type { ActiveEffectBadge, DrinkType } from "@/lib/api/types";
+import type { DrinkType } from "@/lib/api/types";
+import type { RoomEffectBadge } from "@/lib/room/viewTypes";
 import { formatModifier } from "@/lib/game/rollCalculation";
 import { firstNameOrFallback } from "@/lib/game/displayName";
 import { RollCalculation } from "@/app/_components/RollCalculation";
@@ -25,13 +26,13 @@ export function PlayerTile({
   orderPlaced = false,
 }: {
   displayName: string | null;
-  email: string;
+  email: string | null;
   avatarUrl: string | null;
   modifier: number;
   joined?: boolean;
   isStarter?: boolean;
   isTest?: boolean;
-  effectBadges?: ActiveEffectBadge[];
+  effectBadges?: RoomEffectBadge[];
   revealedRoll?: number | null;
   playerId?: string;
   roomId?: string;
@@ -40,7 +41,7 @@ export function PlayerTile({
   orderInitialDrinkType?: DrinkType | null;
   orderPlaced?: boolean;
 }) {
-  const name = displayName ?? email;
+  const name = displayName ?? email ?? "";
   const firstNameOnly = firstNameOrFallback(displayName, email);
   const initial = firstNameOnly.trim().charAt(0).toUpperCase() || "?";
 

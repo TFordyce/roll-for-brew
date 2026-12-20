@@ -63,7 +63,7 @@ public partial class AdvanceRoundScenarioTests
     public async Task Brew_IOU_whose_target_goes_to_a_Loose_Leaf_roll_off_ties_without_a_debt()
     {
         var csharp = await Run(SeedIouIntoLooseLeaf, Round, AdvanceRound.Entry.Finalize,
-            payload => Assert.Equal("tie", (string?)payload["outcome"]));
+            payload => Assert.Equal("tie", payload.Outcome));
         Assert.Null(await csharp.Scalar<string>($"select brewer_source from public.rounds where id = '{Round}'"));
     }
 
@@ -78,7 +78,7 @@ public partial class AdvanceRoundScenarioTests
                 insert into public.rolls (round_id, player_id, layer, value, input_mode, modifier_snapshot) values
                   ('{Round}', 'p-b', 1, 3, 'manual', 0), ('{Round}', 'p-c', 1, 15, 'manual', 0);
                 """);
-        }, Round, AdvanceRound.Entry.Advance, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Advance, payload => Assert.Equal("brewer", payload.Outcome));
         Assert.Equal("p-b", await csharp.Scalar<string>($"select brewer_id from public.rounds where id = '{Round}'"));
         Assert.Null(await csharp.Scalar<string>($"select brewer_source from public.rounds where id = '{Round}'"));
         Assert.Equal(0, await csharp.Scalar<long>($"""
@@ -254,7 +254,7 @@ public partial class AdvanceRoundScenarioTests
                   select '{drawn}', id, 'held', 'p-a' from public.spell_cards where name = 'Tannin Tantrum';
                 """);
             await SeedCast(db, 1, "Tea Heist", "p-a", "p-b", "card_heist", castInputs: $$"""{"stolen_instance_id": "{{loot}}"}""");
-        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
         async Task<string?> At(string id) =>
             await csharp.Scalar<string>($"select location || ':' || coalesce(held_by_player, '') from public.spell_deck_instances where id = '{id}'");
         Assert.Equal("held:p-a", await At(drawn));
@@ -274,7 +274,7 @@ public partial class AdvanceRoundScenarioTests
         {
             await SeedThree(db, a: 3, b: 15, c: 12);
             await SeedCast(db, 1, "Drip Tray", "p-a", null, "tea_maker_override", LastDripParams);
-        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
         Assert.Equal("p-a", await Brewer(csharp));
         Assert.Null(await TraceStep(csharp, "s ->> 'display_kind' = 'tea_maker_override' and s ->> 'outcome' = 'applied'", "s ->> 'target_player'"));
     }
@@ -332,7 +332,7 @@ public partial class AdvanceRoundScenarioTests
                 new("p-a", "persistent_modifier_transfer", null, """{"delta": -6}""",
                     "{\"caster_modifier\": 8, \"target_modifier\": 2, " + WardBlock("p-a", "Cast-Iron Kettle", 8, 2) + "}", true),
                 new("p-b", "persistent_modifier_transfer", null, """{"delta": 6}""", """{"caster_modifier": 8, "target_modifier": 2}""", true, FromFirst: true));
-        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
         Assert.Equal(8, await csharp.Scalar<int>("select modifier from public.room_players where player_id = 'p-a'"));
         // p-b brews, so their cache moves only by the brewer's own gain.
         Assert.Equal(2, await csharp.Scalar<int>($"select rp.modifier - r.brewer_modifier_gain from public.room_players rp, public.rounds r where rp.player_id = 'p-b' and r.id = '{Round}' and r.brewer_id = 'p-b'"));
@@ -353,7 +353,7 @@ public partial class AdvanceRoundScenarioTests
             await SeedEmitted(db, "Tea Leaf",
                 new("p-b", "set_modifier", "TARGET", """{"value": 0}""", "{\"stolen_amount\": 6, " + WardBlock("p-b", "Eternal Steep", 6, 0) + "}", true),
                 new("p-a", "flat_modifier", "CASTER", """{"delta": 6}""", """{"stolen_amount": 6}""", true));
-        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
         // p-b keeps 2 + 6 = 8 and p-a keeps 10 + 0, so p-b brews.
         Assert.Equal("p-b", await Brewer(csharp));
         Assert.Equal(0, await Steps(csharp, "s ->> 'display_kind' in ('set_modifier', 'flat_modifier')"));
@@ -374,7 +374,7 @@ public partial class AdvanceRoundScenarioTests
             await SeedEmitted(db, "Spillage",
                 new("p-b", "flat_modifier", "TARGET", """{"delta": -4}""", "{\"stolen_amount\": 4, " + WardBlock("p-b", "Jinxed Biscuit", 8, 4) + "}", true),
                 new("p-a", "flat_modifier", "CASTER", """{"delta": 4}""", """{"stolen_amount": 4}""", true));
-        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
         // Kept: 3 + 8 = 11 is under 12 + 0.
         Assert.Equal("p-b", await Brewer(csharp));
         Assert.Equal(1, await Steps(csharp, "s ->> 'display_kind' = 'warded'"));
@@ -390,7 +390,7 @@ public partial class AdvanceRoundScenarioTests
             await SeedEmitted(db, "Spillage",
                 new("p-b", "flat_modifier", "TARGET", """{"delta": -4}""", """{"stolen_amount": 4}""", false),
                 new("p-a", "flat_modifier", "CASTER", """{"delta": 4}""", """{"stolen_amount": 4}""", false));
-        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", (string?)payload["outcome"]));
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
         // floor(8 / 2) = 4 moves: p-b 3 + 4 = 7 and p-a 10 + 4 = 14.
         Assert.Equal("p-b", await Brewer(csharp));
         Assert.Equal(0, await Steps(csharp, "s ->> 'display_kind' = 'warded'"));
