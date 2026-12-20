@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 
 namespace RollForBrew.Tests;
@@ -16,7 +17,7 @@ public class CardAllocationTests
         new(targetExists, instance ?? Instance, location, holder, mark, freeSlot, targetHeld);
 
     private static string Refused(AllocationFacts f, string? choice = null) =>
-        Assert.Throws<CommandRefusal>(() => CardAllocation.Decide(f, "target", choice)).Code;
+        Assert.Throws<RefusalException>(() => CardAllocation.Decide(f, "target", choice)).Code;
 
     [Fact]
     public void A_plain_allocation_lands_held_on_the_target_with_no_mark_outcome()
@@ -28,7 +29,7 @@ public class CardAllocationTests
     [Fact]
     public void Refusals_come_in_sql_order()
     {
-        Assert.Equal("invalid_mark_choice", Assert.Throws<CommandRefusal>(() => CardAllocation.Decide(Facts(targetExists: false), "target", "both")).Code);
+        Assert.Equal("invalid_mark_choice", Assert.Throws<RefusalException>(() => CardAllocation.Decide(Facts(targetExists: false), "target", "both")).Code);
         Assert.Equal("target_player_not_found", Refused(Facts(targetExists: false, location: "held")));
         Assert.Equal("card_not_found", Refused(Facts() with { InstanceId = null }));
         Assert.Equal("card_already_held", Refused(Facts(location: "held", mark: Mark, targetHeld: "X")));
@@ -39,14 +40,14 @@ public class CardAllocationTests
     [Fact]
     public void A_card_out_of_the_deck_names_its_holder()
     {
-        var e = Assert.Throws<CommandRefusal>(() => CardAllocation.Decide(Facts(location: "pending_swap", holder: "Alice"), "target", null));
+        var e = Assert.Throws<RefusalException>(() => CardAllocation.Decide(Facts(location: "pending_swap", holder: "Alice"), "target", null));
         Assert.Equal("that card is already held by Alice", e.Message);
     }
 
     [Fact]
     public void A_live_mark_warns_with_the_beneficiary_id_as_the_detail()
     {
-        var e = Assert.Throws<CommandRefusal>(() => CardAllocation.Decide(Facts(mark: Mark), "target", null));
+        var e = Assert.Throws<RefusalException>(() => CardAllocation.Decide(Facts(mark: Mark), "target", null));
         Assert.Equal("stale_biscuit_choice_required", e.Code);
         Assert.Equal("marker", e.Message);
     }

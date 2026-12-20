@@ -1,6 +1,3 @@
-using RollForBrew.Domain.Liveness;
-using RollForBrew.Domain.Snapshot;
-
 namespace RollForBrew.Domain.Resolver;
 
 public static class Committer
@@ -46,30 +43,9 @@ public static class Committer
             writes.Add(new AdvanceTieLayer(d.RoundId, tied));
         }
 
+        if (d.SupersededEarlEffectIds is { Count: > 0 } superseded)
+            writes.Add(new EndEarlTitles(d.RoundId, superseded));
+
         return writes;
-    }
-
-    /// <summary>One Earl (_rr_apply_earl_title): the open title rows older than the Earl this
-    /// resolution leaves, so a later dispel of the new Earl can't hand the title back. Read
-    /// as of the casts' final flags and any transfer, since either can change who that is.</summary>
-    public static IReadOnlyList<Write> EndOlderEarlTitles(RoundSnapshot s, RoundRow round, Resolution resolution)
-    {
-        // A plain tie commits no title; a roll-off and a Tea Maker do (_rr_apply_earl_title).
-        if (resolution.Outcome == "tie") return [];
-
-        var previewWrites = new List<Write>(resolution.Derived.CastFlags.Select(f => (Write)new UpdateCastFlags(f)));
-        if (resolution.EarlTransfer is { } transfer)
-            previewWrites.Add(new TransferEarlTitle(round.Id, transfer.ActiveEffectId,
-                Ids.Deterministic($"rfb-earl-title:{transfer.CastId}:{transfer.ToPlayerId}"),
-                transfer.FromPlayerId, transfer.ToPlayerId, transfer.CastId));
-
-        var after = SnapshotPatcher.Apply(s, previewWrites);
-        if (ActiveEffects.AsOf(after, round.RoomId, round.Id).FirstOrDefault(ActiveEffects.IsEarl) is not { } earl) return [];
-
-        var ended = after.ActiveEffects
-            .Where(e => e.RoomId == round.RoomId && ActiveEffects.IsEarl(e) && e.EndedInRoundId is null && e.Id != earl.Id)
-            .Where(e => ActiveEffects.IsNewer(earl, e))
-            .Select(e => e.Id).ToList();
-        return ended.Count > 0 ? [new EndEarlTitles(round.Id, ended)] : [];
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -21,11 +22,6 @@ public static class ReactionCasting
 {
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
-    private static readonly HashSet<string> TableFanOutKinds =
-        ["flat_modifier", "dice_modifier", "modifier_multiplier", "set_modifier", "forced_reroll"];
-
-    private static readonly HashSet<string> EagerKinds = ["advantage", "disadvantage", "forced_reroll", "roll_flip", "roll_swap"];
-
     private static readonly HashSet<string> InvocationCards = ["Saucerer's Apprentice", "Brew-merang", "Genie in the Teapot"];
 
     /// <summary>cast_reaction_spell_card: arm the caller's held Reaction card into the round's open
@@ -37,17 +33,17 @@ public static class ReactionCasting
         const string fn = "cast_reaction_spell_card";
         var window = s is null ? null : ReactionWindows.NewestOpen(s, roundId);
         if (window is null || s is null)
-            throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
+            throw Refusals.NoOpenReactionWindow.Exception($"{fn}: no open reaction window for this round");
         var round = s.Rounds.First(r => r.Id == roundId);
         bool IsParticipant(string id) => s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == id);
 
         if (!IsParticipant(player))
-            throw new CommandRefusal("not_round_participant", $"{fn}: caller is not a participant in this round");
+            throw Refusals.NotRoundParticipant.Exception($"{fn}: caller is not a participant in this round");
         if (held is null)
-            throw new CommandRefusal("no_held_card", $"{fn}: caller is not holding a card");
+            throw Refusals.NoHeldCard.Exception($"{fn}: caller is not holding a card");
         var card = s.SpellCards.First(c => c.Id == held.CardId);
         if (card.CastingTime != "R")
-            throw new CommandRefusal("not_a_reaction_card", $"{fn}: only Reaction cards can be cast into a reaction window");
+            throw Refusals.NotAReactionCard.Exception($"{fn}: only Reaction cards can be cast into a reaction window");
 
         var finalTarget = req.TargetPlayerId;
         string? targetTier = null;
@@ -60,7 +56,7 @@ public static class ReactionCasting
                 var tc = s.SpellCasts.FirstOrDefault(c => c.Id == req.TargetCastId && c.RoundId == roundId && !c.CastInputs.Has("courage_token_cast_id"));
                 var tcCard = tc is null ? null : CardOf(s, tc.CardInstanceId);
                 if (tc is null || tcCard is null)
-                    throw new CommandRefusal("target_cast_not_found", $"{fn}: target cast not found in this round");
+                    throw Refusals.TargetCastNotFound.Exception($"{fn}: target cast not found in this round");
                 targetTier = tcCard.Tier;
                 targetGroup = tc.CardInstanceId;
                 finalTarget = null;
@@ -77,7 +73,7 @@ public static class ReactionCasting
                 finalTarget = null;
                 break;
             default:
-                throw new CommandRefusal("target_not_castable_as_reaction", $"{fn}: {card.Target} -targeted cards cannot be cast as a reaction yet");
+                throw Refusals.TargetNotCastableAsReaction.Exception($"{fn}: {card.Target} -targeted cards cannot be cast as a reaction yet");
         }
 
         var writes = new List<Write> { new ReturnCardToDeck(held.InstanceId) };
@@ -87,8 +83,8 @@ public static class ReactionCasting
         {
             var row = new SpellCastRow(
                 mint(), roundId, player, held.InstanceId, target, false, kind,
-                rawParams?.Clone() ?? SpellCasting.Json(effectParams), parent, s.DbNow, window.Id, false, 0,
-                role, SpellCasting.Json(castInputs), null, null, null, 0, source);
+                rawParams?.Clone() ?? DomainJson.ToElement(effectParams), parent, s.DbNow, window.Id, false, 0,
+                role, DomainJson.ToElement(castInputs), null, null, null, 0, source);
             writes.Add(new InsertSpellCast(row));
             return row.Id;
         }
@@ -130,11 +126,11 @@ public static class ReactionCasting
         var src = s.SpellCasts.FirstOrDefault(c => c.Id == targetCastId && c.RoundId == roundId);
         var srcCard = src is null ? null : CardOf(s, src.CardInstanceId);
         if (src is null || srcCard is null)
-            throw new CommandRefusal("target_cast_not_found", $"{fn}: target cast not found in this round");
+            throw Refusals.TargetCastNotFound.Exception($"{fn}: target cast not found in this round");
         if (InvocationCards.Contains(srcCard.Name))
-            throw new CommandRefusal("invalid_invocation", $"{fn}: an invocation card cannot invoke another invocation card");
+            throw Refusals.InvalidInvocation.Exception($"{fn}: an invocation card cannot invoke another invocation card");
         if (name == "Brew-merang" && src.CasterId == player)
-            throw new CommandRefusal("invalid_invocation", $"{fn}: Brew-merang can only seize another player's cast");
+            throw Refusals.InvalidInvocation.Exception($"{fn}: Brew-merang can only seize another player's cast");
 
         var inputs = name == "Brew-merang"
             ? new JsonObject { ["seized_cast_id"] = src.Id.ToString() }
@@ -146,40 +142,39 @@ public static class ReactionCasting
     /// keyed by the copied row's id, so resolve_round stays pure.</summary>
     internal static JsonObject CopyInputs(RoundSnapshot s, Guid roundId, Guid sourceGroup, string apprentice, IDieRoller dice)
     {
-        var byCast = new JsonObject();
+        var byCast = new Dictionary<string, CopyCastInput>();
         int? apprRoll = s.Rolls.FirstOrDefault(r => r.RoundId == roundId && r.PlayerId == apprentice && r.Layer == 0)?.Value;
         foreach (var row in s.SpellCasts.Where(c => c.CardInstanceId == sourceGroup).OrderBy(c => c.Seq))
         {
-            JsonObject? output = null;
-            if (row.EffectKind == "contested_negate")
+            CopyCastInput? output = null;
+            var kind = EffectKinds.TryParse(row.EffectKind);
+            if (kind == EffectKind.ContestedNegate)
             {
-                output = new JsonObject { ["dc_d20"] = dice.Roll(20), ["dc"] = row.CastInputs.Int("dc") ?? 10 };
+                output = new CopyCastInput(DcD20: dice.Roll(20), Dc: row.CastInputs.Int("dc") ?? 10);
             }
-            else if (row.EffectKind == "dice_modifier")
+            else if (kind == EffectKind.DiceModifier)
             {
                 var spec = DiceSpec.TryParse(row.EffectParams.Text("dice")) ?? new DiceSpec(1, 6);
-                output = new JsonObject { ["dice_roll"] = spec.Roll(dice) };
+                output = new CopyCastInput(DiceRoll: spec.Roll(dice));
             }
-            else if (row.EffectKind is { } kind && EagerKinds.Contains(kind) && apprRoll is { } before)
+            else if (kind is { } k && EffectKinds.IsCopyableEager(row.EffectKind) && apprRoll is { } before)
             {
-                var order = EagerOrder(kind);
-                JsonObject Transform(int after, JsonArray? rolled = null)
+                CopyCastInput Transform(int after, IReadOnlyList<int>? rolled = null) =>
+                    new(RollTransform: new RollTransformPayload(
+                        k.ToWire(), k.RollTransformOrder(),
+                        [new RollTransformPlayer(apprentice, before, after)],
+                        Dice: rolled));
+
+                switch (k)
                 {
-                    var t = new JsonObject { ["kind"] = kind, ["order"] = order };
-                    if (rolled is not null) t["dice"] = rolled;
-                    t["players"] = new JsonArray(new JsonObject { ["player_id"] = apprentice, ["before"] = before, ["after"] = after });
-                    return new JsonObject { ["roll_transform"] = t };
-                }
-                switch (kind)
-                {
-                    case "advantage" or "disadvantage":
+                    case EffectKind.Advantage or EffectKind.Disadvantage:
                         var x = dice.Roll(20);
-                        output = Transform(kind == "advantage" ? Math.Max(before, x) : Math.Min(before, x), new JsonArray(before, x));
+                        output = Transform(k == EffectKind.Advantage ? Math.Max(before, x) : Math.Min(before, x), [before, x]);
                         break;
-                    case "forced_reroll":
+                    case EffectKind.ForcedReroll:
                         output = Transform(dice.Roll(20));
                         break;
-                    case "roll_flip":
+                    case EffectKind.RollFlip:
                         output = Transform(21 - before);
                         break;
                     default:
@@ -190,7 +185,7 @@ public static class ReactionCasting
             }
             if (output is not null) byCast[row.Id.ToString()] = output;
         }
-        return new JsonObject { ["by_cast"] = byCast };
+        return DomainJson.ToJsonObject(new CopyInputsPayload(byCast));
     }
 
     /// <summary>#342: Tea-tally Spent spends some of the caster's stored modifier for good and adds
@@ -199,10 +194,10 @@ public static class ReactionCasting
     {
         const string fn = "cast_reaction_spell_card";
         if (amount is null)
-            throw new CommandRefusal("spend_amount_required", $"{fn}: Tea-tally Spent requires a spend amount");
+            throw Refusals.SpendAmountRequired.Exception($"{fn}: Tea-tally Spent requires a spend amount");
         var mod = s.RoomPlayers.FirstOrDefault(rp => rp.RoomId == roomId && rp.PlayerId == player)?.Modifier ?? 0;
         if (mod <= 0)
-            throw new CommandRefusal("no_modifier_to_spend", $"{fn}: caster has no modifier to spend");
+            throw Refusals.NoModifierToSpend.Exception($"{fn}: caster has no modifier to spend");
         var spend = Math.Min(Math.Max(amount.Value, 0), mod);
 
         var first = insert(player, "persistent_modifier_spend", new JsonObject { ["delta"] = -spend },
@@ -223,7 +218,7 @@ public static class ReactionCasting
         foreach (var e in s.SpellCardEffects.Where(x => x.CardId == cardId).OrderBy(x => x.Ordinal))
         {
             var ep = (JsonElement?)e.EffectParams;
-            if (e.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS" && TableFanOutKinds.Contains(e.EffectKind))
+            if (e.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS" && EffectKinds.IsTableFanOut(e.EffectKind))
             {
                 // SQL's loop had no order by; participants go in ordinal id order here.
                 foreach (var p in s.RoundParticipants.Where(p => p.RoundId == roundId).Select(p => p.PlayerId).Order(StringComparer.Ordinal))
@@ -277,25 +272,26 @@ public static class ReactionCasting
     internal static JsonObject Backfire(RoundSnapshot s, Guid victimGroup, IDieRoller dice)
     {
         var group = s.SpellCasts.Where(c => c.CardInstanceId == victimGroup).OrderBy(c => c.Seq).ToList();
-        var transforms = new JsonArray();
-        foreach (var row in group.Where(c => c.EffectKind is { } k && EagerKinds.Contains(k)))
+        var transforms = new List<BackfireTransform>();
+        foreach (var row in group.Where(c => EffectKinds.IsCopyableEager(c.EffectKind)))
         {
-            var extra = row.EffectKind switch
+            var kind = EffectKinds.Parse(row.EffectKind!);
+            IReadOnlyList<int> extra = kind switch
             {
-                "advantage" or "disadvantage" => new JsonArray(dice.Roll(20), dice.Roll(20)),
-                "forced_reroll" => new JsonArray(dice.Roll(20)),
-                _ => new JsonArray(),
+                EffectKind.Advantage or EffectKind.Disadvantage => [dice.Roll(20), dice.Roll(20)],
+                EffectKind.ForcedReroll => [dice.Roll(20)],
+                _ => [],
             };
-            transforms.Add(new JsonObject { ["kind"] = row.EffectKind, ["order"] = EagerOrder(row.EffectKind!), ["extra_dice"] = extra });
+            transforms.Add(new BackfireTransform(kind.ToWire(), kind.RollTransformOrder(), extra));
         }
 
-        var diceRolls = new JsonObject();
-        foreach (var row in group.Where(c => c.EffectKind == "dice_modifier"))
+        var diceRolls = new Dictionary<string, int>();
+        foreach (var row in group.Where(c => c.EffectKind == EffectKind.DiceModifier.ToWire()))
         {
             if (DiceSpec.TryParse(row.EffectParams.Text("dice")) is not { } spec) continue;
             diceRolls[row.Id.ToString()] = spec.Roll(dice);
         }
-        return new JsonObject { ["transforms"] = transforms, ["dice_rolls"] = diceRolls };
+        return DomainJson.ToJsonObject(new BackfirePayload(transforms, diceRolls));
     }
 
     /// <summary>resolve_card_swap: the caller settles their keep-or-swap decision. With a room, a
@@ -305,7 +301,7 @@ public static class ReactionCasting
         RoundSnapshot? s, Guid? roundId, bool keepNew, Guid? heldInstanceId, Guid? pendingInstanceId)
     {
         if (pendingInstanceId is not { } pending)
-            throw new CommandRefusal("no_pending_swap_decision", "resolve_card_swap: caller has no pending keep-or-swap decision");
+            throw Refusals.NoPendingSwapDecision.Exception("resolve_card_swap: caller has no pending keep-or-swap decision");
 
         var writes = new List<Write>();
         if (keepNew)
@@ -334,13 +330,5 @@ public static class ReactionCasting
     private static SpellCardRow? CardOf(RoundSnapshot s, Guid instanceId) =>
         s.DeckInstances.FirstOrDefault(d => d.Id == instanceId) is { } inst ? s.SpellCards.FirstOrDefault(c => c.Id == inst.CardId) : null;
 
-    private static int EagerOrder(string kind) => kind switch
-    {
-        "advantage" or "disadvantage" => 1,
-        "forced_reroll" => 2,
-        "roll_flip" => 3,
-        _ => 4,
-    };
-
-    private static CommandRefusal Target(string message) => new("invalid_cast_target", message);
+    private static RefusalException Target(string message) => Refusals.InvalidCastTarget.Exception(message);
 }

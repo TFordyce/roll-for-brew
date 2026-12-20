@@ -142,9 +142,9 @@ public class SnapshotPatcherTests
         // took effect in-memory before RollShim and Evaluator ran in the same single pass.
         var d = AdvanceRound.Decide(s, Round, AdvanceRound.Entry.Advance, new ScriptedDieRoller(3), () => winId);
 
-        Assert.Equal("windowOpened", d.Result["outcome"]!.GetValue<string>());
-        Assert.True(d.Result["window_closed"]!.GetValue<bool>());
-        Assert.Equal("p-c", d.Result["finalization"]!["brewer_id"]!.GetValue<string>());
+        Assert.Equal("windowOpened", d.Result.Outcome);
+        Assert.True(d.Result.WindowClosed);
+        Assert.Equal("p-c", d.Result.Finalization?.BrewerId);
         Assert.Equal(new OpenReactionWindow(winId, Round, 0), d.Writes[0]);
         var attach = Assert.IsType<AttachCastsToWindow>(d.Writes[1]);
         Assert.Equal(winId, attach.WindowId);
@@ -170,8 +170,8 @@ public class SnapshotPatcherTests
 
         var d = AdvanceRound.Decide(s, Round, AdvanceRound.Entry.Advance, new NoDiceRoller(), () => winId);
 
-        Assert.False(d.Result["window_closed"]!.GetValue<bool>());
-        Assert.Null(d.Result["finalization"]);
+        Assert.False(d.Result.WindowClosed);
+        Assert.Null(d.Result.Finalization);
         Assert.Equal([new OpenReactionWindow(winId, Round, 0)], d.Writes);
         Assert.Equal(["layer-rolls-revealed"], d.Events.Select(e => e.Name));
     }
@@ -229,8 +229,8 @@ public class SnapshotPatcherTests
 
         var d = AdvanceRound.Decide(s, Round, AdvanceRound.Entry.Advance, new NoDiceRoller(), ids.Dequeue);
 
-        Assert.True(d.Result["window_closed"]!.GetValue<bool>());
-        Assert.Equal("p-b", d.Result["finalization"]!["brewer_id"]!.GetValue<string>());
+        Assert.True(d.Result.WindowClosed);
+        Assert.Equal("p-b", d.Result.Finalization?.BrewerId);
         var forfeit = Assert.Single(d.Writes.OfType<ForfeitCompelledCard>());
         Assert.Equal(forfeitCastId, forfeit.CastId);
 

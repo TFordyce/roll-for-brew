@@ -29,7 +29,7 @@ public static class StallEnforcer
                 var loaded = await s.LoadView(roomId, ct);
                 if (loaded is null) return ((RoomViewResponse?)null, (StallAction?)null);
                 // Project inside store.Read so membership refusal (not_room_member) stops before any
-                // stall write and RoomStore translates CommandRefusal to a 403 ProblemException.
+                // stall write and flows out as a 403 RefusalException.
                 var projected = RoomViewProjector.Project(loaded.Snapshot, loaded.Version, loaded.ViewerId, loaded.Extras);
                 if (!mayFire) return (projected, (StallAction?)null);
                 return (projected, StallCheck.Check(loaded.Snapshot, loaded.Snapshot.DbNow));

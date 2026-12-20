@@ -8,22 +8,15 @@ public class GoldenEvaluateTests(ITestOutputHelper output)
 {
     public static IEnumerable<object[]> Scenarios() => GoldenFixture.AllNames().Select(n => new object[] { n });
 
-    private enum Result { Match, Mismatch, Pending }
+    private enum Result { Match, Mismatch }
 
     private static (Result Result, string Detail) Run(string name)
     {
         var fx = GoldenFixture.Load(name);
-        try
-        {
-            var resolution = Evaluator.Evaluate(fx.Snapshot, fx.RoundId, new ConstantDieRoller());
-            var round = fx.Snapshot.Rounds.Single(r => r.Id == fx.RoundId);
-            var actual = GoldenWriter.Render(name, resolution, fx.Roster, round.ScrappedGenerations);
-            return actual == fx.GoldenText() ? (Result.Match, "") : (Result.Mismatch, actual);
-        }
-        catch (PhasePendingException e)
-        {
-            return (Result.Pending, e.Message);
-        }
+        var resolution = Evaluator.Evaluate(fx.Snapshot, fx.RoundId, new ConstantDieRoller());
+        var round = fx.Snapshot.Rounds.Single(r => r.Id == fx.RoundId);
+        var actual = GoldenWriter.Render(name, resolution, fx.Roster, round.ScrappedGenerations);
+        return actual == fx.GoldenText() ? (Result.Match, "") : (Result.Mismatch, actual);
     }
 
     [Theory]
@@ -36,8 +29,7 @@ public class GoldenEvaluateTests(ITestOutputHelper output)
             Assert.True(result != Result.Match, $"{name} now matches its golden: remove it from PendingGoldens.");
             return;
         }
-        Assert.True(result == Result.Match,
-            result == Result.Pending ? $"{name} hit an unported phase but is not listed pending: {detail}" : $"{name} differs from its golden. Actual:\n{detail}");
+        Assert.True(result == Result.Match, $"{name} differs from its golden. Actual:\n{detail}");
     }
 
     [Fact]

@@ -91,9 +91,9 @@ public static class ReactionWindows
         const string fn = "pass_reaction_window";
         var window = s is null ? null : NewestOpen(s, roundId);
         if (window is null)
-            throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
+            throw Refusals.NoOpenReactionWindow.Exception($"{fn}: no open reaction window for this round");
         if (Compelled.OwesCompelledReaction(s!, roundId, player))
-            throw new CommandRefusal("compelled_cast_required", $"{fn}: Brewmageddon compels you to play your card");
+            throw Refusals.CompelledCastRequired.Exception($"{fn}: Brewmageddon compels you to play your card");
 
         var writes = new List<Write>();
         // SQL's insert was `on conflict do nothing`: a repeat pass writes nothing.
@@ -116,13 +116,13 @@ public static class ReactionWindows
         const string fn = "vote_skip_reaction_window";
         var window = s is null ? null : NewestOpen(s, roundId);
         if (window is null)
-            throw new CommandRefusal("no_open_reaction_window", $"{fn}: no open reaction window for this round");
+            throw Refusals.NoOpenReactionWindow.Exception($"{fn}: no open reaction window for this round");
         if (s!.DbNow < window.PollRoundStartedAt + SkipVoteGrace)
-            throw new CommandRefusal("skip_vote_too_early", $"{fn}: voting opens 30 seconds after the poll round started");
+            throw Refusals.SkipVoteTooEarly.Exception($"{fn}: voting opens 30 seconds after the poll round started");
         if (!IsActiveParticipant(s, roundId, player))
-            throw new CommandRefusal("skip_vote_not_allowed", $"{fn}: only active round participants can vote");
+            throw Refusals.SkipVoteNotAllowed.Exception($"{fn}: only active round participants can vote");
         if (WaitingOn(s, roundId, window).Contains(player))
-            throw new CommandRefusal("skip_vote_not_allowed", $"{fn}: the table is waiting on you; pass or react instead");
+            throw Refusals.SkipVoteNotAllowed.Exception($"{fn}: the table is waiting on you; pass or react instead");
 
         var votes = s.SkipVotes.Where(v => v.WindowId == window.Id && v.PollRound == window.PollRound).Select(v => v.PlayerId).ToHashSet();
         var writes = new List<Write>();

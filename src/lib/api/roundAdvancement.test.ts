@@ -1,23 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "./client";
+import type { AdvanceOutcomeResponse, ApiClient } from "./client";
 import { advanceLayer, finalizeLayer } from "./roundAdvancement";
 
 const roundId = "11111111-1111-4111-8111-111111111111";
 
-const rawOutcome = {
+const wireOutcome: AdvanceOutcomeResponse = {
   outcome: "brewer",
   layer: 0,
-  brewer_id: "p2",
-  cups_made: 1,
-  rolls: [{ player_id: "p2", value: 6, discarded_value: null, entered_by_admin: false }],
-  replay_pending: false,
+  brewerId: "p2",
+  cupsMade: 1,
+  rolls: [{ playerId: "p2", value: 6, discardedValue: null, enteredByAdmin: false }],
+  replayPending: false,
 };
 
-const api = (payload: unknown = rawOutcome) =>
-  ({
-    advanceLayer: vi.fn(async () => payload),
-    finalizeLayer: vi.fn(async () => payload),
-  }) as unknown as ApiClient & Record<string, ReturnType<typeof vi.fn>>;
+const api = (payload: AdvanceOutcomeResponse = wireOutcome) => ({
+  advanceLayer: vi.fn(async () => payload),
+  finalizeLayer: vi.fn(async () => payload),
+});
 
 describe("round advancement wire parser", () => {
   it.each(["advanceLayer", "finalizeLayer"] as const)("%s calls the API and shapes its payload", async (fn) => {
@@ -28,7 +27,7 @@ describe("round advancement wire parser", () => {
   });
 
   it("carries the version of an API commit", async () => {
-    expect((await advanceLayer(api({ ...rawOutcome, version: 7 }), roundId)).version).toBe(7);
+    expect((await advanceLayer(api({ ...wireOutcome, version: 7 }), roundId)).version).toBe(7);
     expect((await advanceLayer(api(), roundId)).version).toBeUndefined();
   });
 
@@ -36,9 +35,9 @@ describe("round advancement wire parser", () => {
     const a = api({
       outcome: "windowOpened",
       layer: 0,
-      window_closed: true,
-      finalization: rawOutcome,
-      layer_rolls: { layer: 0, rolls: rawOutcome.rolls },
+      windowClosed: true,
+      finalization: wireOutcome,
+      layerRolls: { layer: 0, rolls: wireOutcome.rolls! },
     });
     expect(await advanceLayer(a, roundId)).toMatchObject({
       outcome: "windowOpened",

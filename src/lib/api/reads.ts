@@ -69,14 +69,7 @@ export async function getRoomRoster(
   api: Pick<ApiClient, "getRoomRoster">,
   roomId: string,
 ): Promise<RosterEntry[]> {
-  return (await api.getRoomRoster(roomId)).map((row) => ({
-    playerId: row.playerId,
-    displayName: row.displayName,
-    email: row.email,
-    avatarUrl: row.avatarUrl,
-    modifier: Number(row.modifier),
-    isTest: row.isTest,
-  }));
+  return api.getRoomRoster(roomId);
 }
 
 export async function getAbsentRealPlayers(
@@ -101,7 +94,7 @@ export async function getActiveRound(
     status: round.status as RoundStatus,
     startedAt: round.startedAt,
     closedAt: round.closedAt,
-    currentLayer: Number(round.currentLayer),
+    currentLayer: round.currentLayer,
   };
 }
 
@@ -130,21 +123,21 @@ export async function getTodaysModifiers(
 ): Promise<Record<string, number>> {
   if (playerIds.length === 0) return {};
   const rows = await api.getTodaysModifiers(playerIds);
-  return Object.fromEntries(rows.map((row) => [row.playerId, Number(row.modifier)]));
+  return Object.fromEntries(rows.map((row) => [row.playerId, row.modifier]));
 }
 
 export async function getTodaysModifierAdjustments(
   api: Pick<ApiClient, "getRoomModifierAdjustments">,
   roomId: string,
 ): Promise<ModifierAdjustment[]> {
-  return (await api.getRoomModifierAdjustments(roomId)).map((row) => ({ ...row, delta: Number(row.delta) }));
+  return api.getRoomModifierAdjustments(roomId);
 }
 
 export async function listRecentModifierAdjustments(
   api: Pick<ApiClient, "listRecentModifierAdjustments">,
   limit = 50,
 ): Promise<AdminModifierAdjustmentListing[]> {
-  return (await api.listRecentModifierAdjustments(limit)).map((row) => ({ ...row, delta: Number(row.delta) }));
+  return api.listRecentModifierAdjustments(limit);
 }
 
 export async function getModifierBreakdown(
@@ -152,12 +145,7 @@ export async function getModifierBreakdown(
   playerId: string,
   roomId: string,
 ): Promise<ModifierBreakdown> {
-  const row = await api.getModifierBreakdown(roomId, playerId);
-  return {
-    cupsMade: Number(row.cupsMade),
-    adjustments: Number(row.adjustments),
-    spellEffects: Number(row.spellEffects),
-  };
+  return api.getModifierBreakdown(roomId, playerId);
 }
 
 export async function getCardAssignments(
@@ -190,7 +178,7 @@ export async function listRecentRounds(
     startedByEmail: row.startedByEmail,
     brewerDisplayName: row.brewerDisplayName,
     brewerEmail: row.brewerEmail,
-    cupsMade: row.cupsMade === null ? null : Number(row.cupsMade),
+    cupsMade: row.cupsMade,
   }));
 }
 
@@ -219,8 +207,8 @@ export async function getPlayerSpellCollection(
     target: row.target as SpellCollectionCard["target"],
     tier: row.tier as SpellCollectionCard["tier"],
     effectText: row.effectText,
-    drawCount: Number(row.drawCount),
-    myRating: row.myRating === null ? null : Number(row.myRating),
+    drawCount: row.drawCount,
+    myRating: row.myRating,
     isCastEligible: row.isCastEligible,
   }));
 }
@@ -229,50 +217,28 @@ export async function getCupsMadeLeaderboard(
   api: Pick<ApiClient, "getCupsMadeLeaderboard">,
   window: StatsWindow,
 ): Promise<CupsMadeEntry[]> {
-  return (await api.getCupsMadeLeaderboard(window)).map((row) => ({
-    playerId: row.playerId,
-    displayName: row.displayName,
-    email: row.email,
-    cupsMade: Number(row.cupsMade),
-  }));
+  return api.getCupsMadeLeaderboard(window);
 }
 
 export async function getRoundsLostLeaderboard(
   api: Pick<ApiClient, "getRoundsLostLeaderboard">,
   window: StatsWindow,
 ): Promise<RoundsLostEntry[]> {
-  return (await api.getRoundsLostLeaderboard(window)).map((row) => ({
-    playerId: row.playerId,
-    displayName: row.displayName,
-    email: row.email,
-    roundsLost: Number(row.roundsLost),
-  }));
+  return api.getRoundsLostLeaderboard(window);
 }
 
 export async function getLossPercentageLeaderboard(
   api: Pick<ApiClient, "getLossPercentageLeaderboard">,
   window: StatsWindow,
 ): Promise<LossPercentageEntry[]> {
-  return (await api.getLossPercentageLeaderboard(window)).map((row) => ({
-    playerId: row.playerId,
-    displayName: row.displayName,
-    email: row.email,
-    roundsPlayed: Number(row.roundsPlayed),
-    roundsLost: Number(row.roundsLost),
-    lossPercentage: Number(row.lossPercentage),
-  }));
+  return api.getLossPercentageLeaderboard(window);
 }
 
 export async function getModifierPeakLeaderboard(
   api: Pick<ApiClient, "getModifierPeakLeaderboard">,
   window: StatsWindow,
 ): Promise<ModifierPeakEntry[]> {
-  return (await api.getModifierPeakLeaderboard(window)).map((row) => ({
-    playerId: row.playerId,
-    displayName: row.displayName,
-    email: row.email,
-    peakModifier: Number(row.peakModifier),
-  }));
+  return api.getModifierPeakLeaderboard(window);
 }
 
 export async function getPlayerStatsSnapshot(
@@ -310,7 +276,7 @@ export async function getRoomHistory(
   return (await api.getRoomHistory()).map((row) => ({
     roomId: row.roomId,
     date: row.date ?? "",
-    resolvedRoundCount: Number(row.resolvedRoundCount),
+    resolvedRoundCount: row.resolvedRoundCount,
   }));
 }
 
@@ -321,7 +287,7 @@ export async function getRoomRounds(
   return (await api.getRoomRounds(roomId)).map((row) => ({
     roundId: row.roundId,
     resolvedAt: row.resolvedAt ?? "",
-    cupsMade: Number(row.cupsMade),
+    cupsMade: row.cupsMade,
     starterId: row.starterId,
     starterDisplayName: row.starterDisplayName,
     starterEmail: row.starterEmail,
@@ -340,7 +306,7 @@ export async function getRoomAdjustments(
   return (await api.getRoomAdjustments(roomId)).map((row) => ({
     adjustmentId: row.adjustmentId,
     createdAt: row.createdAt ?? "",
-    delta: Number(row.delta),
+    delta: row.delta,
     reason: row.reason,
     actorId: row.actorId,
     actorDisplayName: row.actorDisplayName,
@@ -356,8 +322,7 @@ export async function getBrewRatingAverage(
   playerId: string,
   window: StatsWindow,
 ): Promise<number | null> {
-  const { averageScore } = await api.getBrewRatingAverage(playerId, window);
-  return averageScore === null ? null : Number(averageScore);
+  return (await api.getBrewRatingAverage(playerId, window)).averageScore;
 }
 
 export async function getPlayerAvatars(

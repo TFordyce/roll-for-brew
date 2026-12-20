@@ -2,30 +2,27 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Data.Schema;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.ModifierAdjustments;
 
 public static class ModAdjRules
 {
-    private static ProblemException Problem(string sqlState) =>
-        ProblemException.FromInfo(ProblemCatalog.FromSqlState(sqlState)!, null);
-
     public static async Task<Guid> Log(StoreSession s, string targetPlayerId, int delta, string? reason, CancellationToken ct)
     {
         var actor = await s.CurrentPlayerId(ct: ct);
-        if (delta == 0) throw Problem("RFB10");
+        if (delta == 0) throw Refusals.AdjustmentDeltaZero.Exception();
         var trimmed = (reason ?? "").Trim();
-        if (trimmed.Length == 0) throw Problem("RFB11");
+        if (trimmed.Length == 0) throw Refusals.AdjustmentReasonRequired.Exception();
 
         await using var q = new NpgsqlCommand(
             "select id from public.rooms where date = ((now() at time zone 'Europe/London')::date)", s.Connection, s.Transaction);
         var roomId = (Guid?)await q.ExecuteScalarAsync(ct)
-            ?? throw new ProblemException("no_room_today", ProblemClass.Missing, "No room exists for today.");
+            ?? throw Refusals.NoRoomToday.Exception();
 
         var db = s.Db;
         if (!await db.RoomPlayers.AnyAsync(p => p.RoomId == roomId && p.PlayerId == targetPlayerId, ct))
-            throw Problem("RFB12");
+            throw Refusals.AdjustmentTargetNotInRoom.Exception();
 
         var row = new ModifierAdjustment { RoomId = roomId, TargetPlayerId = targetPlayerId, ActorPlayerId = actor, Delta = delta, Reason = trimmed };
         db.ModifierAdjustments.Add(row);
@@ -39,17 +36,17 @@ public static class ModAdjRules
         var actor = await s.CurrentPlayerId(ct: ct);
         var db = s.Db;
         var row = await db.ModifierAdjustments.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct)
-                  ?? throw Problem("RFB21");
-        if (row.ActorPlayerId != actor) throw Problem("RFB13");
+                  ?? throw Refusals.AdjustmentNotFound.Exception();
+        if (row.ActorPlayerId != actor) throw Refusals.AdjustmentNotActor.Exception();
 
         var latest = await db.ModifierAdjustments.AsNoTracking().Where(r => r.ActorPlayerId == actor)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).Select(r => r.Id).FirstAsync(ct);
-        if (latest != id) throw Problem("RFB14");
+        if (latest != id) throw Refusals.AdjustmentNotMostRecent.Exception();
 
         await using var q = new NpgsqlCommand(
             "select now() - created_at > interval '5 minutes' from public.modifier_adjustments where id = @id", s.Connection, s.Transaction);
         q.Parameters.AddWithValue("id", id);
-        if ((bool)(await q.ExecuteScalarAsync(ct))!) throw Problem("RFB15");
+        if ((bool)(await q.ExecuteScalarAsync(ct))!) throw Refusals.AdjustmentUndoWindowPassed.Exception();
 
         await Shift(s, row.RoomId, row.TargetPlayerId, -row.Delta, ct);
         await db.ModifierAdjustments.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
@@ -60,11 +57,11 @@ public static class ModAdjRules
         var caller = await s.CurrentPlayerId(ct: ct);
         var db = s.Db;
         var isAdmin = await db.Players.Where(p => p.Id == caller).Select(p => p.IsAdmin).SingleOrDefaultAsync(ct);
-        if (!isAdmin) throw Problem("RFB19");
+        if (!isAdmin) throw Refusals.AdminRequiredDeleteAdjustment.Exception();
         var trimmed = (reason ?? "").Trim();
-        if (trimmed.Length == 0) throw Problem("RFB20");
+        if (trimmed.Length == 0) throw Refusals.DeleteAdjustmentReasonRequired.Exception();
         var row = await db.ModifierAdjustments.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct)
-                  ?? throw Problem("RFB21");
+                  ?? throw Refusals.AdjustmentNotFound.Exception();
 
         db.AdminModifierAdjustmentDeletions.Add(new AdminModifierAdjustmentDeletion
         {

@@ -5,11 +5,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Logging;
 using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Tests;
 
-// A 4xx ProblemException is an expected refusal: one Information line with status, code and route, no stack trace,
-// and no ERROR from the exception-handler middleware. A 5xx ProblemException or any other exception still logs at
+// A 4xx RefusalException is an expected refusal: one Information line with status, code and route, no stack trace,
+// and no ERROR from the exception-handler middleware. A 5xx RefusalException or any other exception still logs at
 // ERROR with the exception attached.
 public class ProblemLoggingTests
 {
@@ -41,16 +42,15 @@ public class ProblemLoggingTests
         app.UseProblemHandling();
         app.MapPost("/rooms/{roomId}/rounds", (string roomId) =>
         {
-            throw new ProblemException("round_in_progress", ProblemClass.State,
-                "A round is already in progress in this room.");
+            throw Refusals.RoundAlreadyActive.Exception();
         });
         app.MapGet("/players/{id}", (string id) =>
         {
-            throw new ProblemException("player_not_found", ProblemClass.Missing, "Player not found.");
+            throw Refusals.PlayerNotFound.Exception();
         });
         app.MapGet("/unavailable", () =>
         {
-            throw new ProblemException("unavailable", ProblemClass.Unavailable, "Try again.");
+            throw Refusals.BroadcastFailed.Exception();
         });
         app.MapGet("/boom", () => { throw new InvalidOperationException("boom"); });
         await app.StartAsync();
@@ -61,7 +61,7 @@ public class ProblemLoggingTests
     }
 
     [Theory]
-    [InlineData("/rooms/r1/rounds", HttpStatusCode.Conflict, "rfb-problem 409 round_in_progress POST /rooms/{roomId}/rounds")]
+    [InlineData("/rooms/r1/rounds", HttpStatusCode.Conflict, "rfb-problem 409 round_already_active POST /rooms/{roomId}/rounds")]
     [InlineData("/players/p1", HttpStatusCode.NotFound, "rfb-problem 404 player_not_found GET /players/{id}")]
     public async Task A_4xx_refusal_logs_one_information_line_without_a_stack(string path, HttpStatusCode status,
         string line)
@@ -77,7 +77,7 @@ public class ProblemLoggingTests
     }
 
     [Theory]
-    [InlineData("/unavailable", HttpStatusCode.ServiceUnavailable, typeof(ProblemException))]
+    [InlineData("/unavailable", HttpStatusCode.ServiceUnavailable, typeof(RefusalException))]
     [InlineData("/boom", HttpStatusCode.InternalServerError, typeof(InvalidOperationException))]
     public async Task A_5xx_or_unexpected_exception_still_logs_an_error_with_the_exception(string path,
         HttpStatusCode status, Type exceptionType)

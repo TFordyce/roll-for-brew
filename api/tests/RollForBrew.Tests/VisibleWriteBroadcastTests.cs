@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using Npgsql;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.ModifierAdjustments;
@@ -186,7 +187,7 @@ public class VisibleWriteBroadcastTests : IAsyncLifetime
         await _db.AddUser("vw-b");
         await SwallowSends();
 
-        var ex = await Assert.ThrowsAsync<ProblemException>(() => RoundBackfillRules.Run(_store, CallerOf(admin),
+        var ex = await Assert.ThrowsAsync<RefusalException>(() => RoundBackfillRules.Run(_store, CallerOf(admin),
             new BackfillRequest(["vw-actor", "vw-b"], [[new BackfillEntry("vw-actor", 3), new BackfillEntry("vw-b", 12)]])));
 
         Assert.Equal("broadcast_failed", ex.Code);

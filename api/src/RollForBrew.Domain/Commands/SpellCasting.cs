@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -31,9 +32,6 @@ public static class SpellCasting
 {
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
-    private static readonly HashSet<string> PlaceholderKinds =
-        ["flat_modifier", "dice_modifier", "modifier_multiplier", "set_modifier", "forced_reroll"];
-
     /// <summary>cast_spell_card: arm the caller's held Action card. The result is the first cast
     /// row's id (null for a card that emitted none).</summary>
     public static Decision<Guid?> Cast(
@@ -41,20 +39,20 @@ public static class SpellCasting
         IDieRoller dice, Func<Guid>? newId = null)
     {
         var round = s?.Rounds.FirstOrDefault(r => r.Id == roundId)
-            ?? throw new CommandRefusal("round_not_found", "cast_spell_card: round not found");
+            ?? throw Refusals.RoundNotFound.Exception("cast_spell_card: round not found");
         var c = new Caster(s!, round, player, newId ?? Guid.NewGuid);
 
         var compelled = round.Status == "closed" && Compelled.OwesCompelledAction(s!, roundId, player);
         if (round.Status != "open" && !compelled)
-            throw new CommandRefusal("round_not_open_for_casting", "cast_spell_card: round is not open for pre-roll casting");
+            throw Refusals.RoundNotOpenForCasting.Exception("cast_spell_card: round is not open for pre-roll casting");
         if (!c.IsParticipant(player))
-            throw new CommandRefusal("not_round_participant", "cast_spell_card: caller is not a participant in this round");
+            throw Refusals.NotRoundParticipant.Exception("cast_spell_card: caller is not a participant in this round");
         if (held is null)
-            throw new CommandRefusal("no_held_card", "cast_spell_card: caller is not holding a card");
+            throw Refusals.NoHeldCard.Exception("cast_spell_card: caller is not holding a card");
 
         var card = c.Card(held.CardId);
         if (card.CastingTime != "A")
-            throw new CommandRefusal("not_an_action_card", "cast_spell_card: only Action cards can be cast pre-roll");
+            throw Refusals.NotAnActionCard.Exception("cast_spell_card: only Action cards can be cast pre-roll");
         c.Instance = held.InstanceId;
 
         var cardId = card.Id;
@@ -94,14 +92,14 @@ public static class SpellCasting
                 target = null;
                 break;
             default:
-                throw new CommandRefusal("target_not_castable_pre_roll", $"cast_spell_card: {stamp} -targeted cards cannot be cast pre-roll yet");
+                throw Refusals.TargetNotCastablePreRoll.Exception($"cast_spell_card: {stamp} -targeted cards cannot be cast pre-roll yet");
         }
 
         // Brewmageddon's Compelled Cast step: every participant is known, so the target is named now.
         if (compelled)
         {
             if (pending || (stamp == "WILD" && req.TargetPlayerId is null))
-                throw new CommandRefusal("compelled_cast_required", "cast_spell_card: a compelled cast must name its target now");
+                throw Refusals.CompelledCastRequired.Exception("cast_spell_card: a compelled cast must name its target now");
             if (stamp == "WILD" && !c.IsParticipant(req.TargetPlayerId!))
                 throw Target("cast_spell_card: target is not a participant in this round");
         }
@@ -130,14 +128,14 @@ public static class SpellCasting
     public static Decision<bool> SetTarget(RoundSnapshot? s, Guid roundId, Guid castId, string player, string targetPlayerId)
     {
         var cast = s?.SpellCasts.FirstOrDefault(x => x.Id == castId && x.RoundId == roundId)
-            ?? throw new CommandRefusal("cast_not_found", "set_spell_cast_target: cast not found");
+            ?? throw Refusals.CastNotFound.Exception("set_spell_cast_target: cast not found");
         if (cast.CasterId != player)
-            throw new CommandRefusal("not_cast_caster", "set_spell_cast_target: only the caster can set this cast's target");
+            throw Refusals.NotCastCaster.Exception("set_spell_cast_target: only the caster can set this cast's target");
         if (!cast.TargetPending || cast.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS")
-            throw new CommandRefusal("cast_not_awaiting_target", "set_spell_cast_target: this cast is not awaiting a target");
+            throw Refusals.CastNotAwaitingTarget.Exception("set_spell_cast_target: this cast is not awaiting a target");
         var round = s!.Rounds.First(r => r.Id == roundId);
         if (round.Status != "closed")
-            throw new CommandRefusal("round_not_open_for_casting", "set_spell_cast_target: round is not yet closed for targeting");
+            throw Refusals.RoundNotOpenForCasting.Exception("set_spell_cast_target: round is not yet closed for targeting");
 
         var cardId = s.DeckInstances.First(i => i.Id == cast.CardInstanceId).CardId;
         var stamp = s.SpellCards.First(sc => sc.Id == cardId).Target;
@@ -169,12 +167,12 @@ public static class SpellCasting
         RoundSnapshot? s, Guid roundId, string player, HeldCard? held, Guid effectId, DispelTarget? effect, IDieRoller? dice = null)
     {
         var round = s?.Rounds.FirstOrDefault(r => r.Id == roundId)
-            ?? throw new CommandRefusal("round_not_found", "end_active_effect: round not found");
+            ?? throw Refusals.RoundNotFound.Exception("end_active_effect: round not found");
         if (round.Status != "open"
             && !(round.Status == "closed" && Compelled.OwesCompelledAction(s!, roundId, player)))
-            throw new CommandRefusal("round_not_open_for_casting", "end_active_effect: round is not open for pre-roll casting");
+            throw Refusals.RoundNotOpenForCasting.Exception("end_active_effect: round is not open for pre-roll casting");
         if (held is null)
-            throw new CommandRefusal("no_held_card", "end_active_effect: caller is not holding a card");
+            throw Refusals.NoHeldCard.Exception("end_active_effect: caller is not holding a card");
 
         // get_held_card_effect: a card with exactly one effect row reports it; any other has none.
         var card = s!.SpellCards.First(sc => sc.Id == held.CardId);
@@ -182,28 +180,28 @@ public static class SpellCasting
         var effectRow = rows.Count == 1 ? rows[0] : null;
         // SQL compared a null kind with <> and so let it through, to fail on its tier below.
         if (effectRow is not null && effectRow.EffectKind != "dispel")
-            throw new CommandRefusal("held_card_cannot_dispel", "end_active_effect: held card cannot end active effects");
+            throw Refusals.HeldCardCannotDispel.Exception("end_active_effect: held card cannot end active effects");
         if (card.CastingTime != "A")
-            throw new CommandRefusal("not_an_action_card", "end_active_effect: only Action cards can be cast pre-roll");
+            throw Refusals.NotAnActionCard.Exception("end_active_effect: only Action cards can be cast pre-roll");
 
         JsonElement? ep = effectRow?.EffectParams;
         var tiers = ep.Get("tiers").Items().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).ToHashSet();
 
         if (effect is null)
-            throw new CommandRefusal("active_effect_not_found", "end_active_effect: active effect not found");
+            throw Refusals.ActiveEffectNotFound.Exception("end_active_effect: active effect not found");
         if (effect.IsUndispellable)
-            throw new CommandRefusal("effect_undispellable", "end_active_effect: this effect cannot be dispelled");
+            throw Refusals.EffectUndispellable.Exception("end_active_effect: this effect cannot be dispelled");
         if (effect.RoomId != round.RoomId && ActiveEffects.AsOf(s, round.RoomId, roundId).All(e => e.Id != effectId))
-            throw new CommandRefusal("active_effect_not_in_room", "end_active_effect: active effect is not in this room");
+            throw Refusals.ActiveEffectNotInRoom.Exception("end_active_effect: active effect is not in this room");
         if (!tiers.Contains(effect.Tier))
-            throw new CommandRefusal("held_card_cannot_dispel", $"end_active_effect: held card cannot end a {effect.Tier} effect");
+            throw Refusals.HeldCardCannotDispel.Exception($"end_active_effect: held card cannot end a {effect.Tier} effect");
 
         var writes = new List<Write>
         {
             new ReturnCardToDeck(held.InstanceId),
             new InsertSpellCast(new SpellCastRow(
-                Guid.NewGuid(), roundId, player, held.InstanceId, effect.TargetPlayerId, false, "dispel",
-                Json(new JsonObject { ["ended_effect_id"] = effectId.ToString() }), null, s.DbNow, null, false, 0,
+                Guid.NewGuid(), roundId, player, held.InstanceId, effect.TargetPlayerId, false, EffectKind.Dispel.ToWire(),
+                DomainJson.ToElement(new JsonObject { ["ended_effect_id"] = effectId.ToString() }), null, s.DbNow, null, false, 0,
                 null, null, null, null, null, 0, null)),
         };
         writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice ?? new RandomDieRoller()));
@@ -225,11 +223,8 @@ public static class SpellCasting
         return named;
     }
 
-    private static CommandRefusal Target(string message) => new("invalid_cast_target", message);
-    private static CommandRefusal Choice(string message) => new("cast_choice_required", message);
-
-    internal static JsonElement? Json(JsonNode? node) =>
-        node is null ? null : JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
+    private static RefusalException Target(string message) => Refusals.InvalidCastTarget.Exception(message);
+    private static RefusalException Choice(string message) => Refusals.CastChoiceRequired.Exception(message);
 
     /// <summary>The cast being built: who, which instance, and the writes so far.</summary>
     private sealed class Caster(RoundSnapshot s, RoundRow round, string player, Func<Guid> newId)
@@ -250,8 +245,8 @@ public static class SpellCasting
         {
             var id = newId();
             Writes.Add(new InsertSpellCast(new SpellCastRow(
-                id, round.Id, player, Instance, target, pending, kind, Json(effectParams), null, s.DbNow, null, negated, 0,
-                role, Json(castInputs), null, null, null, 0, source)));
+                id, round.Id, player, Instance, target, pending, kind, DomainJson.ToElement(effectParams), null, s.DbNow, null, negated, 0,
+                role, DomainJson.ToElement(castInputs), null, null, null, 0, source)));
             return id;
         }
 
@@ -260,7 +255,7 @@ public static class SpellCasting
             var id = newId();
             Writes.Add(new InsertSpellCast(new SpellCastRow(
                 id, round.Id, player, Instance, target, pending, kind, effectParams.Clone(), null, s.DbNow, null, false, 0,
-                role, Json(castInputs), null, null, null, 0, null)));
+                role, DomainJson.ToElement(castInputs), null, null, null, 0, null)));
             return id;
         }
 
@@ -347,8 +342,8 @@ public static class SpellCasting
         {
             if (target is null) throw Target("cast_spell_card: Bitter Leech requires an explicit target");
             var ep = new JsonObject { ["per_round_delta"] = 1, ["direction"] = "caster_gains" };
-            var id = Insert(target, "persistent_modifier_transfer", ep, new JsonObject());
-            Persist(target, cardId, "persistent_modifier_transfer", Json(ep), id);
+            var id = Insert(target, EffectKind.PersistentModifierTransfer.ToWire(), ep, new JsonObject());
+            Persist(target, cardId, EffectKind.PersistentModifierTransfer.ToWire(), DomainJson.ToElement(ep), id);
             return id;
         }
 
@@ -357,7 +352,7 @@ public static class SpellCasting
         {
             if (target is null) throw Target("cast_spell_card: Tea Heist requires an explicit target");
             var stolen = s.DeckInstances.FirstOrDefault(i => i.HeldByPlayer == target && i.Location == "held")
-                ?? throw new CommandRefusal("heist_target_empty_hand", "cast_spell_card: that player is not holding a card to steal");
+                ?? throw Refusals.HeistTargetEmptyHand.Exception("cast_spell_card: that player is not holding a card to steal");
             return Insert(target, "card_heist", new JsonObject(), new JsonObject { ["stolen_instance_id"] = stolen.Id.ToString() }, "TARGET");
         }
 
@@ -436,7 +431,7 @@ public static class SpellCasting
                 if (e.EffectKind == "declared_number_tea_maker")
                 {
                     if (declared is not (>= 1 and <= 20))
-                        throw new CommandRefusal("invalid_declared_number", "cast_spell_card: this card requires a declared number between 1 and 20");
+                        throw Refusals.InvalidDeclaredNumber.Exception("cast_spell_card: this card requires a declared number between 1 and 20");
                     var ep = new JsonObject { ["number"] = declared };
                     var id = Insert(null, e.EffectKind, ep, role: e.TargetRole);
                     // The sentinel lives for its own cast round only (#310).
@@ -447,7 +442,7 @@ public static class SpellCasting
 
                 switch (e.TargetRole)
                 {
-                    case "TABLE" or "ALL_OTHER_PLAYERS" when PlaceholderKinds.Contains(e.EffectKind):
+                    case "TABLE" or "ALL_OTHER_PLAYERS" when EffectKinds.IsTableFanOut(e.EffectKind):
                         // Fanned out to the final roster when the round closes.
                         First(Insert(null, e.EffectKind, e.EffectParams, null, e.TargetRole, pending: true));
                         continue;
@@ -489,14 +484,8 @@ public static class SpellCasting
 
     /// <summary>_rr_ward_block_marker (#344): the cast_inputs stamp on a ward-blocked transfer or
     /// snapshot cast, which the resolver's Pre-pass renders as one <c>warded</c> step.</summary>
-    public static JsonObject WardBlockMarker(Guid wardCastId, string wardCardName, string wardTarget, int before, int after) => new()
-    {
-        ["ward_blocked_by"] = wardCastId.ToString(),
-        ["ward_card_name"] = wardCardName,
-        ["ward_target"] = wardTarget,
-        ["would_be_before"] = before,
-        ["would_be_after"] = after,
-    };
+    public static JsonObject WardBlockMarker(Guid wardCastId, string wardCardName, string wardTarget, int before, int after) =>
+        DomainJson.ToJsonObject(new WardBlockMarker(wardCastId, wardCardName, wardTarget, before, after));
 
     private static void Merge(JsonObject into, JsonObject from)
     {

@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
@@ -85,7 +86,7 @@ public class ReactionCastingTests
 
     private static List<SpellCastRow> Rows(Decision<Guid?> d) => [.. d.Writes.OfType<InsertSpellCast>().Select(w => w.Row)];
 
-    private static string Code(Action act) => Assert.Throws<CommandRefusal>(act).Code;
+    private static string Code(Action act) => Assert.Throws<RefusalException>(act).Code;
 
     /// <summary>Compact JSON with object keys sorted, so a comparison ignores key order (as jsonb does).</summary>
     private static string Canon(JsonElement? j) => j is null ? "null" : Sorted(System.Text.Json.Nodes.JsonNode.Parse(j.Value.GetRawText()))?.ToJsonString() ?? "null";

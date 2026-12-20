@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ActiveEffectBadge } from "@/lib/api/types";
+import type { RoomEffectBadge } from "@/lib/room/viewTypes";
 
-export function EffectBadgePopover({ effect }: { effect: ActiveEffectBadge }) {
+export function EffectBadgePopover({ effect }: { effect: RoomEffectBadge }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -54,7 +54,7 @@ export function EffectBadgePopover({ effect }: { effect: ActiveEffectBadge }) {
             </div>
             <div className="flex items-center justify-between gap-2">
               <dt className="text-parchment-dim">Rounds left:</dt>
-              <dd>{effect.roundsRemaining}</dd>
+              <dd>{effect.roundsRemaining ?? 0}</dd>
             </div>
           </dl>
         </div>

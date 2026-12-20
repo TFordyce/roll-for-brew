@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
@@ -22,7 +23,7 @@ public class SpellDiceTests
 
     private static JsonElement? J(string json) => JsonDocument.Parse(json).RootElement;
 
-    private static string Code(Action act) => Assert.Throws<CommandRefusal>(act).Code;
+    private static string Code(Action act) => Assert.Throws<RefusalException>(act).Code;
 
     private static RoundSnapshot Snapshot(
         string status = "closed", IEnumerable<SpellCastRow>? casts = null, IEnumerable<RollRow>? rolls = null,
@@ -78,7 +79,7 @@ public class SpellDiceTests
         Assert.Equal(new SetCastDiceRoll(die.Id, 8), Assert.Single(SpellDice.Enter(s, Round, die.Id, "p-b", 8).Writes));
         foreach (var bad in new int?[] { 1, 9, null })
         {
-            var e = Assert.Throws<CommandRefusal>(() => SpellDice.Enter(s, Round, die.Id, "p-b", bad));
+            var e = Assert.Throws<RefusalException>(() => SpellDice.Enter(s, Round, die.Id, "p-b", bad));
             Assert.Equal(("die_value_out_of_range", "resolve_pending_spell_die_manual: value must be between 2 and 8"), (e.Code, e.Message));
         }
     }

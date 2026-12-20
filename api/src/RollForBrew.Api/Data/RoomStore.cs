@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using RollForBrew.Api.Auth;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -14,8 +14,8 @@ namespace RollForBrew.Api.Data;
 
 /// <summary>Per-command options for <see cref="RoomStore.Command{T}"/>.</summary>
 public sealed record CommandOptions(
-    /// <summary>When set, a missing round row throws <see cref="CommandRefusal"/> with this code instead of passing a null snapshot.</summary>
-    string? MissingCode = null,
+    /// <summary>When set, a missing round row throws <see cref="RefusalException"/> with this refusal instead of passing a null snapshot.</summary>
+    Refusal? MissingRefusal = null,
     /// <summary>When true, loads the snapshot with <see cref="RoundSnapshotLoader.LoadForViewer"/> so the actor's held/pending cards and carried effects are included.</summary>
     bool LoadViewer = false,
     /// <summary>When set, loads the snapshot with <see cref="RoundSnapshotLoader.LoadForViewer"/> for this player instead of the resolved actor.</summary>
@@ -95,8 +95,8 @@ public sealed class RoomStore
         StoreSession session, RoundLock? round, Func<CommandContext, Task<Decision<T>>> decide,
         CommandOptions options, CancellationToken ct)
     {
-        if (round is null && options.MissingCode is { } missing)
-            throw new CommandRefusal(missing, missing == "cast_not_found" ? "cast not found" : "round not found");
+        if (round is null && options.MissingRefusal is { } missing)
+            throw missing.Exception(missing == Refusals.CastNotFound ? "cast not found" : "round not found");
 
         var actor = options.ResolveActor && round is not null
             ? await session.CurrentPlayerId(round.RoundId, round.RoomId, round.IsTest, ct)
@@ -146,14 +146,6 @@ public sealed class RoomStore
         {
             throw Translate(pe);
         }
-        catch (ResolveException e)
-        {
-            throw ProblemCatalog.FromResolveException(e);
-        }
-        catch (CommandRefusal e)
-        {
-            throw ProblemCatalog.FromRefusal(e);
-        }
     }
 
     internal static async Task<RoundLock?> LockRound(StoreSession session, Guid roundId, CancellationToken ct = default)
@@ -171,11 +163,9 @@ public sealed class RoomStore
     }
 
     public static Exception Translate(PostgresException e) =>
-        ProblemCatalog.FromSqlState(e.SqlState) is { } info
-            ? ProblemException.FromInfo(info, e.Detail ?? e.MessageText)
-            : e is { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "rounds_one_active_per_room" }
-                ? ProblemCatalog.FromRefusal(new CommandRefusal("round_already_active", e.MessageText))
-                : e;
+        e is { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "rounds_one_active_per_room" }
+            ? Refusals.RoundAlreadyActive.Exception(e.MessageText)
+            : e;
 }
 
 /// <summary>What a swallowed <c>realtime.send</c> failure does to the write (ADR 0011).</summary>
@@ -239,7 +229,7 @@ public sealed class StoreSession(NpgsqlConnection connection, NpgsqlTransaction 
                 await send.ExecuteNonQueryAsync(ct);
                 if (swallowed is null) continue;
                 if (announce == Announce.Required)
-                    throw new ProblemException("broadcast_failed", ProblemClass.Unavailable, "The change could not be announced, so it was not applied.", swallowed);
+                    throw Refusals.BroadcastFailed.Exception(swallowed);
                 _log.LogWarning("rfb-broadcast-unsent room {RoomId} event {Event} version {Version}: {Notice}",
                     roomId, e.Name, version, swallowed);
                 break;

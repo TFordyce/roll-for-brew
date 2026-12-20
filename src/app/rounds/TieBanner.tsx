@@ -2,17 +2,11 @@
 
 import { useRoomView } from "@/lib/room/RoomViewProvider";
 import type { RollInputMode } from "@/lib/api/types";
+import type { RoomTiedParticipant } from "@/lib/room/viewTypes";
 import { firstNameOrFallback, joinNames } from "@/lib/game/displayName";
 import { TieRollBar } from "@/app/rounds/TieRollBar";
 
-export type TiedParticipant = {
-  playerId: string;
-  displayName: string | null;
-  email: string;
-  avatarUrl: string | null;
-  modifier: number;
-  excludedAt: string | null;
-};
+export type TiedParticipant = Omit<RoomTiedParticipant, "hasRolled">;
 
 export function TieBanner({
   roundId,

@@ -1,3 +1,4 @@
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;

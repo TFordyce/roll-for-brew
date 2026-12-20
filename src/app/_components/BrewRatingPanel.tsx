@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { browserApi } from "@/lib/api/browser";
-import type { RateableRound } from "@/lib/api/types";
+import type { RoomRateableRound } from "@/lib/room/viewTypes";
 import { PixelStar } from "@/app/_components/PixelStar";
 
 
@@ -14,7 +14,7 @@ function BrewRatingPanelActive({
   round,
   raterInitials,
 }: {
-  round: RateableRound;
+  round: RoomRateableRound;
   raterInitials: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -155,7 +155,7 @@ export function BrewRatingPanel({
   round,
   raterInitials,
 }: {
-  round: RateableRound | null;
+  round: RoomRateableRound | null;
   raterInitials: string;
 }) {
   if (!round) return null;

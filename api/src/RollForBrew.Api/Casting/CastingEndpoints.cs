@@ -2,6 +2,7 @@ using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.RoundCommands;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Snapshot;
@@ -27,7 +28,7 @@ public static class CastingEndpoints
             var request = new Domain.Commands.CastRequest(body.TargetPlayerId, body.ChosenPlayerIds, body.DeclaredNumber, body.InvokedCardName);
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => SpellCasting.Cast(snap, roundId, player, HeldFrom(snap, player), request, new RandomDieRoller()),
-                new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound, LoadViewer: true), ct);
             return Results.Ok(new CastResponse(outcome.Result, outcome.Version));
         })
         .Produces<CastResponse>().WithName("castSpellCard");
@@ -36,7 +37,7 @@ public static class CastingEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => SpellCasting.SetTarget(snap, roundId, castId, player, body.TargetPlayerId),
-                new CommandOptions(MissingCode: "cast_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.CastNotFound), ct);
             return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
         })
         .Produces<RoundCommandEndpoints.CommandResponse>().WithName("setSpellCastTarget");
@@ -47,7 +48,7 @@ public static class CastingEndpoints
             {
                 var effect = await Effect(ctx.Session, effectId, ct);
                 return SpellCasting.EndEffect(ctx.Snapshot, roundId, ctx.Actor, HeldFrom(ctx.Snapshot, ctx.Actor), effectId, effect, new RandomDieRoller());
-            }, new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+            }, new CommandOptions(MissingRefusal: Refusals.RoundNotFound, LoadViewer: true), ct);
             return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
         })
         .Produces<RoundCommandEndpoints.CommandResponse>().WithName("endActiveEffect");

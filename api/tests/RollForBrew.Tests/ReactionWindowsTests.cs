@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Resolver;
@@ -24,7 +25,7 @@ public class ReactionWindowsTests
 
     private static JsonElement? J(string json) => JsonDocument.Parse(json).RootElement;
 
-    private static string Code(System.Action act) => Assert.Throws<CommandRefusal>(act).Code;
+    private static string Code(System.Action act) => Assert.Throws<RefusalException>(act).Code;
 
     /// <summary>A closed Layer-0 round of four, its window open since <paramref name="pollStarted"/>.</summary>
     private static RoundSnapshot Snapshot(

@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -69,7 +70,7 @@ public class AdminDeleteRoundDomainTests
         var iou = fx.Snapshot.Rounds.Single(r => r.BrewerSource == "brew_iou").Id;
 
         // With the debt gone the round is an ordinary one, which nobody has rolled in yet.
-        var e = Assert.Throws<ResolveException>(() => Evaluator.Evaluate(Deleted(fx.Snapshot, iou), fx.RoundId, new ScriptedDieRoller()));
+        var e = Assert.Throws<RefusalException>(() => Evaluator.Evaluate(Deleted(fx.Snapshot, iou), fx.RoundId, new ScriptedDieRoller()));
         Assert.Equal("resolve_round_not_all_rolled", e.Code);
     }
 
@@ -82,7 +83,7 @@ public class AdminDeleteRoundDomainTests
         var paying = new RoundRow(
             Guid.NewGuid(), fx.Snapshot.RoomId, "p", "resolved", t0, t0, t0, "p", 1, 0, 1, 0, [], "brew_debt", castId, null);
         var paid = fx.Snapshot with { Rounds = [.. fx.Snapshot.Rounds, paying] };
-        Assert.Throws<ResolveException>(() => Evaluator.Evaluate(paid, fx.RoundId, new ScriptedDieRoller()));
+        Assert.Throws<RefusalException>(() => Evaluator.Evaluate(paid, fx.RoundId, new ScriptedDieRoller()));
 
         var res = Evaluator.Evaluate(Deleted(paid, paying.Id), fx.RoundId, new ScriptedDieRoller());
 

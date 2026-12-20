@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
@@ -190,7 +191,7 @@ public class DomainQueriesTests
         // Compelled.HasLegalTarget now agrees (previously drifted and returned true).
         Assert.False(Compelled.HasLegalTarget(snap, Round1, "p-a", genieInst.Id, onlyTeaHeistInDeck));
         // SpellCasting.Cast refuses with cast_choice_required.
-        var refusal = Assert.Throws<CommandRefusal>(() => SpellCasting.Cast(
+        var refusal = Assert.Throws<RefusalException>(() => SpellCasting.Cast(
             snap with { InDeckCardIds = [.. onlyTeaHeistInDeck] }, Round1, "p-a", new RollForBrew.Domain.Commands.HeldCard(genieInst.Id, genieCard.Id),
             new CastRequest(TargetPlayerId: "p-b", InvokedCardName: "Tea Heist"), new NoDiceRoller()));
         Assert.Equal("cast_choice_required", refusal.Code);

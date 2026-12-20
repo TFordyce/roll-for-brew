@@ -1,4 +1,4 @@
-import { ApiError, type ApiClient } from "./client";
+import { ApiError, type ApiClient, type RoundRecapResponse } from "./client";
 import type { CompletedLayer, LayerRoll } from "./types";
 import { parseResolutionTrace, type ResolutionTraceStep } from "@/lib/game/traceStepKinds";
 
@@ -56,21 +56,6 @@ export type RoundRecapData = {
 
 export type ReactionSkip = { playerId: string; reason: "vote" | "timeout" };
 
-type RawRecapCast = {
-  cast_id: string;
-  seq: number;
-  card_name: string;
-  caster_player_id: string;
-  target_player_id: string | null;
-  target_pending: boolean;
-  effect_kind: string | null;
-  phase: "preroll" | "reaction";
-  negated: boolean;
-  redirected_to_cast_id: string | null;
-  compelled_by_cast_id?: string | null;
-  on_stack: boolean;
-};
-
 type RawScrappedGenerationRoll = {
   player_id: string;
   layer: number;
@@ -102,31 +87,12 @@ type RawSummaryEntry = {
   dice_reduced: boolean | null;
 };
 
-type RawRoundRecap = {
-  resolved: boolean;
-  layer_zero_outcome: "brewer" | "tie" | null;
-  trace: unknown;
-  players: RawSummaryEntry[] | null;
-  provisional: boolean | null;
-  casts: RawRecapCast[] | null;
-  scrapped_generations: RawScrappedGeneration[] | null;
-  layers: RawScrappedGenerationRoll[] | null;
-  layer_participants: { layer: number; player_id: string }[] | null;
-  reaction_skips: { player_id: string; reason: "vote" | "timeout" }[] | null;
-};
-
-function groupRollsByLayer(rows: RawScrappedGenerationRoll[]): CompletedLayer[] {
+function groupRollsByLayer(rows: readonly (LayerRoll & { layer: number })[]): CompletedLayer[] {
   const byLayer = new Map<number, LayerRoll[]>();
-  for (const row of rows) {
-    const bucket = byLayer.get(row.layer) ?? [];
-    bucket.push({
-      playerId: row.player_id,
-      value: row.value,
-      modifierSnapshot: row.modifier_snapshot ?? 0,
-      discardedValue: row.discarded_value ?? null,
-      enteredByAdmin: row.entered_by_admin ?? false,
-    });
-    byLayer.set(row.layer, bucket);
+  for (const { layer, ...roll } of rows) {
+    const bucket = byLayer.get(layer) ?? [];
+    bucket.push(roll);
+    byLayer.set(layer, bucket);
   }
   return [...byLayer.entries()].sort(([a], [b]) => a - b).map(([layer, rolls]) => ({ layer, rolls }));
 }
@@ -144,12 +110,6 @@ export function parseResolutionSummary(raw: RawSummaryEntry[] | null | undefined
   }));
 }
 
-function parseLayerParticipants(
-  raw: { layer: number; player_id: string }[] | null,
-): LayerParticipant[] {
-  return (raw ?? []).map((lp) => ({ layer: lp.layer, playerId: lp.player_id }));
-}
-
 function parseScrappedGeneration(raw: RawScrappedGeneration): ScrappedGeneration {
   return {
     generation: raw.generation,
@@ -159,8 +119,20 @@ function parseScrappedGeneration(raw: RawScrappedGeneration): ScrappedGeneration
     resolvedAt: raw.resolved_at ?? null,
     trace: parseResolutionTrace(raw.resolution_trace),
     summary: parseResolutionSummary(raw.players),
-    layers: groupRollsByLayer(raw.rolls ?? []),
-    layerParticipants: parseLayerParticipants(raw.layer_participants),
+    layers: groupRollsByLayer(
+      (raw.rolls ?? []).map((row) => ({
+        layer: row.layer,
+        playerId: row.player_id,
+        value: row.value,
+        modifierSnapshot: row.modifier_snapshot ?? 0,
+        discardedValue: row.discarded_value ?? null,
+        enteredByAdmin: row.entered_by_admin ?? false,
+      })),
+    ),
+    layerParticipants: (raw.layer_participants ?? []).map((lp) => ({
+      layer: lp.layer,
+      playerId: lp.player_id,
+    })),
   };
 }
 
@@ -172,7 +144,7 @@ export async function getRoundRecap(
   roundId: string,
 ): Promise<RoundRecapData | null> {
   try {
-    return parseRoundRecap((await api.getRoundRecap(roundId)) as unknown as RawRoundRecap);
+    return parseRoundRecap(await api.getRoundRecap(roundId));
   } catch (error) {
     if (!(error instanceof ApiError && error.code && EXPECTED_REFUSALS.has(error.code))) {
       console.error("getRoundRecap failed", error);
@@ -181,30 +153,36 @@ export async function getRoundRecap(
   }
 }
 
-function parseRoundRecap(raw: RawRoundRecap): RoundRecapData {
+function parseRoundRecap(raw: RoundRecapResponse): RoundRecapData {
+  const scrapped = Array.isArray(raw.scrappedGenerations)
+    ? (raw.scrappedGenerations as RawScrappedGeneration[])
+    : [];
   return {
     resolved: raw.resolved,
-    layerZeroOutcome: raw.layer_zero_outcome ?? null,
+    layerZeroOutcome: (raw.layerZeroOutcome as "brewer" | "tie" | null) ?? null,
     trace: parseResolutionTrace(raw.trace),
-    summary: parseResolutionSummary(raw.players),
-    provisional: raw.provisional ?? false,
-    scrappedGenerations: (raw.scrapped_generations ?? []).map(parseScrappedGeneration),
-    layers: groupRollsByLayer(raw.layers ?? []),
-    layerParticipants: parseLayerParticipants(raw.layer_participants),
-    reactionSkips: (raw.reaction_skips ?? []).map((r) => ({ playerId: r.player_id, reason: r.reason })),
-    casts: (raw.casts ?? []).map((c) => ({
-      castId: c.cast_id,
-      seq: c.seq,
-      cardName: c.card_name,
-      casterPlayerId: c.caster_player_id,
-      targetPlayerId: c.target_player_id,
-      targetPending: c.target_pending,
-      effectKind: c.effect_kind,
-      phase: c.phase,
-      negated: c.negated,
-      redirectedToCastId: c.redirected_to_cast_id,
-      compelledByCastId: c.compelled_by_cast_id ?? null,
-      onStack: c.on_stack,
+    summary: raw.players
+      ? raw.players.map((p) => ({
+          playerId: p.playerId,
+          roll: p.roll,
+          snapshot: p.snapshot,
+          composed: p.composed,
+          total: p.total,
+          nat: (p.nat as "nat1" | "nat20" | null) ?? null,
+          diceReduced: p.diceReduced,
+        }))
+      : null,
+    provisional: raw.provisional,
+    scrappedGenerations: scrapped.map(parseScrappedGeneration),
+    layers: groupRollsByLayer(raw.layers),
+    layerParticipants: raw.layerParticipants,
+    reactionSkips: raw.reactionSkips.map((r) => ({
+      playerId: r.playerId,
+      reason: r.reason as "vote" | "timeout",
+    })),
+    casts: raw.casts.map((c) => ({
+      ...c,
+      phase: c.phase as "preroll" | "reaction",
     })),
   };
 }

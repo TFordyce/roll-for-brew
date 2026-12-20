@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Liveness;
@@ -36,8 +37,8 @@ public static class ActiveEffects
             if (!casts.TryGetValue(sae.SourceCastId, out var src)) continue;
             if (!rounds.TryGetValue(src.RoundId, out var srcRound)) continue;
 
-            var after = Param(sae.EffectParams, "participated_rounds_after_cast");
-            var from = Param(sae.EffectParams, "participated_rounds_from_cast");
+            var after = sae.EffectParams.Int("participated_rounds_after_cast");
+            var from = sae.EffectParams.Int("participated_rounds_from_cast");
 
             var inRoom = sae.RoomId == roomId
                 || ((sae.RoundsRemaining is not null || after is not null || from is not null)
@@ -46,8 +47,8 @@ public static class ActiveEffects
             if (!inRoom) continue;
 
             if (src.Negated) continue;
-            if (Param(src.CastInputs, "consumed_by_round") is not null) continue;
-            if (Param(src.CastInputs, "consumed_by_draw") is not null) continue;
+            if (src.CastInputs.Text("consumed_by_round") is not null) continue;
+            if (src.CastInputs.Text("consumed_by_draw") is not null) continue;
 
             int? durationLeft = null;
             if (sae.RoundsRemaining is { } remaining)
@@ -57,34 +58,34 @@ public static class ActiveEffects
             }
 
             int? afterLeft = null;
-            if (after is not null)
+            if (after is { } afterVal)
             {
                 DateTimeOffset? firstAfter = s.Rounds
                     .Where(nr => rooms[nr.RoomId].IsTest == asOfIsTest && nr.StartedAt > srcRound.StartedAt)
                     .Select(nr => (DateTimeOffset?)nr.StartedAt)
                     .Min();
-                afterLeft = int.Parse(after) - Elapsed(sae.TargetPlayerId, firstAfter, asOfStarted);
+                afterLeft = afterVal - Elapsed(sae.TargetPlayerId, firstAfter, asOfStarted);
                 if (afterLeft <= 0) continue;
             }
 
             int? fromLeft = null;
-            if (from is not null)
+            if (from is { } fromVal)
             {
-                fromLeft = int.Parse(from) - Elapsed(sae.TargetPlayerId, srcRound.StartedAt, asOfStarted);
+                fromLeft = fromVal - Elapsed(sae.TargetPlayerId, srcRound.StartedAt, asOfStarted);
                 if (fromLeft <= 0) continue;
             }
 
-            if (sae.EffectKind == "courage_token"
+            if (sae.EffectKind == EffectKind.CourageToken.ToWire()
                 && s.SpellCasts.Any(sp =>
-                    Param(sp.CastInputs, "courage_token_cast_id") == sae.SourceCastId.ToString()
+                    sp.CastInputs.Text("courage_token_cast_id") == sae.SourceCastId.ToString()
                     && !sp.Negated
                     && rounds.TryGetValue(sp.RoundId, out var spr) && spr.StartedAt <= asOfStarted)) continue;
 
             var id = sae.Id.ToString();
             if (!sae.IsUndispellable
                 && s.SpellCasts.Any(dc =>
-                    dc.EffectKind == "dispel"
-                    && Param(dc.EffectParams, "ended_effect_id") == id
+                    dc.EffectKind == EffectKind.Dispel.ToWire()
+                    && dc.EffectParams.Text("ended_effect_id") == id
                     && !dc.Negated
                     && rounds.TryGetValue(dc.RoundId, out var dr) && dr.StartedAt <= asOfStarted)) continue;
 
@@ -105,21 +106,10 @@ public static class ActiveEffects
 
     /// <summary>Whether an active effect is an Earl of Earl Grey title row.</summary>
     public static bool IsEarl(ActiveEffectRow e) =>
-        e.EffectKind == "brewer_immunity" && Param(e.EffectParams, "mode") == "earl";
+        e.EffectKind == EffectKind.BrewerImmunity.ToWire() && e.EffectParams.Text("mode") == "earl";
 
     /// <summary>Whether <paramref name="a"/> is newer than <paramref name="b"/> (by <c>created_at</c>, then UUID).</summary>
     public static bool IsNewer(ActiveEffectRow a, ActiveEffectRow b) =>
         a.CreatedAt != b.CreatedAt ? a.CreatedAt > b.CreatedAt
         : string.CompareOrdinal(a.Id.ToString("N"), b.Id.ToString("N")) > 0;
-
-    public static string? Param(JsonElement? obj, string key)
-    {
-        if (obj is not { ValueKind: JsonValueKind.Object } o || !o.TryGetProperty(key, out var v)) return null;
-        return v.ValueKind switch
-        {
-            JsonValueKind.Null or JsonValueKind.Undefined => null,
-            JsonValueKind.String => v.GetString(),
-            _ => v.GetRawText(),
-        };
-    }
 }

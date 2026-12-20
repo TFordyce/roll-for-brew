@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Protocols;
 
 namespace RollForBrew.Domain.Resolver.Phases;
 
@@ -7,10 +8,10 @@ internal sealed class Phase3PreDiceTick : EvalPhase
     public override string Id => "3-pre";
     public override void Run(EvalContext ctx)
     {
-        foreach (var e in ctx.LiveEffects.Where(e => e.EffectKind == "per_round_dice_tick")
-                     .OrderBy(e => e.CreatedAt).ThenBy(e => e.Id, Jb.UuidOrder))
+        foreach (var e in ctx.LiveEffects.Where(e => e.EffectKind == EffectKind.PerRoundDiceTick.ToWire())
+                     .OrderBy(e => e.CreatedAt).ThenBy(e => e.Id, DomainJson.UuidOrder))
         {
-            if (!ctx.Players.Contains(e.TargetPlayerId)) continue;
+            if (!ctx.HasRoller(e.TargetPlayerId)) continue;
             if (!ctx.AllCasts.TryGetValue(e.SourceCastId, out var src)) continue;
             var ep = (JsonElement?)e.EffectParams;
             var die = ep.Int("die") ?? 4;
@@ -25,20 +26,15 @@ internal sealed class Phase3PreDiceTick : EvalPhase
             var ward = Rules.WardHit(ctx, e.TargetPlayerId, "roll", "negative", null);
             var victim = e.TargetPlayerId;
 
+            var transform = new RollTransformPayload(
+                EffectKind.PerRoundDiceTick.ToWire(),
+                EffectKind.PerRoundDiceTick.RollTransformOrder(),
+                [new RollTransformPlayer(victim, null, null, Warded: ward is not null)],
+                Die: die, Sign: sign, Rolled: rolled);
             var inputs = JsonSerializer.SerializeToElement(new Dictionary<string, object?>
             {
                 ["dice_tick"] = true,
-                ["roll_transform"] = new Dictionary<string, object?>
-                {
-                    ["kind"] = "per_round_dice_tick", ["order"] = 2, ["die"] = die, ["sign"] = sign, ["rolled"] = rolled,
-                    ["players"] = new[]
-                    {
-                        new Dictionary<string, object?>
-                        {
-                            ["player_id"] = victim, ["before"] = null, ["after"] = null, ["warded"] = ward is not null,
-                        },
-                    },
-                },
+                ["roll_transform"] = DomainJson.ToElement(transform),
             });
             ctx.AddCast(seq => new WorkingCast
             {
@@ -48,7 +44,7 @@ internal sealed class Phase3PreDiceTick : EvalPhase
                 // on spell_casts_pkey (the 2026-10-22 22:29Z 500).
                 Id = Ids.Deterministic($"rfb-dice-tick:{ctx.RoundId}:{e.SourceCastId}:{ctx.Gen}"),
                 RoundId = ctx.RoundId, CasterId = e.CasterId, CardInstanceId = src.CardInstanceId, TargetPlayerId = victim,
-                EffectKind = "per_round_dice_tick",
+                EffectKind = EffectKind.PerRoundDiceTick.ToWire(),
                 EffectParams = JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["die"] = die, ["sign"] = sign, ["rolled"] = rolled }),
                 CastAt = ctx.S.DbNow, Seq = seq, CastInputs = inputs, SourceCastId = e.SourceCastId, Generation = ctx.Gen,
                 Negated = ward is not null, Synthesized = true,
@@ -66,21 +62,16 @@ internal sealed class Phase3PreDiceTick : EvalPhase
 
 internal sealed class Phase3RollInputs : EvalPhase
 {
-    private static readonly HashSet<string> Kinds =
-        ["advantage", "disadvantage", "forced_reroll", "roll_flip", "roll_swap", "fixed_roll", "roll_pair_transform", "per_round_dice_tick"];
-
     public override string Id => "3";
 
     private sealed record Row(
-        WorkingCast Cast, string CardName, int Ord, string? PairOp, decimal? PBefore, decimal? PAfter, bool Warded,
-        decimal? WouldBeAfter, string? WardCastId, string? WardCardName, JsonElement? Condition,
-        decimal? TickRolled, decimal? TickSign, int? TickDie);
+        WorkingCast Cast, string CardName, RollTransformPayload Transform, RollTransformPlayer Player);
 
     public override void Run(EvalContext ctx)
     {
-        for (var i = 0; i < ctx.Players.Count; i++)
+        foreach (var roller in ctx.Rollers)
         {
-            var pid = ctx.Players[i];
+            var pid = roller.PlayerId;
             decimal? running = null;
 
             if (!ctx.Casts.Any(c => c.TargetPlayerId == pid && !c.TargetPending && c.EffectKind is "advantage" or "disadvantage"))
@@ -91,10 +82,10 @@ internal sealed class Phase3RollInputs : EvalPhase
                     if (ctx.Card(e.CardId) is not { } pcard) continue;
                     var l0 = ctx.S.Rolls.FirstOrDefault(r => r.RoundId == ctx.RoundId && r.Layer == 0 && r.PlayerId == pid);
                     var first = RowsFor(ctx, pid).FirstOrDefault();
-                    decimal? kept = first?.PBefore is { } fb ? Math.Round(fb, MidpointRounding.AwayFromZero) : l0?.Value;
+                    decimal? kept = first?.Player.Before is { } fb ? Math.Round(fb, MidpointRounding.AwayFromZero) : l0?.Value;
                     decimal? pAfter = kept, pBefore;
                     if (l0?.DiscardedValue is not { } disc) pBefore = pAfter;
-                    else pBefore = e.EffectKind == "advantage" ? Math.Min(kept ?? 0, disc) : Math.Max(kept ?? 0, disc);
+                    else pBefore = e.EffectKind == EffectKind.Advantage.ToWire() ? Math.Min(kept ?? 0, disc) : Math.Max(kept ?? 0, disc);
                     running = pAfter;
                     ctx.Emit(e.EffectKind, new SourceCast(null, e.Id, pcard.Name, e.CasterId), pid, TraceValue.Roll(pBefore), TraceValue.Roll(pAfter));
                 }
@@ -102,36 +93,39 @@ internal sealed class Phase3RollInputs : EvalPhase
 
             foreach (var row in RowsFor(ctx, pid))
             {
+                var rt = row.Transform;
+                var p = row.Player;
                 decimal? before, after;
-                if (row.Warded)
+                if (p.Warded == true)
                 {
-                    before = running ?? row.PBefore;
+                    before = running ?? p.Before;
                     ctx.Emit("warded", Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(before),
-                        ("blocked_cast_id", row.Cast.Id), ("ward_cast_id", row.WardCastId), ("ward_card_name", row.WardCardName),
-                        ("target", pid), ("would_be_before", before), ("would_be_after", row.WouldBeAfter ?? before), ("outcome", "blocked"));
+                        ("blocked_cast_id", row.Cast.Id), ("ward_cast_id", p.WardCastId), ("ward_card_name", p.WardCardName),
+                        ("target", pid), ("would_be_before", before), ("would_be_after", p.WouldBeAfter ?? before), ("outcome", "blocked"));
                     continue;
                 }
-                if (row.Cast.Negated) { running ??= row.PBefore; continue; }
+                if (row.Cast.Negated) { running ??= p.Before; continue; }
 
-                if (row.Cast.EffectKind == "per_round_dice_tick")
+                if (row.Cast.EffectKind == EffectKind.PerRoundDiceTick.ToWire())
                 {
-                    var tb = running ?? ctx.Rolls[i];
-                    var ta = Math.Max(1, tb + (row.TickSign ?? -1) * (row.TickRolled ?? 0));
+                    var tb = running ?? roller.Roll;
+                    var sign = (decimal)(rt.Sign ?? -1);
+                    var ta = Math.Max(1, tb + sign * (rt.Rolled ?? 0));
                     running = ta;
-                    if (ta < tb) ctx.DiceReduced[i] = true;
+                    if (ta < tb) roller.DiceReduced = true;
                     ctx.Emit("dice_tick", Src(row.Cast, row.CardName), pid, TraceValue.Roll(tb), TraceValue.Roll(ta),
-                        ("die", row.TickDie), ("rolled", row.TickRolled), ("sign", row.TickSign ?? -1));
+                        ("die", rt.Die), ("rolled", (decimal?)rt.Rolled), ("sign", sign));
                     continue;
                 }
 
-                before = running ?? row.PBefore;
-                after = row.PAfter;
+                before = running ?? p.Before;
+                after = p.After;
                 running = after;
                 var kind = row.Cast.EffectKind!;
-                if (row.Condition is not null)
-                    kind = row.Condition.Text("branch") switch { "advantage" => "advantage", "disadvantage" => "disadvantage", _ => "conditional_advantage" };
-                var extras = row.PairOp is not null ? new (string, object?)[] { ("op", row.PairOp) }
-                    : row.Condition is not null ? [("condition", row.Condition)]
+                if (rt.Condition is not null)
+                    kind = rt.Condition.Branch switch { "advantage" => "advantage", "disadvantage" => "disadvantage", _ => "conditional_advantage" };
+                var extras = rt.Op is not null ? new (string, object?)[] { ("op", rt.Op) }
+                    : rt.Condition is not null ? [("condition", DomainJson.ToElement(rt.Condition))]
                     : [];
                 ctx.Emit(kind, Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(after), extras);
             }
@@ -142,15 +136,13 @@ internal sealed class Phase3RollInputs : EvalPhase
                 {
                     var counter = ctx.AllCasts[bf.CounterCastId];
                     if (ctx.CardOfCast(counter) is not { } card) continue;
-                    var transforms = counter.CastInputs.Get("backfire").Get("transforms").Items()
-                        .OrderBy(t => ((JsonElement?)t).Int("order") ?? int.MaxValue);
-                    foreach (var t in transforms)
+                    var backfire = counter.CastInputs.Read<BackfirePayload>("backfire");
+                    if (backfire?.Transforms is null) continue;
+                    foreach (var t in backfire.Transforms.OrderBy(t => t.Order))
                     {
-                        JsonElement? te = t;
-                        decimal Die(int k) => te.Get("extra_dice").Items().ElementAtOrDefault(k) is { ValueKind: JsonValueKind.Number } d ? d.GetDecimal() : 0;
-                        var before = running ?? ctx.Rolls[i];
-                        var tk = te.Text("kind");
-                        var after = tk switch
+                        decimal Die(int k) => t.ExtraDice is not null && k < t.ExtraDice.Count ? t.ExtraDice[k] : 0;
+                        var before = running ?? roller.Roll;
+                        var after = t.Kind switch
                         {
                             "disadvantage" => Math.Min(before, Math.Min(Die(0), Die(1))),
                             "advantage" => Math.Max(before, Math.Max(Die(0), Die(1))),
@@ -159,13 +151,13 @@ internal sealed class Phase3RollInputs : EvalPhase
                             _ => before,
                         };
                         running = after;
-                        ctx.Emit(tk ?? "unknown", new SourceCast(counter.Id, null, card.Name, counter.CasterId), pid,
+                        ctx.Emit(t.Kind ?? "unknown", new SourceCast(counter.Id, null, card.Name, counter.CasterId), pid,
                             TraceValue.Roll(before), TraceValue.Roll(after), ("backfire", true));
                     }
                 }
             }
 
-            if (running is { } r) ctx.Rolls[i] = (int)Math.Round(r, MidpointRounding.AwayFromZero);
+            if (running is { } r) roller.Roll = (int)Math.Round(r, MidpointRounding.AwayFromZero);
         }
     }
 
@@ -174,19 +166,15 @@ internal sealed class Phase3RollInputs : EvalPhase
         var rows = new List<Row>();
         foreach (var c in ctx.Casts)
         {
-            if (c.EffectKind is null || !Kinds.Contains(c.EffectKind) || !c.CastInputs.Has("roll_transform")) continue;
+            if (!EffectKinds.IsRollTransform(c.EffectKind)) continue;
+            if (c.CastInputs.Read<RollTransformPayload>("roll_transform") is not { } rt) continue;
             if (ctx.CardOfCast(c) is not { } card) continue;
-            var rt = c.CastInputs.Get("roll_transform");
-            foreach (var pe in rt.Get("players").Items())
+            foreach (var p in rt.Players ?? [])
             {
-                JsonElement? p = pe;
-                if (p.Text("player_id") != pid) continue;
-                rows.Add(new Row(c, card.Name, rt.Int("order") ?? int.MaxValue, rt.Text("op"), p.Dec("before"), p.Dec("after"),
-                    p.Get("warded") is { ValueKind: JsonValueKind.True }, p.Dec("would_be_after"), p.Text("ward_cast_id"),
-                    p.Text("ward_card_name"), rt.Get("condition") is { ValueKind: not JsonValueKind.Null } cond ? cond : null,
-                    rt.Dec("rolled"), rt.Dec("sign"), rt.Int("die")));
+                if (p.PlayerId != pid) continue;
+                rows.Add(new Row(c, card.Name, rt, p));
             }
         }
-        return rows.OrderBy(r => r.Ord).ThenBy(r => r.Cast.Seq);
+        return rows.OrderBy(r => r.Transform.Order).ThenBy(r => r.Cast.Seq);
     }
 }

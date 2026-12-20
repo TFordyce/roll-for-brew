@@ -1,23 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, type ApiClient } from "./client";
+import { ApiError, type ApiClient, type RoundRecapResponse } from "./client";
 import { getRoundRecap } from "./roundRecap";
 
-const rawRecap = {
+const wireRecap: RoundRecapResponse = {
   resolved: false,
-  layer_zero_outcome: null,
+  layerZeroOutcome: null,
   trace: [],
-  players: [{ player_id: "p", roll: 3, snapshot: 1, composed: 1, total: 4, nat: null, dice_reduced: false }],
+  players: [{ playerId: "p", roll: 3, snapshot: 1, composed: 1, total: 4, nat: null, diceReduced: false }],
   provisional: true,
   casts: [],
-  scrapped_generations: [],
-  layers: [{ player_id: "p", layer: 0, value: 3, modifier_snapshot: 1, discarded_value: null, entered_by_admin: false }],
-  layer_participants: [],
-  reaction_skips: [{ player_id: "q", reason: "vote" }],
+  scrappedGenerations: [],
+  layers: [{ playerId: "p", layer: 0, value: 3, modifierSnapshot: 1, discardedValue: null, enteredByAdmin: false }],
+  layerParticipants: [],
+  reactionSkips: [{ playerId: "q", reason: "vote" }],
 };
 
 describe("getRoundRecap", () => {
   it("parses the API's payload", async () => {
-    const recap = await getRoundRecap({ getRoundRecap: async () => rawRecap } as unknown as ApiClient, "round");
+    const recap = await getRoundRecap({ getRoundRecap: async () => wireRecap }, "round");
     expect(recap).toMatchObject({
       provisional: true,
       summary: [{ playerId: "p", roll: 3, snapshot: 1, composed: 1, total: 4, nat: null, diceReduced: false }],

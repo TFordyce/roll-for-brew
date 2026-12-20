@@ -20,7 +20,7 @@ import { ScrappedGenerationDisclosure } from "@/app/_components/ScrappedGenerati
 export type RoundRevealParticipant = {
   playerId: string;
   displayName: string | null;
-  email: string;
+  email: string | null;
   modifier: number;
 };
 
@@ -243,7 +243,7 @@ export function RoundReveal({
                     onClick={hasRecap ? () => scrollToRecapPlayer(p.playerId) : undefined}
                     title={hasRecap ? "Jump to this player's Recap steps" : undefined}
                   >
-                    <span className="font-body text-sm text-parchment" title={p.displayName ?? p.email}>
+                    <span className="font-body text-sm text-parchment" title={p.displayName ?? p.email ?? undefined}>
                       {firstNameOrFallback(p.displayName, p.email)}
                     </span>
                     {enteredByAdmin ? (

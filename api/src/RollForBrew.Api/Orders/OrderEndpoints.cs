@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.Data.Schema;
-using RollForBrew.Api.Problems;
 using RollForBrew.Domain;
 
 namespace RollForBrew.Api.Orders;
@@ -35,9 +34,9 @@ public static class OrderRules
 
         switch (OrderWindow.Check(drinkType, round?.Status, laterResolved))
         {
-            case OrderVerdict.DrinkTypeInvalid: throw Problem("RFB28");
-            case OrderVerdict.RoundNotOpen: throw Problem("RFB29");
-            case OrderVerdict.WindowClosed: throw Problem("RFB30");
+            case OrderVerdict.DrinkTypeInvalid: throw Refusals.OrderDrinkTypeInvalid.Exception();
+            case OrderVerdict.RoundNotOpen: throw Refusals.OrderRoundNotOpen.Exception();
+            case OrderVerdict.WindowClosed: throw Refusals.OrderWindowClosed.Exception();
         }
 
         var now = DateTime.UtcNow;
@@ -53,7 +52,4 @@ public static class OrderRules
         // The round's menu lists every participant's order, so the whole room sees this one.
         await s.BumpAndAnnounce(round!.RoomId, Announce.BestEffort, ct);
     }
-
-    private static ProblemException Problem(string sqlState) =>
-        ProblemException.FromInfo(ProblemCatalog.FromSqlState(sqlState)!, null);
 }

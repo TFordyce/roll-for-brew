@@ -1,3 +1,5 @@
+using RollForBrew.Domain;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Npgsql;
@@ -55,8 +57,8 @@ public class RoundRecapTests
         var (db, viewer) = await Three();
         await db.Execute($"delete from public.rolls where round_id = '{Round}' and player_id = 'p-a'");
         var recap = await Same(db, Round, viewer);
-        Assert.False((bool)recap["provisional"]!);
-        Assert.Empty(recap["layers"]!.AsArray());
+        Assert.False(recap.Provisional);
+        Assert.Empty(recap.Layers);
     }
 
     [Fact]
@@ -66,7 +68,7 @@ public class RoundRecapTests
         await db.Execute($"update public.rounds set status = 'open', closed_at = null where id = '{Round}'; delete from public.rolls where round_id = '{Round}'");
         await SeedShimCast(db, "flat_modifier", "Yorkshire Terror", caster: "p-b", target: "p-a", attached: false);
         var recap = await Same(db, Round, viewer);
-        Assert.False((bool)recap["casts"]![0]!["on_stack"]!);
+        Assert.False(recap.Casts[0].OnStack);
     }
 
     [Fact]
@@ -84,8 +86,8 @@ public class RoundRecapTests
             """);
         var ticks = $"select count(*) from public.spell_casts where cast_inputs ? 'dice_tick'";
         var recap = await Same(db, Round, viewer);
-        var tick = recap["trace"]!.AsArray().First(s => (string?)s!["display_kind"] == "dice_tick");
-        Assert.Null(tick!["rolled"]);
+        var tick = recap.Trace.EnumerateArray().First(s => s.GetProperty("display_kind").GetString() == "dice_tick");
+        Assert.False(tick.TryGetProperty("rolled", out var rolled) && rolled.ValueKind != JsonValueKind.Null);
         Assert.Equal(0L, await db.Scalar<long>(ticks));
     }
 
@@ -103,8 +105,8 @@ public class RoundRecapTests
                       '50000000-0000-4000-8000-000000000001', 'contested_negate', '{"dc_d20": 20}', '{{Window}}');
             """);
         var open = await Same(db, Round, viewer);
-        Assert.True((bool)open["provisional"]!);
-        Assert.Contains(open["trace"]!.AsArray(), s => (string?)s!["display_kind"] == "roll_exemption");
+        Assert.True(open.Provisional);
+        Assert.Contains(open.Trace.EnumerateArray(), s => s.GetProperty("display_kind").GetString() == "roll_exemption");
 
         await db.Execute($"update public.spell_reaction_windows set status = 'closed', closed_at = now() where id = '{Window}'");
         await Same(db, Round, viewer);
@@ -128,7 +130,7 @@ public class RoundRecapTests
               values ('50000000-0000-4000-8000-000000000001', '{{iou}}', 'p-a', '40000000-0000-4000-8000-000000000001', 'p-b', 'tea_maker_override', '{"mode": "chosen"}');
             update public.rounds set brewer_source = 'brew_iou', brewer_source_cast_id = '50000000-0000-4000-8000-000000000001' where id = '{{iou}}';
             """);
-        Assert.True((bool)(await Same(db, Round, viewer))["provisional"]!);
+        Assert.True((await Same(db, Round, viewer)).Provisional);
     }
 
     [Fact]
@@ -140,7 +142,7 @@ public class RoundRecapTests
               ('{Window}', 'p-c', 1, 'timeout'), ('{Window}', 'p-b', 1, 'vote'), ('{Window}', 'p-a', 1, 'pass');
             """);
         var recap = await Same(db, Round, viewer);
-        Assert.Equal(2, recap["reaction_skips"]!.AsArray().Count);
+        Assert.Equal(2, recap.ReactionSkips.Count);
     }
 
     // ------------------------------------------------------------------
@@ -164,7 +166,7 @@ public class RoundRecapTests
     {
         var (db, viewer) = await Three(window: false);
         await SeedHold(db, kind, effectParams, pending);
-        Assert.False((bool)(await Same(db, Round, viewer))["provisional"]!);
+        Assert.False((await Same(db, Round, viewer)).Provisional);
     }
 
     [Fact]
@@ -173,8 +175,8 @@ public class RoundRecapTests
         var (db, viewer) = await Three(window: false);
         await SeedHold(db, "tea_maker_override", """{"mode": "chosen", "picker": "lowest_roller"}""");
         var recap = await Same(db, Round, viewer);
-        Assert.True((bool)recap["provisional"]!);
-        Assert.Contains("pick_pending", recap["trace"]!.ToJsonString());
+        Assert.True(recap.Provisional);
+        Assert.Contains("pick_pending", recap.Trace.GetRawText());
     }
 
     [Fact]
@@ -183,7 +185,7 @@ public class RoundRecapTests
         var (db, viewer) = await Three(window: false);
         await SeedHold(db, "compel_cast", inputs: OwesAction);
         await db.Execute($"delete from public.rolls where round_id = '{Round}'");
-        Assert.False((bool)(await Same(db, Round, viewer))["provisional"]!);
+        Assert.False((await Same(db, Round, viewer)).Provisional);
     }
 
     [Fact]
@@ -192,7 +194,7 @@ public class RoundRecapTests
         // The one way past the roll count: everyone exempt, so zero rolls are enough.
         var (db, viewer) = await Exempt("p-a,p-b,p-c", rolled: false);
         await SeedHold(db, "compel_cast", inputs: OwesAction);
-        Assert.True((bool)(await Same(db, Round, viewer))["provisional"]!);
+        Assert.True((await Same(db, Round, viewer)).Provisional);
     }
 
     [Fact]
@@ -204,7 +206,7 @@ public class RoundRecapTests
         await Same(db, Round, spectator);
 
         var stranger = await db.AddUser("g-stranger");
-        var problem = await Assert.ThrowsAsync<ProblemException>(() => CSharpRecap(db, Round, stranger));
+        var problem = await Assert.ThrowsAsync<RefusalException>(() => CSharpRecap(db, Round, stranger));
         Assert.Equal("recap_not_in_room", problem.Code);
         Assert.Equal(403, problem.Status);
     }
@@ -214,7 +216,7 @@ public class RoundRecapTests
     {
         var (db, viewer) = await Three();
         var missing = Guid.NewGuid();
-        var problem = await Assert.ThrowsAsync<ProblemException>(() => CSharpRecap(db, missing, viewer));
+        var problem = await Assert.ThrowsAsync<RefusalException>(() => CSharpRecap(db, missing, viewer));
         Assert.Equal("round_not_found", problem.Code);
     }
 
@@ -227,7 +229,7 @@ public class RoundRecapTests
             update public.rooms set is_test = true, date = null where id = '{Room}';
             insert into public.admin_acting_as (admin_player_id, acting_as_player_id) values ('g-admin', 'p-a');
             """);
-        Assert.True((bool)(await Same(db, Round, admin))["provisional"]!);
+        Assert.True((await Same(db, Round, admin)).Provisional);
     }
 
     [Fact]
@@ -240,7 +242,7 @@ public class RoundRecapTests
              where id = '{{Round}}';
             """);
         var recap = await Same(db, Round, viewer);
-        Assert.Contains("1.50", recap["scrapped_generations"]!.ToJsonString());
+        Assert.Contains("1.50", recap.ScrappedGenerations.GetRawText());
     }
 
     [Fact]
@@ -256,7 +258,7 @@ public class RoundRecapTests
     public async Task Everyone_exempt_with_nobody_immune_previews_no_brewer()
     {
         var (db, viewer) = await Exempt("p-a,p-b,p-c", rolled: false, immune: false);
-        Assert.True((bool)(await Same(db, Round, viewer))["provisional"]!);
+        Assert.True((await Same(db, Round, viewer)).Provisional);
     }
 
     [Fact]
@@ -273,7 +275,7 @@ public class RoundRecapTests
         var first = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(10)));
 
         Assert.Same(read, first);
-        Assert.True((bool)(await read)["provisional"]!);
+        Assert.True((await read).Provisional);
     }
 
     [Fact]
@@ -287,13 +289,13 @@ public class RoundRecapTests
 
         var recap = await Same(db, Round, viewer);
 
-        Assert.False((bool)recap["provisional"]!);
-        Assert.Null(recap["players"]);
-        Assert.Empty(recap["trace"]!.AsArray());
+        Assert.False(recap.Provisional);
+        Assert.Null(recap.Players);
+        Assert.Empty(recap.Trace.EnumerateArray());
     }
 
     /// <summary>Reads the Recap through C# and proves the read wrote nothing.</summary>
-    internal static async Task<JsonObject> Same(TestDatabase db, Guid roundId, TestUser viewer)
+    internal static async Task<RollForBrew.Domain.Recap.RoundRecapResponse> Same(TestDatabase db, Guid roundId, TestUser viewer)
     {
         var before = await State(db);
         var recap = await CSharpRecap(db, roundId, viewer);
@@ -301,7 +303,7 @@ public class RoundRecapTests
         return recap;
     }
 
-    internal static async Task<JsonObject> CSharpRecap(TestDatabase db, Guid roundId, TestUser viewer)
+    internal static async Task<RollForBrew.Domain.Recap.RoundRecapResponse> CSharpRecap(TestDatabase db, Guid roundId, TestUser viewer)
     {
         await using var ds = RoomStore.BuildDataSource(db.ApiConnectionString);
         return await RoundRecapReader.Read(new RoomStore(ds), CallerOf(viewer), roundId);

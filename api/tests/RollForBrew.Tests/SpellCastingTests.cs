@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
@@ -107,7 +108,7 @@ public class SpellCastingTests
     /// <summary>What record_active_effect_if_persistent's port recorded (#672).</summary>
     private static List<InsertActiveEffect> Recorded(Decision<Guid?> d) => [.. d.Writes.OfType<InsertActiveEffect>()];
 
-    private static string Code(Action act) => Assert.Throws<CommandRefusal>(act).Code;
+    private static string Code(Action act) => Assert.Throws<RefusalException>(act).Code;
 
     private static JsonElement? J(string json) => JsonDocument.Parse(json).RootElement;
 

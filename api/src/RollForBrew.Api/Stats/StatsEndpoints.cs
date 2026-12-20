@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.Stats;
 
@@ -116,6 +116,6 @@ public static class StatsEndpoints
     {
         null or "all_time" => true,
         "last_30_days" => false,
-        _ => throw new ProblemException("stats_window_invalid", ProblemClass.Input, "The window must be all_time or last_30_days."),
+        _ => throw Refusals.StatsWindowInvalid.Exception(),
     };
 }

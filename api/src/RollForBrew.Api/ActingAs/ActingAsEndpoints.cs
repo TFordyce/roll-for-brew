@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.ActingAs;
 
@@ -26,9 +26,9 @@ public static class ActingAsEndpoints
         var me = await s.CurrentPlayerId(ct: ct);
         var players = s.Db.Players.AsNoTracking();
         if (!await players.AnyAsync(p => p.Id == me && p.IsAdmin, ct))
-            throw new ProblemException("admin_required_set_acting_as", ProblemClass.Auth, "Only an admin can set Acting As.");
+            throw Refusals.AdminRequiredSetActingAs.Exception();
         if (target is not null && !await players.AnyAsync(p => p.Id == target, ct))
-            throw new ProblemException("acting_as_target_not_found", ProblemClass.Missing, "The target player was not found.");
+            throw Refusals.ActingAsTargetNotFound.Exception();
 
         var pointer = target == me ? null : target;
         await s.Db.Database.ExecuteSqlInterpolatedAsync($"""

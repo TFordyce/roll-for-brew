@@ -1,3 +1,4 @@
+using RollForBrew.Domain;
 using System.Text.Json;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
@@ -220,16 +221,16 @@ public class RollSubmissionTests
     [Fact]
     public void Rolling_before_the_round_closes_or_out_of_turn_is_refused()
     {
-        var open = Assert.Throws<CommandRefusal>(() => RollSubmission.Auto(Snapshot("open"), Round, "p-b", new NoDiceRoller()));
+        var open = Assert.Throws<RefusalException>(() => RollSubmission.Auto(Snapshot("open"), Round, "p-b", new NoDiceRoller()));
         Assert.Equal("round_not_open_for_rolling", open.Code);
 
-        var stranger = Assert.Throws<CommandRefusal>(() => RollSubmission.Auto(Snapshot(), Round, "p-z", new NoDiceRoller()));
+        var stranger = Assert.Throws<RefusalException>(() => RollSubmission.Auto(Snapshot(), Round, "p-z", new NoDiceRoller()));
         Assert.Equal("not_expected_roller", stranger.Code);
 
-        var twice = Assert.Throws<CommandRefusal>(() => RollSubmission.Auto(Snapshot(alreadyRolled: [5, 6]), Round, "p-b", new NoDiceRoller()));
+        var twice = Assert.Throws<RefusalException>(() => RollSubmission.Auto(Snapshot(alreadyRolled: [5, 6]), Round, "p-b", new NoDiceRoller()));
         Assert.Equal("not_expected_roller", twice.Code);
 
-        var missing = Assert.Throws<CommandRefusal>(() => RollSubmission.Auto(null, Round, "p-b", new NoDiceRoller()));
+        var missing = Assert.Throws<RefusalException>(() => RollSubmission.Auto(null, Round, "p-b", new NoDiceRoller()));
         Assert.Equal("round_not_found", missing.Code);
     }
 
@@ -241,7 +242,7 @@ public class RollSubmissionTests
             CastInputs = JsonDocument.Parse($$"""{"compelled": [{"player_id": "p-a", "card_instance_id": "{{Guid.NewGuid()}}", "casting_time": "A"}]}""").RootElement,
         };
 
-        var e = Assert.Throws<CommandRefusal>(() => RollSubmission.Auto(Snapshot(casts: [compel]), Round, "p-b", new NoDiceRoller()));
+        var e = Assert.Throws<RefusalException>(() => RollSubmission.Auto(Snapshot(casts: [compel]), Round, "p-b", new NoDiceRoller()));
 
         Assert.Equal("not_expected_roller", e.Code);
     }
@@ -249,7 +250,7 @@ public class RollSubmissionTests
     [Fact]
     public void A_puppet_roll_needs_a_test_room()
     {
-        var e = Assert.Throws<CommandRefusal>(() => RollSubmission.Auto(Snapshot(), Round, "p-b", new NoDiceRoller(), asAdmin: true));
+        var e = Assert.Throws<RefusalException>(() => RollSubmission.Auto(Snapshot(), Round, "p-b", new NoDiceRoller(), asAdmin: true));
         Assert.Equal("round_not_in_test_room", e.Code);
 
         Assert.Equal(6, RollSubmission.Auto(Snapshot(testRoom: true), Round, "p-b", new ScriptedDieRoller(6), asAdmin: true).Result);
@@ -269,7 +270,7 @@ public class RollSubmissionTests
     [InlineData(21)]
     public void A_manual_value_outside_a_d20_is_refused_before_anything_else(int value)
     {
-        var e = Assert.Throws<CommandRefusal>(() => RollSubmission.Manual(Snapshot("open"), Round, "p-b", value));
+        var e = Assert.Throws<RefusalException>(() => RollSubmission.Manual(Snapshot("open"), Round, "p-b", value));
         Assert.Equal("roll_value_out_of_range", e.Code);
     }
 
@@ -299,10 +300,10 @@ public class RollSubmissionTests
     [Fact]
     public void A_proxy_roll_is_refused_once_anyone_has_rolled_or_the_round_is_over()
     {
-        var rolled = Assert.Throws<CommandRefusal>(() => RollSubmission.Proxy(Snapshot(alreadyRolled: [5]), Round, "p-b", 9));
+        var rolled = Assert.Throws<RefusalException>(() => RollSubmission.Proxy(Snapshot(alreadyRolled: [5]), Round, "p-b", 9));
         Assert.Equal("round_closed_for_proxy_roll", rolled.Code);
 
-        var resolved = Assert.Throws<CommandRefusal>(() => RollSubmission.Proxy(Snapshot("resolved"), Round, "p-b", 9));
+        var resolved = Assert.Throws<RefusalException>(() => RollSubmission.Proxy(Snapshot("resolved"), Round, "p-b", 9));
         Assert.Equal("round_closed_for_proxy_roll", resolved.Code);
     }
 
@@ -314,7 +315,7 @@ public class RollSubmissionTests
             CastInputs = JsonDocument.Parse($$"""{"compelled": [{"player_id": "p-a", "card_instance_id": "{{Guid.NewGuid()}}", "casting_time": "A"}]}""").RootElement,
         };
 
-        var held = Assert.Throws<CommandRefusal>(() => RollSubmission.Proxy(Snapshot("closed", casts: [compel]), Round, "p-b", 9));
+        var held = Assert.Throws<RefusalException>(() => RollSubmission.Proxy(Snapshot("closed", casts: [compel]), Round, "p-b", 9));
         Assert.Equal("rolling_held_for_compelled_casts", held.Code);
 
         Assert.NotEmpty(RollSubmission.Proxy(Snapshot("open", casts: [compel]), Round, "p-b", 9).Writes);

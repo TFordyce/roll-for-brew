@@ -1,4 +1,5 @@
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.RoomView;
 using RollForBrew.Domain.Snapshot;

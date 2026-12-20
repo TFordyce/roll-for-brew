@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
-using RollForBrew.Api.Problems;
+using RollForBrew.Domain;
 
 namespace RollForBrew.Api.RoomReads;
 
@@ -74,7 +74,7 @@ public static class RoomReadEndpoints
                 var me = await s.CurrentPlayerId(ct: ct);
                 var round = await RoundHeader.Find(s.Db, roundId, ct) ?? throw RoundNotFound();
                 if (!await s.Db.RoomPlayers.AnyAsync(rp => rp.RoomId == round.RoomId && rp.PlayerId == me, ct))
-                    throw new ProblemException("not_present_in_round_room", ProblemClass.Auth, "You are not present in this round's room.");
+                    throw Refusals.NotPresentInRoundRoom.Exception();
                 return await s.Db.Rolls.AnyAsync(r => r.RoundId == roundId, ct);
             }, ct))))
             .Produces<HasRollsResponse>().WithName("getRoundHasAnyRolls");
@@ -101,5 +101,5 @@ public static class RoomReadEndpoints
     private static IQueryable<RoundSummaryResponse> Summaries(IQueryable<RollForBrew.Api.Data.Schema.Round> rounds) =>
         rounds.AsNoTracking().Select(r => new RoundSummaryResponse(r.Id, r.RoomId, r.StartedBy, r.Status, r.StartedAt, r.ClosedAt, r.CurrentLayer));
 
-    private static ProblemException RoundNotFound() => new("round_not_found", ProblemClass.Missing, "Round not found.");
+    private static RefusalException RoundNotFound() => Refusals.RoundNotFound.Exception();
 }

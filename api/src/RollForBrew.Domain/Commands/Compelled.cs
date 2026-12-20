@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -20,7 +21,7 @@ public static class Compelled
 
     /// <summary>Whether the round has a Brewmageddon whose compelled set <see cref="FixSet"/> would fix.</summary>
     public static bool HasCompulsion(RoundSnapshot s, Guid roundId) =>
-        s.SpellCasts.Any(c => c.RoundId == roundId && c.EffectKind == "compel_cast" && !c.Negated);
+        s.SpellCasts.Any(c => c.RoundId == roundId && c.EffectKind == EffectKind.CompelCast.ToWire() && !c.Negated);
 
     /// <summary>Each compulsion of an unnegated Brewmageddon in <paramref name="roundId"/> not yet answered
     /// by a cast stamped <c>compelled_by</c> it, in cast order.</summary>
@@ -30,21 +31,18 @@ public static class Compelled
         var resolvedClr = clr ?? RoundQueries.CastLogResolution(s, roundId);
         var roundCasts = s.SpellCasts.Where(c => c.RoundId == roundId).OrderBy(c => c.Seq).ToList();
         var result = new List<OutstandingCompulsion>();
-        foreach (var bm in roundCasts.Where(c => c.EffectKind == "compel_cast"))
+        foreach (var bm in roundCasts.Where(c => c.EffectKind == EffectKind.CompelCast.ToWire()))
         {
             var negated = bm.Negated || resolvedClr.Any(r => r.VictimGroup == bm.CardInstanceId
-                && r.CounterKind == "contested_negate" && r.CounterSucceeded && !r.CounterNegated && !r.CounterBackfired);
+                && r.CounterKind == EffectKind.ContestedNegate.ToWire() && r.CounterSucceeded && !r.CounterNegated && !r.CounterBackfired);
             if (negated) continue;
 
-            foreach (var entry in bm.CastInputs.Get("compelled").Items())
+            foreach (var entry in bm.CastInputs.Read<CompelledSetPayload>()?.Compelled ?? [])
             {
-                JsonElement? h = entry;
-                var player = h.Text("player_id");
-                var instance = h.GuidOf("card_instance_id");
-                var answered = roundCasts.Any(c => c.CasterId == player && c.CardInstanceId == instance
+                var answered = roundCasts.Any(c => c.CasterId == entry.PlayerId && c.CardInstanceId == entry.CardInstanceId
                     && c.CastInputs.Text("compelled_by") == bm.Id.ToString());
-                if (!answered && player is not null)
-                    result.Add(new OutstandingCompulsion(player, instance, h.Text("casting_time"), bm.Id));
+                if (!answered && entry.PlayerId is not null)
+                    result.Add(new OutstandingCompulsion(entry.PlayerId, entry.CardInstanceId, entry.CastingTime, bm.Id));
             }
         }
         return result;
@@ -99,16 +97,10 @@ public static class Compelled
             .Where(p => p.RoundId == roundId && p.ExcludedAt is null)
             .SelectMany(p => s.DeckInstances.Where(i => i.HeldByPlayer == p.PlayerId && i.Location == "held")
                 .Where(i => cards.ContainsKey(i.CardId))
-                .Select(i => (Player: p.PlayerId, Instance: i.Id, CastingTime: cards[i.CardId].CastingTime)))
-            .OrderBy(h => h.Player, StringComparer.Ordinal).ThenBy(h => h.Instance, Jb.UuidOrder)
+                .Select(i => new CompelledEntry(p.PlayerId, i.Id, cards[i.CardId].CastingTime)))
+            .OrderBy(h => h.PlayerId, StringComparer.Ordinal).ThenBy(h => h.CardInstanceId, DomainJson.UuidOrder)
             .ToList();
-        var set = new JsonArray([.. held.Select(h => (JsonNode)new JsonObject
-        {
-            ["player_id"] = h.Player,
-            ["card_instance_id"] = h.Instance.ToString(),
-            ["casting_time"] = h.CastingTime,
-        })]);
-        var patch = new JsonObject { ["compelled"] = set }.ToJsonString();
+        var patch = DomainJson.ToJson(new CompelledSetPayload(held));
 
         var setWrite = new SetCompelledSet(roundId, patch);
         var writes = new List<Write> { setWrite };

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Snapshot;
 
@@ -35,8 +36,8 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
         if (brewer is null)
         {
-            foreach (var e in ctx.LiveEffects.Where(e => e.EffectKind == "declared_number_tea_maker")
-                         .OrderBy(e => e.CreatedAt).ThenBy(e => e.Id, Jb.UuidOrder))
+            foreach (var e in ctx.LiveEffects.Where(e => e.EffectKind == EffectKind.DeclaredNumberTeaMaker.ToWire())
+                         .OrderBy(e => e.CreatedAt).ThenBy(e => e.Id, DomainJson.UuidOrder))
             {
                 if (ctx.Card(e.CardId) is not { } card) continue;
                 var number = ((JsonElement?)e.EffectParams).Int("number");
@@ -69,7 +70,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
             var target = default(string);
 
             foreach (var c in ctx.Casts
-                         .Where(c => c.EffectKind == "tea_maker_override"
+                         .Where(c => c.EffectKind == EffectKind.TeaMakerOverride.ToWire()
                              && (!c.Negated || (c.CastInputs.Has("revolt_pick_abandoned") && !ctx.HasCounters)))
                          .OrderByDescending(c => c.CastAt).ThenByDescending(c => c.Seq))
             {
@@ -78,7 +79,6 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 var mode = ep.Text("mode");
                 var chosen = ctx.RedirectMap.TryGetValue(c.Id, out var redirected) ? redirected : c.TargetPlayerId;
                 var picker = ep.Text("picker");
-                var pickedBy = c.CastInputs.Text("revolt_picked_by");
                 var pickAbandoned = c.CastInputs.Has("revolt_pick_abandoned");
                 var createsDebt = ep.Flag("creates_brew_debt");
                 var gain = ep.Int("modifier_gain")
@@ -99,8 +99,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                     {
                         inertAfter = "no effect";
                         var extra = new Dictionary<string, object?> { ["outcome"] = "no-op", ["override_reason"] = drip.Reason };
-                        if (passedOver.Count > 0) extra["passed_over"] = JsonSerializer.SerializeToElement(
-                            passedOver.Select(p => new Dictionary<string, object?> { ["player_id"] = p.PlayerId, ["reason"] = p.Reason }));
+                        if (passedOver.Count > 0) extra["passed_over"] = DomainJson.ToElement(passedOver);
                         inertExtra = JsonSerializer.SerializeToElement(extra);
                     }
                 }
@@ -126,10 +125,8 @@ internal sealed class Phase5TeaMaker : EvalPhase
                     var condition = ep.Text("condition");
                     if (condition != "target_below_caster")
                         throw new InvalidOperationException($"resolve_round: unsupported conditional_chosen condition {condition}");
-                    var ti = ctx.PlayerIndex(chosen!);
-                    var ci = ctx.PlayerIndex(c.CasterId);
-                    var targetRoll = ti >= 0 ? ctx.Rolls[ti] : (int?)null;
-                    var casterRoll = ci >= 0 ? ctx.Rolls[ci] : (int?)null;
+                    var targetRoll = ctx.FindRoller(chosen)?.Roll;
+                    var casterRoll = ctx.FindRoller(c.CasterId)?.Roll;
                     target = chosen;
                     if (!(targetRoll < casterRoll))
                     {
@@ -143,9 +140,9 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 }
                 else if (mode == "highest_roll")
                 {
-                    target = Enumerable.Range(0, ctx.Players.Count)
-                        .OrderByDescending(i => ctx.Rolls[i]).ThenBy(i => ctx.Players[i], StringComparer.Ordinal)
-                        .Select(i => ctx.Players[i]).FirstOrDefault();
+                    target = ctx.Rollers
+                        .OrderByDescending(r => r.Roll).ThenBy(r => r.PlayerId, StringComparer.Ordinal)
+                        .Select(r => r.PlayerId).FirstOrDefault();
                 }
                 else if (mode == "highest_modifier")
                 {
@@ -215,8 +212,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                         pickedBy is not null
                             ? [("picked_by", pickedBy)]
                             : passedOver.Count > 0
-                                ? [("passed_over", JsonSerializer.SerializeToElement(
-                                      passedOver.Select(p => new Dictionary<string, object?> { ["player_id"] = p.PlayerId, ["reason"] = p.Reason })))]
+                                ? [("passed_over", DomainJson.ToElement(passedOver))]
                                 : []);
                 }
             }
@@ -224,11 +220,11 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
         if (brewer is null)
         {
-            tied = RoundQueries.PickLowest(ctx.Players, ctx.Rolls, ctx.Composed, ctx.DiceReduced);
+            tied = PickLowest(ctx.Rollers);
 
             if (immune.Count > 0)
             {
-                var pool = Enumerable.Range(0, ctx.Players.Count).Where(i => Candidate(ctx.Players[i])).ToList();
+                var pool = ctx.Rollers.Where(r => Candidate(r.PlayerId)).ToList();
                 if (pool.Count == 0)
                 {
                     tied = ctx.S.RoundParticipants
@@ -242,11 +238,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 {
                     foreach (var pid in tied.Where(pid => !Candidate(pid)))
                         EmitImmunitySkip(ctx, immune, pid, "lowest_roller", null);
-                    tied = RoundQueries.PickLowest(
-                        pool.Select(i => ctx.Players[i]).ToList(),
-                        pool.Select(i => ctx.Rolls[i]).ToList(),
-                        pool.Select(i => ctx.Composed[i]).ToList(),
-                        pool.Select(i => ctx.DiceReduced[i]).ToList());
+                    tied = PickLowest(pool);
                 }
             }
 
@@ -269,24 +261,23 @@ internal sealed class Phase5TeaMaker : EvalPhase
         if (brewer is not null && debt is null)
         {
             var rolloff = ctx.Casts
-                .Where(c => c.EffectKind == "named_tea_maker_rolloff" && !c.Negated && c.TargetPlayerId == brewer)
+                .Where(c => c.EffectKind == EffectKind.NamedTeaMakerRolloff.ToWire() && !c.Negated && c.TargetPlayerId == brewer)
                 .OrderBy(c => c.CastAt).ThenBy(c => c.Seq)
                 .FirstOrDefault(c => ctx.CardOfCast(c) is not null);
             if (rolloff is { } rolloffCast && ctx.CardOfCast(rolloffCast) is { } rolloffCard)
             {
-                var lineup = Enumerable.Range(0, ctx.Players.Count)
-                    .Where(i => ctx.Players[i] == brewer || Candidate(ctx.Players[i])).ToList();
-                var minLineup = ctx.Players.Contains(brewer) ? 3 : 2;
+                var lineup = ctx.Rollers.Where(r => r.PlayerId == brewer || Candidate(r.PlayerId)).ToList();
+                var minLineup = ctx.HasRoller(brewer) ? 3 : 2;
                 List<string>? opponents = null;
                 if (lineup.Count >= minLineup)
                 {
-                    var ordered = lineup.OrderBy(i => ctx.Rolls[i]).ThenBy(i => ctx.Composed[i]).ToList();
+                    var ordered = lineup.OrderBy(r => r.Roll).ThenBy(r => r.ComposedModifier).ToList();
                     if (ordered.Count >= 2)
                     {
                         var second = ordered[1];
-                        var found = ordered.Where(i => ctx.Players[i] != brewer
-                                && ctx.Rolls[i] == ctx.Rolls[second] && ctx.Composed[i] == ctx.Composed[second])
-                            .Select(i => ctx.Players[i]).OrderBy(p => p, StringComparer.Ordinal).ToList();
+                        var found = ordered.Where(r => r.PlayerId != brewer
+                                && r.Roll == second.Roll && r.ComposedModifier == second.ComposedModifier)
+                            .Select(r => r.PlayerId).OrderBy(p => p, StringComparer.Ordinal).ToList();
                         opponents = found.Count > 0 ? found : null;
                     }
                 }
@@ -334,17 +325,24 @@ internal sealed class Phase5TeaMaker : EvalPhase
         }
     }
 
+    private static List<string> PickLowest(IReadOnlyList<RollerState> rollers) =>
+        RoundQueries.PickLowest(
+            rollers.Select(r => r.PlayerId).ToList(),
+            rollers.Select(r => r.Roll).ToList(),
+            rollers.Select(r => r.ComposedModifier).ToList(),
+            rollers.Select(r => r.DiceReduced).ToList());
+
     private static Dictionary<string, ImmuneEntry> ImmunityMap(EvalContext ctx)
     {
         var map = new Dictionary<string, ImmuneEntry>();
-        foreach (var g in ctx.LiveEffects.Where(e => e.EffectKind == "brewer_immunity").GroupBy(e => e.TargetPlayerId))
+        foreach (var g in ctx.LiveEffects.Where(e => e.EffectKind == EffectKind.BrewerImmunity.ToWire()).GroupBy(e => e.TargetPlayerId))
         {
             ImmuneEntry? pick = null;
             foreach (var e in g.Select(e => (Row: e, Card: ctx.Card(e.CardId)))
                          .Where(x => x.Card is not null)
                          .OrderByDescending(x => ((JsonElement?)x.Row.EffectParams).Flag("override_proof"))
                          .ThenBy(x => ((JsonElement?)x.Row.EffectParams).Text("mode") == "earl")
-                         .ThenBy(x => x.Row.CreatedAt).ThenBy(x => x.Row.Id, Jb.UuidOrder))
+                         .ThenBy(x => x.Row.CreatedAt).ThenBy(x => x.Row.Id, DomainJson.UuidOrder))
             {
                 pick = new ImmuneEntry(e.Row.Id, e.Row.CasterId, e.Card!.Name,
                     ((JsonElement?)e.Row.EffectParams).Flag("override_proof"),

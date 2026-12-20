@@ -62,7 +62,7 @@ type UnlistedEvent = Exclude<
 const _everyEventListed: [UnlistedEvent] extends [never] ? true : never = true;
 void _everyEventListed;
 
-const versionOf = (view: RoomView) => Number(view.version);
+const versionOf = (view: RoomView) => view.version;
 
 export function createRoomViewStore(opts: {
   initialView: RoomView;

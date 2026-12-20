@@ -1,4 +1,5 @@
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -32,7 +33,7 @@ public static class DrawLanding
     public static void RequireTrigger(string? trigger)
     {
         if (trigger is not ("nat1" or "nat20"))
-            throw new CommandRefusal("invalid_draw_trigger", $"invalid trigger {trigger}");
+            throw Refusals.InvalidDrawTrigger.Exception($"invalid trigger {trigger}");
     }
 
     /// <summary>
@@ -66,8 +67,8 @@ public static class DrawLanding
         var casts = s.SpellCasts.ToDictionary(c => c.Id);
         var mark = ActiveEffects.AsOf(s, round.RoomId, roundId)
             .Where(e => e.TargetPlayerId == player
-                && e.EffectKind == "draw_redirect"
-                && ActiveEffects.Param(e.EffectParams, "trigger") == "next_crit"
+                && e.EffectKind == EffectKind.DrawRedirect.ToWire()
+                && e.EffectParams.Text("trigger") == "next_crit"
                 && casts.TryGetValue(e.SourceCastId, out var src)
                 && rounds.TryGetValue(src.RoundId, out var sr)
                 && sr.StartedAt < round.StartedAt)

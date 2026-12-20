@@ -1,4 +1,6 @@
 using RollForBrew.Domain.Dice;
+using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver.Phases;
 using RollForBrew.Domain.Snapshot;
@@ -41,14 +43,14 @@ public static class Evaluator
 
     public static Resolution Evaluate(RoundSnapshot snapshot, Guid roundId, IDieRoller dice)
     {
-        var round = snapshot.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw ResolveException.RoundNotFound();
+        var round = snapshot.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw Refusals.ResolveRoundNotFound.Exception("resolve_round: round not found");
         return Run(new EvalContext(snapshot, round, dice));
     }
 
     /// <summary>The Provisional Recap (ADR 0010): the resolver with no persister and no dice.</summary>
     public static Resolution Preview(RoundSnapshot snapshot, Guid roundId)
     {
-        var round = snapshot.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw ResolveException.RoundNotFound();
+        var round = snapshot.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw Refusals.ResolveRoundNotFound.Exception("resolve_round: round not found");
         return Run(new EvalContext(snapshot, round, new NoDiceRoller()) { IsPreview = true });
     }
 
@@ -66,36 +68,39 @@ public static class Evaluator
         var layer = ctx.Round.CurrentLayer;
         var expected = ctx.S.RoundLayerParticipants.Count(p => p.RoundId == ctx.RoundId && p.Layer == layer && p.ExcludedAt is null);
         var rolls = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == layer).OrderBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
-        if (rolls.Count < expected) throw ResolveException.NotAllRolled();
+        if (rolls.Count < expected) throw Refusals.ResolveRoundNotAllRolled.Exception("resolve_round: not all participants have rolled yet");
 
         var tied = RoundQueries.PickLowest(rolls.Select(r => r.PlayerId).ToList(), rolls.Select(r => r.Value).ToList(),
             rolls.Select(r => (decimal)r.ModifierSnapshot).ToList(), null);
         var one = tied.Count == 1;
+        var outcome = one ? "brewer" : "tie";
+        var supersededEarls = SupersededEarlEffectIds(ctx.S, ctx.Round, outcome, [], null);
         return new Resolution(
-            one ? "brewer" : "tie", layer, one ? tied[0] : null, one ? "default" : null, one ? null : tied,
+            outcome, layer, one ? tied[0] : null, one ? "default" : null, one ? null : tied,
             ctx.ParticipantCount, null, false, null, null, [], null,
             new DerivedCastState([], [], new Dictionary<string, int>(), ctx.RoomId, ctx.RoundId, ctx.S.DbNow,
                 // The Trace stays empty (#219), but a Tie-Break Reroll Layer's Tea Maker commit
                 // still moves the Heist cards and records the replay, as finalize_layer does.
                 one ? Phase6HeistsAndMarks.Moves(ctx) : [],
-                PendingReplayCaster(ctx)));
+                PendingReplayCaster(ctx),
+                supersededEarls));
     }
 
     /// <summary>Who a pending Round Replay would be recorded for (record_pending_round_replay).
     /// Reads the cast flags as the resolution leaves them; only generation 0 can replay.</summary>
     private static string? PendingReplayCaster(EvalContext ctx) =>
         ctx.Gen != 0 ? null
-        : ctx.Casts.Where(c => c.EffectKind == "round_replay" && !c.Negated && string.IsNullOrEmpty(c.CastInputs.Text("scrapped")))
+        : ctx.Casts.Where(c => c.EffectKind == EffectKind.RoundReplay.ToWire() && !c.Negated && string.IsNullOrEmpty(c.CastInputs.Text("scrapped")))
             .OrderBy(c => c.Seq).FirstOrDefault()?.CasterId;
 
     private static void CheckAllRolled(EvalContext ctx)
     {
         var rollCount = ctx.S.Rolls.Count(r => r.RoundId == ctx.RoundId && r.Layer == 0);
-        var exempt = Rules.RollExemptions(ctx, Rules.CastLogResolution(ctx)).Select(e => e.PlayerId).ToHashSet();
+        var exempt = ctx.GetRollExemptions().Select(e => e.PlayerId).ToHashSet();
         var expected = ctx.S.RoundParticipants.Count(p => p.RoundId == ctx.RoundId && p.ExcludedAt is null && !exempt.Contains(p.PlayerId));
         if (rollCount >= expected) return;
         if (RoundQueries.BrewDebtDue(ctx.S, ctx.RoundId, ctx.LiveEffects) is not null) return;
-        throw ResolveException.NotAllRolled();
+        throw Refusals.ResolveRoundNotAllRolled.Exception("resolve_round: not all participants have rolled yet");
     }
 
     private static Resolution Build(EvalContext ctx)
@@ -107,12 +112,37 @@ public static class Evaluator
                 || x.Cast.TargetPending != x.Orig.TargetPending
                 || x.Cast.SeizedKept != x.Orig.CastInputs.Flag("seized_kept"))
             .Select(x => x.Cast.Flags()).ToList();
+        var supersededEarls = SupersededEarlEffectIds(ctx.S, ctx.Round, ctx.Outcome, flags, ctx.EarlTransfer);
         var derived = new DerivedCastState(flags, ctx.Casts.Where(c => c.Synthesized).Select(c => c.ToRow()).ToList(),
             new Dictionary<string, int>(ctx.RoomPlayerModifierWrites), ctx.RoomId, ctx.RoundId, ctx.S.DbNow,
-            [.. ctx.HeistMoves], PendingReplayCaster(ctx));
+            [.. ctx.HeistMoves], PendingReplayCaster(ctx), supersededEarls);
 
         return new Resolution(
             ctx.Outcome, 0, ctx.BrewerId, ctx.BrewerSource, ctx.TiedPlayers, ctx.ParticipantCount, ctx.ModifierGain,
             ctx.ModifierGain == 0, ctx.EarlTransfer, ctx.BrewerRecord, ctx.Trace, ctx.Summary, derived);
+    }
+
+    /// <summary>One Earl (_rr_apply_earl_title): the open title rows older than the Earl this
+    /// resolution leaves, so a later dispel of the new Earl can't hand the title back. Read
+    /// as of the casts' final flags and any transfer, since either can change who that is.</summary>
+    private static IReadOnlyList<Guid> SupersededEarlEffectIds(
+        RoundSnapshot s, RoundRow round, string outcome, IReadOnlyList<CastFlags> flags, EarlTransfer? transfer)
+    {
+        // A plain tie commits no title; a roll-off and a Tea Maker do (_rr_apply_earl_title).
+        if (outcome == "tie") return [];
+
+        var previewWrites = new List<Write>(flags.Select(f => (Write)new UpdateCastFlags(f)));
+        if (transfer is not null)
+            previewWrites.Add(new TransferEarlTitle(round.Id, transfer.ActiveEffectId,
+                Ids.Deterministic($"rfb-earl-title:{transfer.CastId}:{transfer.ToPlayerId}"),
+                transfer.FromPlayerId, transfer.ToPlayerId, transfer.CastId));
+
+        var after = SnapshotPatcher.Apply(s, previewWrites);
+        if (ActiveEffects.AsOf(after, round.RoomId, round.Id).FirstOrDefault(ActiveEffects.IsEarl) is not { } earl) return [];
+
+        return [.. after.ActiveEffects
+            .Where(e => e.RoomId == round.RoomId && ActiveEffects.IsEarl(e) && e.EndedInRoundId is null && e.Id != earl.Id)
+            .Where(e => ActiveEffects.IsNewer(earl, e))
+            .Select(e => e.Id)];
     }
 }

@@ -1,7 +1,7 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
@@ -32,8 +32,8 @@ public static class RollSubmission
             : [];
 
         static bool Conditional(SpellCastRow c) => ((JsonElement?)c.EffectParams).Has("condition");
-        var plainAdvantage = mine.Where(c => c.EffectKind == "advantage" && !Conditional(c)).ToList();
-        var plainDisadvantage = mine.Where(c => c.EffectKind == "disadvantage").ToList();
+        var plainAdvantage = mine.Where(c => c.EffectKind == EffectKind.Advantage.ToWire() && !Conditional(c)).ToList();
+        var plainDisadvantage = mine.Where(c => c.EffectKind == EffectKind.Disadvantage.ToWire()).ToList();
         var hasAdvantage = plainAdvantage.Count > 0;
         var hasDisadvantage = plainDisadvantage.Count > 0;
 
@@ -42,9 +42,9 @@ public static class RollSubmission
         if (layer == 0)
         {
             // Rest-of-day persistent advantage (Prophe-Tea) is an active-effect projection, not a cast row.
-            hasAdvantage |= live.Any(e => e.EffectKind == "advantage" && e.TargetPlayerId == player);
-            hasDisadvantage |= live.Any(e => e.EffectKind == "disadvantage" && e.TargetPlayerId == player);
-            condition = mine.Where(c => c.EffectKind == "advantage" && Conditional(c))
+            hasAdvantage |= live.Any(e => e.EffectKind == EffectKind.Advantage.ToWire() && e.TargetPlayerId == player);
+            hasDisadvantage |= live.Any(e => e.EffectKind == EffectKind.Disadvantage.ToWire() && e.TargetPlayerId == player);
+            condition = mine.Where(c => c.EffectKind == EffectKind.Advantage.ToWire() && Conditional(c))
                 .Select(c => ((JsonElement?)c.EffectParams).Get("condition")).FirstOrDefault();
 
             // A roll-domain ward wards a STATIC advantage / disadvantage off before the roll (#335).
@@ -63,19 +63,15 @@ public static class RollSubmission
         var fixedApplied = false;
 
         // Fixed Roll (Steady Hand, Sleeping Camomile): pins the die unless a ward blocks it.
-        var fixedCasts = mine.Where(c => c.EffectKind == "fixed_roll" && !c.Negated).OrderBy(c => c.Seq).ToList();
+        var fixedCasts = mine.Where(c => c.EffectKind == EffectKind.FixedRoll.ToWire() && !c.Negated).OrderBy(c => c.Seq).ToList();
         if (layer == 0 && fixedCasts.FirstOrDefault() is { } pin && ((JsonElement?)pin.EffectParams).Int("value") is { } pinned)
         {
             var polarity = pinned > first ? "positive" : pinned < first ? "negative" : "neutral";
             var ward = WardRules.FindHit(s, live, casts, roundId, player, "roll", polarity, pin.Seq);
             var entry = ward is { } w
-                ? new JsonObject
-                {
-                    ["player_id"] = player, ["before"] = first, ["after"] = first, ["warded"] = true, ["would_be_after"] = pinned,
-                    ["ward_cast_id"] = w.CastId.ToString(), ["ward_card_name"] = w.CardName,
-                }
-                : new JsonObject { ["player_id"] = player, ["before"] = first, ["after"] = pinned };
-            foreach (var c in fixedCasts) writes.Add(Transform(c.Id, "fixed_roll", 0, entry));
+                ? new RollTransformPlayer(player, first, first, Warded: true, WouldBeAfter: pinned, WardCastId: w.CastId.ToString(), WardCardName: w.CardName)
+                : new RollTransformPlayer(player, first, pinned);
+            foreach (var c in fixedCasts) writes.Add(Transform(c.Id, EffectKind.FixedRoll, entry));
             if (ward is null) { value = pinned; fixedApplied = true; }
         }
 
@@ -106,29 +102,22 @@ public static class RollSubmission
         var warded = advWard is not null || disWard is not null;
         if (!fixedApplied && (effAdvantage || effDisadvantage || condition is not null || warded))
         {
-            var dieValues = cancelled || second is null ? new JsonArray(first) : new JsonArray(first, second.Value);
+            IReadOnlyList<int> dieValues = cancelled || second is null ? [first] : [first, second.Value];
             foreach (var c in mine.Where(c => c.EffectKind is "advantage" or "disadvantage" && !Conditional(c)))
             {
-                var wardHit = c.EffectKind == "advantage" ? advWard : disWard;
+                var kind = EffectKinds.Parse(c.EffectKind!);
+                var wardHit = kind == EffectKind.Advantage ? advWard : disWard;
                 var entry = wardHit is { } w
-                    ? new JsonObject
-                    {
-                        ["player_id"] = player, ["before"] = first, ["after"] = first, ["warded"] = true, ["would_be_after"] = first,
-                        ["ward_cast_id"] = w.CastId.ToString(), ["ward_card_name"] = w.CardName,
-                    }
-                    : new JsonObject { ["player_id"] = player, ["before"] = first, ["after"] = value };
-                writes.Add(Transform(c.Id, c.EffectKind!, 1, entry, cancelled, dieValues));
+                    ? new RollTransformPlayer(player, first, first, Warded: true, WouldBeAfter: first, WardCastId: w.CastId.ToString(), WardCardName: w.CardName)
+                    : new RollTransformPlayer(player, first, value);
+                writes.Add(Transform(c.Id, kind, entry, cancelled, dieValues));
             }
 
             if (condition is not null)
-                foreach (var c in mine.Where(c => c.EffectKind == "advantage" && Conditional(c)))
-                    writes.Add(Transform(c.Id, "advantage", 1,
-                        new JsonObject { ["player_id"] = player, ["before"] = first, ["after"] = value }, cancelled, dieValues,
-                        new JsonObject
-                        {
-                            ["first_die"] = first, ["branch"] = branch,
-                            ["advantage_at_or_above"] = condAdv, ["disadvantage_at_or_below"] = condDis,
-                        }));
+                foreach (var c in mine.Where(c => c.EffectKind == EffectKind.Advantage.ToWire() && Conditional(c)))
+                    writes.Add(Transform(c.Id, EffectKind.Advantage,
+                        new RollTransformPlayer(player, first, value), cancelled, dieValues,
+                        new RollTransformCondition(first, branch, condAdv, condDis)));
         }
 
         return new Decision<int>(writes, Changed, value);
@@ -149,11 +138,11 @@ public static class RollSubmission
         CheckValue(value);
         var round = Find(s, roundId);
         if (round.Status is not ("open" or "closed") || s!.Rolls.Any(r => r.RoundId == roundId))
-            throw new CommandRefusal("round_closed_for_proxy_roll", "admin_proxy_roll: round is no longer open for a proxy roll");
+            throw Refusals.RoundClosedForProxyRoll.Exception("admin_proxy_roll: round is no longer open for a proxy roll");
         // Nobody rolls during the Compelled Cast step (Brewmageddon, #440), a Proxy Roll included.
         if (round.Status == "closed"
             && LayerReadiness.Of(s, roundId, round.CurrentLayer).Holds.Any(h => h.Kind == LayerHoldKind.CompelledCast))
-            throw new CommandRefusal("rolling_held_for_compelled_casts", "admin_proxy_roll: rolling is held until every compelled cast is in");
+            throw Refusals.RollingHeldForCompelledCasts.Exception("admin_proxy_roll: rolling is held until every compelled cast is in");
 
         // The target needs no prior login: this creates their seat and declaration if missing.
         List<Write> writes =
@@ -170,24 +159,24 @@ public static class RollSubmission
     private static void CheckValue(int value)
     {
         if (value is < 1 or > 20)
-            throw new CommandRefusal("roll_value_out_of_range", "a roll must be between 1 and 20");
+            throw Refusals.RollValueOutOfRange.Exception("a roll must be between 1 and 20");
     }
 
     private static RoundRow Find(RoundSnapshot? s, Guid roundId) =>
-        s?.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw new CommandRefusal("round_not_found", "round not found");
+        s?.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw Refusals.RoundNotFound.Exception("round not found");
 
     /// <summary>The checks every roll shares. A Test Room puppet ("_as") also needs a test room.</summary>
     private static RoundRow Rollable(RoundSnapshot? s, Guid roundId, string player, bool asAdmin)
     {
         var round = Find(s, roundId);
         if (asAdmin && !s!.Rooms.Any(r => r.Id == round.RoomId && r.IsTest))
-            throw new CommandRefusal("round_not_in_test_room", "the round is not in the Test Room");
+            throw Refusals.RoundNotInTestRoom.Exception("the round is not in the Test Room");
         if (round.Status != "closed")
-            throw new CommandRefusal("round_not_open_for_rolling", "round is not closed for rolling");
+            throw Refusals.RoundNotOpenForRolling.Exception("round is not closed for rolling");
         // A second roll in the same Layer is the same stale click as a roll out of turn.
         if (s!.Rolls.Any(r => r.RoundId == roundId && r.Layer == round.CurrentLayer && r.PlayerId == player)
             || !LayerReadiness.Of(s, roundId, round.CurrentLayer).MayRoll(player))
-            throw new CommandRefusal("not_expected_roller", "player is not expected to roll in the current layer");
+            throw Refusals.NotExpectedRoller.Exception("player is not expected to roll in the current layer");
         return round;
     }
 
@@ -195,13 +184,8 @@ public static class RollSubmission
         s.RoomPlayers.FirstOrDefault(p => p.RoomId == roomId && p.PlayerId == player)?.Modifier ?? 0;
 
     private static SetCastRollTransform Transform(
-        Guid castId, string kind, int order, JsonObject player, bool? cancelled = null, JsonArray? dice = null, JsonObject? condition = null)
-    {
-        var t = new JsonObject { ["kind"] = kind, ["order"] = order };
-        if (cancelled is { } c) t["cancelled"] = c;
-        if (condition is not null) t["condition"] = condition;
-        if (dice is not null) t["dice"] = dice.DeepClone();
-        t["players"] = new JsonArray(player.DeepClone());
-        return new SetCastRollTransform(castId, t.ToJsonString());
-    }
+        Guid castId, EffectKind kind, RollTransformPlayer player, bool? cancelled = null,
+        IReadOnlyList<int>? dice = null, RollTransformCondition? condition = null) =>
+        new(castId, DomainJson.ToJson(new RollTransformPayload(
+            kind.ToWire(), kind.RollTransformOrder(), [player], Cancelled: cancelled, Condition: condition, Dice: dice)));
 }

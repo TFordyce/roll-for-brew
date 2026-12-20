@@ -37,7 +37,7 @@ export type ActiveRound = {
 export type RoundParticipant = {
   playerId: string;
   displayName: string | null;
-  email: string;
+  email: string | null;
   avatarUrl: string | null;
   declaredAt: string;
   excludedAt: string | null;

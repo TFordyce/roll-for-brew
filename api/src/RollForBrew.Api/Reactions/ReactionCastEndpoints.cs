@@ -2,6 +2,7 @@ using Npgsql;
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Casting;
 using RollForBrew.Api.Data;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
 
@@ -29,7 +30,7 @@ public static class ReactionCastEndpoints
             var request = new Domain.Commands.ReactionCastRequest(body.TargetPlayerId, body.TargetCastId, body.SpendAmount);
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => ReactionCasting.Cast(snap, roundId, player, CastingEndpoints.HeldFrom(snap, player), request, new RandomDieRoller()),
-                new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound, LoadViewer: true), ct);
             return Results.Ok(new ReactionCastResponse(outcome.Result, outcome.Version));
         })
         .Produces<ReactionCastResponse>().WithName("castReactionSpellCard");
@@ -63,7 +64,7 @@ public static class ReactionCastEndpoints
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
                 {
                     if (!await r.ReadAsync(ct))
-                        throw new CommandRefusal("room_not_found", "resolve_card_swap: room not found");
+                        throw Refusals.RoomNotFound.Exception("resolve_card_swap: room not found");
                     isTest = r.GetBoolean(0);
                     liveRound = r.IsDBNull(1) ? null : r.GetGuid(1);
                 }

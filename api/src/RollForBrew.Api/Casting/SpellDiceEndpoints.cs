@@ -1,6 +1,7 @@
 using RollForBrew.Api.Auth;
 using RollForBrew.Api.Data;
 using RollForBrew.Api.RoundCommands;
+using RollForBrew.Domain;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Dice;
 
@@ -22,7 +23,7 @@ public static class SpellDiceEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => SpellDice.Roll(snap, roundId, castId, player, new RandomDieRoller()),
-                new CommandOptions(MissingCode: "cast_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.CastNotFound), ct);
             return Results.Ok(new DieRollResponse(outcome.Result, outcome.Version));
         })
         .Produces<DieRollResponse>().WithName("resolvePendingSpellDieInApp");
@@ -31,7 +32,7 @@ public static class SpellDiceEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => SpellDice.Enter(snap, roundId, castId, player, body.Value),
-                new CommandOptions(MissingCode: "cast_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.CastNotFound), ct);
             return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
         })
         .Produces<RoundCommandEndpoints.CommandResponse>().WithName("resolvePendingSpellDieManual");
@@ -40,7 +41,7 @@ public static class SpellDiceEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => SpellDice.PickRevoltTarget(snap, roundId, player, body.TargetPlayerId),
-                new CommandOptions(MissingCode: "round_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound), ct);
             return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
         })
         .Produces<RoundCommandEndpoints.CommandResponse>().WithName("setTeaPartyRevoltTarget");
@@ -49,7 +50,7 @@ public static class SpellDiceEndpoints
         {
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => SpellDice.SpendCourageToken(snap, roundId, player),
-                new CommandOptions(MissingCode: "round_not_found"), ct);
+                new CommandOptions(MissingRefusal: Refusals.RoundNotFound), ct);
             return Results.Ok(new SpendResponse(outcome.Result, outcome.Version));
         })
         .Produces<SpendResponse>().WithName("spendCourageToken");

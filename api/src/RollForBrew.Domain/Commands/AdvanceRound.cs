@@ -6,6 +6,26 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Commands;
 
+public sealed record RevealedRollDto(string PlayerId, int Value, int? DiscardedValue, bool EnteredByAdmin);
+
+public sealed record LayerRollsDto(int Layer, IReadOnlyList<RevealedRollDto> Rolls);
+
+/// <summary>Typed wire contract for <c>POST /rounds/{roundId}/advance</c> and <c>POST /rounds/{roundId}/finalize</c>.</summary>
+public sealed record AdvanceOutcome(
+    string Outcome,
+    int? Layer = null,
+    string? Reason = null,
+    string? BrewerId = null,
+    int? CupsMade = null,
+    IReadOnlyList<RevealedRollDto>? Rolls = null,
+    bool? ReplayPending = null,
+    IReadOnlyList<string>? TiedPlayerIds = null,
+    bool? Rolloff = null,
+    bool? WindowClosed = null,
+    AdvanceOutcome? Finalization = null,
+    LayerRollsDto? LayerRolls = null,
+    long? Version = null);
+
 /// <summary>
 /// C# deciding layer advancement and round resolution (ADR 0010): what advance_layer and
 /// finalize_layer decide, with the same outcome payload, the writes as data and the
@@ -17,10 +37,10 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
 {
     public enum Entry { Advance, Finalize }
 
-    public Decision<JsonObject> Decide(RoundSnapshot? s, Guid roundId, Entry entry) =>
+    public Decision<AdvanceOutcome> Decide(RoundSnapshot? s, Guid roundId, Entry entry) =>
         Decide(s, roundId, entry, dice, newId);
 
-    public static Decision<JsonObject> Decide(
+    public static Decision<AdvanceOutcome> Decide(
         RoundSnapshot? s, Guid roundId, Entry entry, IDieRoller dice, Func<Guid>? newId = null)
     {
         if (s?.Rounds.FirstOrDefault(r => r.Id == roundId) is not { } round)
@@ -29,7 +49,7 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         return entry == Entry.Finalize ? AsDecision(Finalize(s, round, dice)) : Advance(s, round, dice, newId ?? Guid.NewGuid);
     }
 
-    private static Decision<JsonObject> Advance(RoundSnapshot s, RoundRow round, IDieRoller dice, Func<Guid> newId)
+    private static Decision<AdvanceOutcome> Advance(RoundSnapshot s, RoundRow round, IDieRoller dice, Func<Guid> newId)
     {
         var layer = round.CurrentLayer;
         var readiness = LayerReadiness.Of(s, round.Id, layer);
@@ -44,13 +64,15 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         }
 
         // The first call to find this Layer complete reveals its raw rolls, before any transform.
-        var layerRolls = new JsonObject { ["layer"] = layer, ["rolls"] = RollsJson(s, round.Id, layer) };
+        var layerRolls = new LayerRollsDto(layer, RollsOf(s, round.Id, layer));
 
         if (layer > 0)
         {
             var finalized = Finalize(s, round, dice);
-            finalized.Payload["layer_rolls"] = layerRolls;
-            return new Decision<JsonObject>(finalized.Writes, [LayerRollsRevealed(round.Id, layerRolls), .. finalized.Events], finalized.Payload);
+            return new Decision<AdvanceOutcome>(
+                finalized.Writes,
+                [LayerRollsRevealed(round.Id, layerRolls), .. finalized.Events],
+                finalized.Payload with { LayerRolls = layerRolls });
         }
 
         var writes = new List<Write>(Compelled.ForfeitUntargetableReactions(s, round.Id, newId));
@@ -60,7 +82,7 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         var openWrites = new List<Write> { new OpenReactionWindow(windowId, round.Id, 0) };
         var attachIds = afterForfeit.SpellCasts
             .Where(c => c.RoundId == round.Id
-                && c.EffectKind is "forced_reroll" or "roll_pair_transform"
+                && (c.EffectKind == EffectKind.ForcedReroll.ToWire() || c.EffectKind == EffectKind.RollPairTransform.ToWire())
                 && c.ReactionWindowId is null && !c.TargetPending && !c.Negated)
             .Select(c => c.Id)
             .ToList();
@@ -80,20 +102,18 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             writes.AddRange(final.Writes);
         }
 
-        return new Decision<JsonObject>(
+        return new Decision<AdvanceOutcome>(
             writes,
             [LayerRollsRevealed(round.Id, layerRolls), .. final?.Events ?? []],
-            new JsonObject
-            {
-                ["outcome"] = "windowOpened",
-                ["layer"] = 0,
-                ["window_closed"] = closed,
-                ["finalization"] = final?.Payload,
-                ["layer_rolls"] = layerRolls,
-            });
+            new AdvanceOutcome(
+                Outcome: "windowOpened",
+                Layer: 0,
+                WindowClosed: closed,
+                Finalization: final?.Payload,
+                LayerRolls: layerRolls));
     }
 
-    private sealed record Finalized(IReadOnlyList<Write> Writes, IReadOnlyList<RoomEvent> Events, JsonObject Payload);
+    private sealed record Finalized(IReadOnlyList<Write> Writes, IReadOnlyList<RoomEvent> Events, AdvanceOutcome Payload);
 
     private static Finalized Finalize(RoundSnapshot s, RoundRow round, IDieRoller dice)
     {
@@ -113,25 +133,22 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         var (shimmed, shimWrites) = debt ? (s, (IReadOnlyList<Write>)[]) : RollShim.Apply(s, round, layer, dice);
         var resolution = Evaluator.Evaluate(shimmed, round.Id, dice);
         if (resolution.Outcome == "brewer" && !shimmed.RoundParticipants.Any(p => p.RoundId == round.Id && p.PlayerId == resolution.BrewerId))
-            throw new ResolveException("resolve_round_not_participant", "resolve_round: brewer is not a participant in this round");
+            throw Refusals.ResolveRoundNotParticipant.Exception("resolve_round: brewer is not a participant in this round");
 
         var writes = new List<Write>(shimWrites);
         writes.AddRange(Committer.Commit(resolution));
-        writes.AddRange(Committer.EndOlderEarlTitles(shimmed, round, resolution));
 
         if (resolution.Outcome == "brewer")
         {
             var replayPending = resolution.Derived.PendingReplayCaster is not null;
-            var rolls = RollsJson(shimmed, round.Id, layer);
-            var payload = new JsonObject
-            {
-                ["outcome"] = "brewer",
-                ["layer"] = layer,
-                ["brewer_id"] = resolution.BrewerId,
-                ["cups_made"] = resolution.CupsMade,
-                ["rolls"] = rolls,
-                ["replay_pending"] = replayPending,
-            };
+            var rolls = RollsOf(shimmed, round.Id, layer);
+            var payload = new AdvanceOutcome(
+                Outcome: "brewer",
+                Layer: layer,
+                BrewerId: resolution.BrewerId,
+                CupsMade: resolution.CupsMade,
+                Rolls: rolls,
+                ReplayPending: replayPending);
             var revealed = new RoomEvent("round-revealed", new JsonObject
             {
                 ["roundId"] = round.Id.ToString(),
@@ -143,56 +160,48 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             return new Finalized(writes, replayPending ? [revealed, new RoomEvent("room-changed", [])] : [revealed], payload);
         }
 
-        var tied = new JsonArray([.. resolution.TiedPlayerIds!.Select(p => (JsonNode?)p)]);
+        var tied = resolution.TiedPlayerIds!;
         return new Finalized(writes,
             [new RoomEvent("layer-tied", new JsonObject
             {
                 ["roundId"] = round.Id.ToString(),
                 ["layer"] = layer + 1,
-                ["tiedPlayerIds"] = tied.DeepClone(),
+                ["tiedPlayerIds"] = new JsonArray([.. tied.Select(p => (JsonNode?)p)]),
             })],
-            new JsonObject
-            {
-                ["outcome"] = "tie",
-                ["layer"] = layer + 1,
-                ["tied_player_ids"] = tied,
-                ["rolloff"] = resolution.Outcome == "rolloff",
-            });
+            new AdvanceOutcome(
+                Outcome: "tie",
+                Layer: layer + 1,
+                TiedPlayerIds: tied,
+                Rolloff: resolution.Outcome == "rolloff"));
     }
 
     private static bool IsDebtRound(RoundSnapshot s, RoundRow round) =>
         round.CurrentLayer == 0 && RoundQueries.BrewDebtDue(s, round.Id) is not null;
 
-    private static Decision<JsonObject> Nothing(JsonObject payload) => new([], [], payload);
+    private static Decision<AdvanceOutcome> Nothing(AdvanceOutcome payload) => new([], [], payload);
 
-    private static Decision<JsonObject> AsDecision(Finalized f) => new(f.Writes, f.Events, f.Payload);
+    private static Decision<AdvanceOutcome> AsDecision(Finalized f) => new(f.Writes, f.Events, f.Payload);
 
-    private static JsonObject Noop(string reason) => new() { ["outcome"] = "noop", ["reason"] = reason };
+    private static AdvanceOutcome Noop(string reason) => new("noop", Reason: reason);
 
-    private static RoomEvent LayerRollsRevealed(Guid roundId, JsonObject layerRolls) => new("layer-rolls-revealed", new JsonObject
+    private static RoomEvent LayerRollsRevealed(Guid roundId, LayerRollsDto layerRolls) => new("layer-rolls-revealed", new JsonObject
     {
         ["roundId"] = roundId.ToString(),
-        ["layer"] = layerRolls["layer"]!.DeepClone(),
-        ["rolls"] = BroadcastRolls(layerRolls["rolls"]!.AsArray()),
+        ["layer"] = layerRolls.Layer,
+        ["rolls"] = BroadcastRolls(layerRolls.Rolls),
     });
 
-    private static JsonArray RollsJson(RoundSnapshot s, Guid roundId, int layer) =>
+    private static IReadOnlyList<RevealedRollDto> RollsOf(RoundSnapshot s, Guid roundId, int layer) =>
         [.. s.Rolls.Where(r => r.RoundId == roundId && r.Layer == layer)
             .OrderBy(r => r.PlayerId, StringComparer.Ordinal)
-            .Select(r => (JsonNode?)new JsonObject
-            {
-                ["player_id"] = r.PlayerId,
-                ["value"] = r.Value,
-                ["discarded_value"] = r.DiscardedValue,
-                ["entered_by_admin"] = r.EnteredByAdmin,
-            })];
+            .Select(r => new RevealedRollDto(r.PlayerId, r.Value, r.DiscardedValue, r.EnteredByAdmin))];
 
-    private static JsonArray BroadcastRolls(JsonArray rolls) =>
+    private static JsonArray BroadcastRolls(IReadOnlyList<RevealedRollDto> rolls) =>
         [.. rolls.Select(r => (JsonNode?)new JsonObject
         {
-            ["playerId"] = r!["player_id"]!.DeepClone(),
-            ["value"] = r["value"]!.DeepClone(),
-            ["discardedValue"] = r["discarded_value"]?.DeepClone(),
-            ["enteredByAdmin"] = r["entered_by_admin"]!.DeepClone(),
+            ["playerId"] = r.PlayerId,
+            ["value"] = r.Value,
+            ["discardedValue"] = r.DiscardedValue,
+            ["enteredByAdmin"] = r.EnteredByAdmin,
         })];
 }

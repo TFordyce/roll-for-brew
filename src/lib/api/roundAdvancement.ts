@@ -1,4 +1,4 @@
-import type { ApiClient } from "./client";
+import type { AdvanceOutcomeResponse, ApiClient } from "./client";
 import type { RoundRevealedPayload } from "@/lib/supabase/realtime";
 
 export type RevealedRoll = RoundRevealedPayload["rolls"][number];
@@ -44,81 +44,56 @@ export type LayerOutcome = (
   version?: number;
 };
 
-type RawRoll = { player_id: string; value: number; discarded_value: number | null; entered_by_admin: boolean };
-
-type RawFinalizationOutcome =
-  | {
-      outcome: "brewer";
-      layer: number;
-      brewer_id: string;
-      cups_made: number;
-      rolls: RawRoll[];
-      replay_pending: boolean;
-    }
-  | { outcome: "tie"; layer: number; tied_player_ids: string[]; rolloff?: boolean }
-  | { outcome: "noop"; reason: NoopReason };
-
-type RawLayerOutcome = (
-  | RawFinalizationOutcome
-  | { outcome: "windowOpened"; layer: number; window_closed: boolean; finalization: RawFinalizationOutcome | null }
-) & { layer_rolls?: { layer: number; rolls: RawRoll[] }; version?: number };
-
-function toRevealedRolls(rolls: RawRoll[]): RevealedRoll[] {
-  return rolls.map((r) => ({
-    playerId: r.player_id,
-    value: r.value,
-    discardedValue: r.discarded_value,
-    enteredByAdmin: r.entered_by_admin,
-  }));
-}
-
-function toFinalizationOutcome(raw: RawFinalizationOutcome): FinalizationOutcome {
+function toFinalizationOutcome(raw: AdvanceOutcomeResponse): FinalizationOutcome {
   switch (raw.outcome) {
     case "brewer":
       return {
         outcome: "brewer",
-        layer: raw.layer,
-        brewerId: raw.brewer_id,
-        cupsMade: raw.cups_made,
-        rolls: toRevealedRolls(raw.rolls),
-        replayPending: raw.replay_pending,
+        layer: raw.layer ?? 0,
+        brewerId: raw.brewerId ?? "",
+        cupsMade: raw.cupsMade ?? 0,
+        rolls: raw.rolls ?? [],
+        replayPending: raw.replayPending ?? false,
       };
     case "tie":
-      return { outcome: "tie", layer: raw.layer, tiedPlayerIds: raw.tied_player_ids, rolloff: raw.rolloff ?? false };
-    case "noop":
-      return { outcome: "noop", reason: raw.reason };
+      return {
+        outcome: "tie",
+        layer: raw.layer ?? 0,
+        tiedPlayerIds: raw.tiedPlayerIds ?? [],
+        rolloff: raw.rolloff ?? false,
+      };
+    default:
+      return { outcome: "noop", reason: (raw.reason ?? "layer_incomplete") as NoopReason };
   }
 }
 
-export function toLayerOutcome(raw: RawLayerOutcome): LayerOutcome {
+export function toLayerOutcome(raw: AdvanceOutcomeResponse): LayerOutcome {
   const outcome: LayerOutcome =
     raw.outcome === "windowOpened"
       ? {
           outcome: "windowOpened",
-          layer: raw.layer,
-          windowClosed: raw.window_closed,
+          layer: raw.layer ?? 0,
+          windowClosed: raw.windowClosed ?? false,
           finalization: raw.finalization ? toFinalizationOutcome(raw.finalization) : null,
         }
       : toFinalizationOutcome(raw);
-  if (raw.layer_rolls) {
-    outcome.layerRolls = { layer: raw.layer_rolls.layer, rolls: toRevealedRolls(raw.layer_rolls.rolls) };
+  if (raw.layerRolls) {
+    outcome.layerRolls = raw.layerRolls;
   }
-  if (raw.version !== undefined) outcome.version = raw.version;
+  if (raw.version != null) outcome.version = raw.version;
   return outcome;
 }
 
-// AdvanceRound is the API's (ADR 0010): C# evaluates, commits and broadcasts. These helpers
-// only reshape its untyped JsonObject payload (until PR 5 types it in OpenAPI).
 export async function finalizeLayer(
   api: Pick<ApiClient, "finalizeLayer">,
   roundId: string,
 ): Promise<LayerOutcome> {
-  return toLayerOutcome((await api.finalizeLayer(roundId)) as unknown as RawLayerOutcome);
+  return toLayerOutcome(await api.finalizeLayer(roundId));
 }
 
 export async function advanceLayer(
   api: Pick<ApiClient, "advanceLayer">,
   roundId: string,
 ): Promise<LayerOutcome> {
-  return toLayerOutcome((await api.advanceLayer(roundId)) as unknown as RawLayerOutcome);
+  return toLayerOutcome(await api.advanceLayer(roundId));
 }
