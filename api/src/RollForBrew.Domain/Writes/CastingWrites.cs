@@ -53,5 +53,6 @@ public sealed record AbandonHeldCasts(IReadOnlyList<Guid> CastIds, string Flag, 
 /// <summary>_fix_compelled_set's update: every unnegated Brewmageddon cast of the round records who owes which card.</summary>
 public sealed record SetCompelledSet(Guid RoundId, string CompelledJson) : Write;
 /// <summary>_forfeit_compelled_card: the owed card goes back to the deck while the player still holds it, and a
-/// <c>forfeit</c> row answers the compulsion.</summary>
-public sealed record ForfeitCompelledCard(Guid RoundId, string PlayerId, Guid InstanceId, string? CastingTime, Guid CompelledBy, string Reason) : Write;
+/// <c>forfeit</c> row with a Domain-minted id answers the compulsion.</summary>
+public sealed record ForfeitCompelledCard(
+    Guid CastId, Guid RoundId, string PlayerId, Guid InstanceId, string? CastingTime, Guid CompelledBy, string Reason) : Write;

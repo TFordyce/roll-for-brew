@@ -206,12 +206,15 @@ public class WriteBridgePortTests
             set.CompelledJson);
         // Nothing rare or epic is live, nothing Genie could name is in the deck, and once both are back in
         // the deck nobody holds a card for the Heist.
+        var forfeits = writes.Skip(1).Cast<ForfeitCompelledCard>().ToList();
+        Assert.Equal(3, forfeits.Count);
+        Assert.All(forfeits, f => Assert.NotEqual(Guid.Empty, f.CastId));
         Assert.Equal(
         [
-            new ForfeitCompelledCard(Round, "p-a", detox, "A", compel.Id, "no_legal_target"),
-            new ForfeitCompelledCard(Round, "p-b", genie, "A", compel.Id, "no_legal_target"),
-            new ForfeitCompelledCard(Round, "p-c", heist, "A", compel.Id, "no_legal_target"),
-        ], writes.Skip(1));
+            (Round, "p-a", detox, (string?)"A", compel.Id, "no_legal_target"),
+            (Round, "p-b", genie, (string?)"A", compel.Id, "no_legal_target"),
+            (Round, "p-c", heist, (string?)"A", compel.Id, "no_legal_target"),
+        ], forfeits.Select(f => (f.RoundId, f.PlayerId, f.InstanceId, f.CastingTime, f.CompelledBy, f.Reason)));
     }
 
     [Fact]
@@ -255,8 +258,10 @@ public class WriteBridgePortTests
             $$"""{"compelled": [{"player_id": "p-a", "card_instance_id": "{{tantrum}}", "casting_time": "R"}, {"player_id": "p-b", "card_instance_id": "{{sugars}}", "casting_time": "R"}]}""");
         var s = Snapshot("closed", casts: [compel], deck: [new(tantrum, Tantrum.Id, "held", "p-a"), new(sugars, Sugars.Id, "held", "p-b")]);
 
-        Assert.Equal([new ForfeitCompelledCard(Round, "p-a", tantrum, "R", compel.Id, "no_legal_target")], Compelled.ForfeitUntargetableReactions(s, Round));
-        Assert.Equal([new ForfeitCompelledCard(Round, "p-b", sugars, "R", compel.Id, "excluded")], Compelled.Forfeit(s, Round, "p-b", "excluded"));
+        var castId1 = Guid.NewGuid();
+        var castId2 = Guid.NewGuid();
+        Assert.Equal([new ForfeitCompelledCard(castId1, Round, "p-a", tantrum, "R", compel.Id, "no_legal_target")], Compelled.ForfeitUntargetableReactions(s, Round, () => castId1));
+        Assert.Equal([new ForfeitCompelledCard(castId2, Round, "p-b", sugars, "R", compel.Id, "excluded")], Compelled.Forfeit(s, Round, "p-b", "excluded", () => castId2));
         Assert.Empty(Compelled.Forfeit(s, Round, "p-c", "excluded"));
         // A negated Brewmageddon compels nobody.
         Assert.Empty(Compelled.FixSet(s with { SpellCasts = [compel with { Negated = true }] }, Round));

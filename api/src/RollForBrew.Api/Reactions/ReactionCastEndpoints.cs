@@ -43,47 +43,54 @@ public static class ReactionCastEndpoints
     private static async Task<CardSwapResponse> ResolveCardSwap(RoomStore store, Caller caller, Guid roomId, bool keepNew, CancellationToken ct)
     {
         // Look up room existence and any live round first. If a live round exists, delegate directly to
-        // RoomStore.Command so the round-row lock serialises any reaction-window close check.
-        var (liveRoundId, resolvedNoRound) = await store.Filler(caller, async s =>
+        // RoomStore.Command so the round-row lock serialises any reaction-window close check. If that
+        // round is admin-deleted between transactions, snap is null; re-check the room cleanly.
+        while (true)
         {
-            await using var cmd = new NpgsqlCommand("""
-                select rm.is_test,
-                       (select r.id from public.rounds r
-                         where r.room_id = rm.id and r.status in ('open', 'closed')
-                         limit 1)
-                  from public.rooms rm
-                 where rm.id = @room
-                """, s.Connection, s.Transaction);
-            cmd.Parameters.AddWithValue("room", roomId);
-            bool isTest;
-            Guid? liveRound;
-            await using (var r = await cmd.ExecuteReaderAsync(ct))
+            var (liveRoundId, resolvedNoRound) = await store.Filler(caller, async s =>
             {
-                if (!await r.ReadAsync(ct))
-                    throw new CommandRefusal("room_not_found", "resolve_card_swap: room not found");
-                isTest = r.GetBoolean(0);
-                liveRound = r.IsDBNull(1) ? null : r.GetGuid(1);
-            }
+                await using var cmd = new NpgsqlCommand("""
+                    select rm.is_test,
+                           (select r.id from public.rounds r
+                             where r.room_id = rm.id and r.status in ('open', 'closed')
+                             limit 1)
+                      from public.rooms rm
+                     where rm.id = @room
+                    """, s.Connection, s.Transaction);
+                cmd.Parameters.AddWithValue("room", roomId);
+                bool isTest;
+                Guid? liveRound;
+                await using (var r = await cmd.ExecuteReaderAsync(ct))
+                {
+                    if (!await r.ReadAsync(ct))
+                        throw new CommandRefusal("room_not_found", "resolve_card_swap: room not found");
+                    isTest = r.GetBoolean(0);
+                    liveRound = r.IsDBNull(1) ? null : r.GetGuid(1);
+                }
 
-            if (liveRound is not null) return (liveRound, (CardSwapResponse?)null);
+                if (liveRound is not null) return (liveRound, (CardSwapResponse?)null);
 
-            // No live round: only the hand changes.
-            var player = await s.CurrentPlayerId(roomId: roomId, isTest: isTest, ct: ct);
-            var (held, pending) = await HandSlots(s, player, ct);
-            var decision = ReactionCasting.ResolveCardSwap(null, null, keepNew, held, pending);
-            foreach (var write in decision.Writes) await WritePersister.Apply(s, write, ct);
-            return ((Guid?)null, new CardSwapResponse(null, await s.BumpAndAnnounce(roomId, Announce.Required, ct)));
-        }, ct);
+                // No live round: only the hand changes.
+                var player = await s.CurrentPlayerId(roomId: roomId, isTest: isTest, ct: ct);
+                var (held, pending) = await HandSlots(s, player, ct);
+                var decision = ReactionCasting.ResolveCardSwap(null, null, keepNew, held, pending);
+                foreach (var write in decision.Writes) await WritePersister.Apply(s, write, ct);
+                return ((Guid?)null, new CardSwapResponse(null, await s.BumpAndAnnounce(roomId, Announce.Required, ct)));
+            }, ct);
 
-        if (resolvedNoRound is not null) return resolvedNoRound;
+            if (resolvedNoRound is not null) return resolvedNoRound;
 
-        var outcome = await store.Command(liveRoundId!.Value, caller, (snap, player) =>
-        {
-            var held = snap!.DeckInstances.FirstOrDefault(d => d.HeldByPlayer == player && d.Location == "held")?.Id;
-            var pending = snap.DeckInstances.FirstOrDefault(d => d.HeldByPlayer == player && d.Location == "pending_swap")?.Id;
-            return ReactionCasting.ResolveCardSwap(snap, liveRoundId.Value, keepNew, held, pending);
-        }, new CommandOptions(LoadViewer: true), ct);
-        return new CardSwapResponse(outcome.Result, outcome.Version!.Value);
+            var outcome = await store.Command(liveRoundId!.Value, caller, (snap, player) =>
+            {
+                if (snap is null) return new Decision<Guid?>([], [], null);
+                var held = snap.DeckInstances.FirstOrDefault(d => d.HeldByPlayer == player && d.Location == "held")?.Id;
+                var pending = snap.DeckInstances.FirstOrDefault(d => d.HeldByPlayer == player && d.Location == "pending_swap")?.Id;
+                return ReactionCasting.ResolveCardSwap(snap, liveRoundId.Value, keepNew, held, pending);
+            }, new CommandOptions(LoadViewer: true), ct);
+
+            if (outcome.Version is { } version)
+                return new CardSwapResponse(outcome.Result, version);
+        }
     }
 
     private static async Task<(Guid? Held, Guid? Pending)> HandSlots(StoreSession s, string player, CancellationToken ct)

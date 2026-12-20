@@ -73,10 +73,16 @@ public static class RoundStart
 
         // A pending replay decision locks new rounds. Clear any stalled replays via Domain's StallCheck/StallEnforcement.
         var snap = await s.Load(room, ct);
-        while (StallCheck.Check(snap, snap.DbNow) is AutoDeclineStalledReplay stalled)
+        var seen = new HashSet<Guid>();
+        while (StallCheck.Check(snap, snap.DbNow) is AutoDeclineStalledReplay stalled && seen.Add(stalled.RoundId))
         {
             await RoomStore.LockRound(s, stalled.RoundId, ct);
+            // Reload under the round lock so a concurrent confirm/decline that committed before LockRound is observed.
+            snap = await s.Load(room, ct);
+            if (StallCheck.Check(snap, snap.DbNow) is not AutoDeclineStalledReplay rechecked || rechecked.RoundId != stalled.RoundId)
+                continue;
             var decision = StallEnforcement.Decide(snap, stalled.RoundId, new NoDiceRoller());
+            if (decision.Writes.Count == 0) continue;
             foreach (var write in decision.Writes)
                 await WritePersister.Apply(s, write, ct);
             snap = SnapshotPatcher.Apply(snap, decision.Writes);

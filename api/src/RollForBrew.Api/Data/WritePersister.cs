@@ -213,13 +213,13 @@ public static class WritePersister
                where id = @instance and held_by_player = @player and location = 'held'
             )
             insert into public.spell_casts (
-              round_id, caster_id, card_instance_id, target_player_id, effect_kind, effect_params, cast_inputs
+              id, round_id, caster_id, card_instance_id, target_player_id, effect_kind, effect_params, cast_inputs
             )
             values (
-              @round, @player, @instance, @player, 'forfeit', '{}'::jsonb,
+              @id, @round, @player, @instance, @player, 'forfeit', '{}'::jsonb,
               jsonb_build_object('compelled_by', @by, 'casting_time', @casting::text, 'reason', @reason::text)
             )
-            """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("instance", w.InstanceId), ("by", w.CompelledBy),
+            """, ct, ("id", w.CastId), ("round", w.RoundId), ("player", w.PlayerId), ("instance", w.InstanceId), ("by", w.CompelledBy),
             ("casting", w.CastingTime), ("reason", w.Reason)),
         // Round Replay scrap (#672): the statements _rr_scrap_round ran, in its order.
         AppendScrappedGeneration w => Run(s, """

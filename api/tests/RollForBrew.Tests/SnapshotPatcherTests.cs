@@ -16,6 +16,7 @@ public class SnapshotPatcherTests
 
     private static readonly SpellCardRow Yorkshire = new(Guid.NewGuid(), "Yorkshire Terror", "A", "OPPONENT", "common", "", null, null);
     private static readonly SpellCardRow Counter = new(Guid.NewGuid(), "Tannin Tantrum", "R", "CARD", "common", "", null, null);
+    private static readonly SpellCardRow Brewmageddon = new(Guid.NewGuid(), "Brewmageddon", "A", "TABLE", "epic", "", null, null);
 
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -39,7 +40,7 @@ public class SnapshotPatcherTests
             [.. casts ?? []],
             [],
             [.. deck ?? []],
-            [Yorkshire, Counter],
+            [Yorkshire, Counter, Brewmageddon],
             [],
             [new RoomPlayerRow(Room, "p-a", 0), new RoomPlayerRow(Room, "p-b", 0), new RoomPlayerRow(Room, "p-c", 0)],
             [],
@@ -196,5 +197,85 @@ public class SnapshotPatcherTests
         Assert.Contains(new CloseReactionWindow(winId), d.Writes);
         Assert.Contains(d.Writes, w => w is SetRoundResolution { BrewerId: "p-b" });
         Assert.Equal(["room-changed", "layer-rolls-revealed", "round-revealed"], d.Events.Select(e => e.Name));
+    }
+
+    [Fact]
+    public void Single_pass_AdvanceRound_forfeit_trace_source_cast_id_matches_ForfeitCompelledCard_CastId()
+    {
+        // p-a cast Brewmageddon compelling p-a with a CARD-targeting Reaction (Tannin Tantrum).
+        // With no other player's cast to target, AdvanceRound forfeits it, closes the empty window,
+        // and finalizes in the same pass; the trace's source_cast.cast_id must match ForfeitCompelledCard.CastId.
+        var bmInst = Guid.NewGuid();
+        var rxInst = Guid.NewGuid();
+        var bmCastId = Guid.NewGuid();
+        var bmCast = new SpellCastRow(bmCastId, Round, "p-a", bmInst, null, false, "compel_cast", J("{}"), null, Now.AddMinutes(-9),
+            null, false, 1, "TABLE",
+            J($$"""{"compelled": [{"player_id": "p-a", "card_instance_id": "{{rxInst}}", "casting_time": "R"}]}"""),
+            null, null, null, 0, null);
+        var rolls = new[]
+        {
+            new RollRow(Round, "p-a", 0, 14, "in_app", 0, Now, null, false, 0),
+            new RollRow(Round, "p-b", 0, 5, "in_app", 0, Now, null, false, 0),
+            new RollRow(Round, "p-c", 0, 18, "in_app", 0, Now, null, false, 0),
+        };
+        var s = BaseSnapshot(rolls: rolls, casts: [bmCast], deck:
+        [
+            new DeckInstanceRow(bmInst, Brewmageddon.Id, "in_deck", null),
+            new DeckInstanceRow(rxInst, Counter.Id, "held", "p-a"),
+        ]);
+        var forfeitCastId = Guid.NewGuid();
+        var windowId = Guid.NewGuid();
+        var ids = new Queue<Guid>([forfeitCastId, windowId]);
+
+        var d = AdvanceRound.Decide(s, Round, AdvanceRound.Entry.Advance, new NoDiceRoller(), ids.Dequeue);
+
+        Assert.True(d.Result["window_closed"]!.GetValue<bool>());
+        Assert.Equal("p-b", d.Result["finalization"]!["brewer_id"]!.GetValue<string>());
+        var forfeit = Assert.Single(d.Writes.OfType<ForfeitCompelledCard>());
+        Assert.Equal(forfeitCastId, forfeit.CastId);
+
+        var traceWrite = Assert.Single(d.Writes.OfType<SetRoundTraceAndSummary>());
+        var trace = JsonDocument.Parse(traceWrite.TraceJson).RootElement;
+        var forfeitStep = Assert.Single(trace.EnumerateArray(), e => e.GetProperty("display_kind").GetString() == "forfeit");
+        Assert.Equal(forfeit.CastId, forfeitStep.GetProperty("source_cast").GetProperty("cast_id").GetGuid());
+    }
+
+    [Fact]
+    public void Single_pass_StallEnforcement_forfeit_trace_source_cast_id_matches_ForfeitCompelledCard_CastId()
+    {
+        // p-b stalled on a compelled Action cast after everyone rolled; StallEnforcement forfeits it
+        // and advances through window open/close + resolution in one pass.
+        var bmInst = Guid.NewGuid();
+        var actInst = Guid.NewGuid();
+        var bmCastId = Guid.NewGuid();
+        var bmCast = new SpellCastRow(bmCastId, Round, "p-a", bmInst, null, false, "compel_cast", J("{}"), null, Now.AddMinutes(-9),
+            null, false, 1, "TABLE",
+            J($$"""{"compelled": [{"player_id": "p-b", "card_instance_id": "{{actInst}}", "casting_time": "A"}]}"""),
+            null, null, null, 0, null);
+        var rolls = new[]
+        {
+            new RollRow(Round, "p-a", 0, 14, "in_app", 0, Now.AddMinutes(-7), null, false, 0),
+            new RollRow(Round, "p-b", 0, 5, "in_app", 0, Now.AddMinutes(-7), null, false, 0),
+            new RollRow(Round, "p-c", 0, 18, "in_app", 0, Now.AddMinutes(-7), null, false, 0),
+        };
+        var s = BaseSnapshot(rolls: rolls, casts: [bmCast], deck:
+        [
+            new DeckInstanceRow(bmInst, Brewmageddon.Id, "in_deck", null),
+            new DeckInstanceRow(actInst, Yorkshire.Id, "held", "p-b"),
+        ]);
+        var forfeitCastId = Guid.NewGuid();
+        var windowId = Guid.NewGuid();
+        var ids = new Queue<Guid>([forfeitCastId, windowId]);
+
+        var d = StallEnforcement.Decide(s, Round, new NoDiceRoller(), ids.Dequeue);
+
+        Assert.IsType<ForfeitStalledCompelledCasts>(d.Result);
+        var forfeit = Assert.Single(d.Writes.OfType<ForfeitCompelledCard>());
+        Assert.Equal(forfeitCastId, forfeit.CastId);
+
+        var traceWrite = Assert.Single(d.Writes.OfType<SetRoundTraceAndSummary>());
+        var trace = JsonDocument.Parse(traceWrite.TraceJson).RootElement;
+        var forfeitStep = Assert.Single(trace.EnumerateArray(), e => e.GetProperty("display_kind").GetString() == "forfeit");
+        Assert.Equal(forfeit.CastId, forfeitStep.GetProperty("source_cast").GetProperty("cast_id").GetGuid());
     }
 }

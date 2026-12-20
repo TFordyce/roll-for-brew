@@ -90,7 +90,7 @@ public static class Compelled
 
     /// <summary>Run once the round closes: every unnegated Brewmageddon records each non-excluded
     /// participant's held card, then an owed Action card with no legal target is forfeited.</summary>
-    public static IReadOnlyList<Write> FixSet(RoundSnapshot s, Guid roundId)
+    public static IReadOnlyList<Write> FixSet(RoundSnapshot s, Guid roundId, Func<Guid>? newId = null)
     {
         if (!HasCompulsion(s, roundId)) return [];
 
@@ -113,38 +113,40 @@ public static class Compelled
         var setWrite = new SetCompelledSet(roundId, patch);
         var writes = new List<Write> { setWrite };
         var sim = SnapshotPatcher.Apply(s, setWrite);
+        var mint = newId ?? Guid.NewGuid;
         foreach (var owed in OutstandingCompulsions(sim, roundId).Where(o => o.CastingTime == "A").ToList())
             if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, sim.InDeck.ToHashSet()))
-                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target");
+                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target", mint);
         return writes;
     }
 
     /// <summary>As the Layer-0 Reaction Window opens: an owed Reaction card with nothing to answer is forfeited.</summary>
-    public static IReadOnlyList<Write> ForfeitUntargetableReactions(RoundSnapshot s, Guid roundId)
+    public static IReadOnlyList<Write> ForfeitUntargetableReactions(RoundSnapshot s, Guid roundId, Func<Guid>? newId = null)
     {
         var writes = new List<Write>();
         var sim = s;
         var inDeck = new HashSet<Guid>();
+        var mint = newId ?? Guid.NewGuid;
         foreach (var owed in OutstandingCompulsions(s, roundId).Where(o => o.CastingTime == "R").ToList())
             if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, inDeck))
-                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target");
+                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target", mint);
         return writes;
     }
 
     /// <summary>The player's first outstanding compulsion is forfeited, or nothing when they owe none.</summary>
-    public static IReadOnlyList<Write> Forfeit(RoundSnapshot s, Guid roundId, string player, string reason)
+    public static IReadOnlyList<Write> Forfeit(RoundSnapshot s, Guid roundId, string player, string reason, Func<Guid>? newId = null)
     {
         var writes = new List<Write>();
         var sim = s;
-        ApplyForfeit(ref sim, writes, roundId, player, reason);
+        ApplyForfeit(ref sim, writes, roundId, player, reason, newId ?? Guid.NewGuid);
         return writes;
     }
 
-    private static void ApplyForfeit(ref RoundSnapshot s, List<Write> writes, Guid roundId, string player, string reason)
+    private static void ApplyForfeit(ref RoundSnapshot s, List<Write> writes, Guid roundId, string player, string reason, Func<Guid> newId)
     {
         if (OutstandingCompulsions(s, roundId).FirstOrDefault(o => o.Player == player) is not { } owed) return;
         var instance = owed.Instance ?? throw new InvalidOperationException($"_forfeit_compelled_card: {player} owes no card instance");
-        var write = new ForfeitCompelledCard(roundId, player, instance, owed.CastingTime, owed.CompelledBy, reason);
+        var write = new ForfeitCompelledCard(newId(), roundId, player, instance, owed.CastingTime, owed.CompelledBy, reason);
         writes.Add(write);
         s = SnapshotPatcher.Apply(s, write);
     }

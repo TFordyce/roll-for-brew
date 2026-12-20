@@ -143,7 +143,7 @@ public static class StallEnforcement
         if (s is null || StallCheck.Check(s, s.DbNow) is not { } action || action.RoundId != roundId)
             return new Decision<StallAction?>([], [], null);
 
-        var writes = new List<Write>(Writes(s, roundId, action, dice));
+        var writes = new List<Write>(Writes(s, roundId, action, dice, newId));
         if (writes.Count == 0) return new Decision<StallAction?>([], [], null);
 
         var events = new List<RoomEvent>(Changed);
@@ -157,11 +157,11 @@ public static class StallEnforcement
         return new Decision<StallAction?>(writes, events, action);
     }
 
-    private static IReadOnlyList<Write> Writes(RoundSnapshot s, Guid roundId, StallAction action, IDieRoller dice) => action switch
+    private static IReadOnlyList<Write> Writes(RoundSnapshot s, Guid roundId, StallAction action, IDieRoller dice, Func<Guid>? newId) => action switch
     {
         AutoDeclineStalledReplay => [new MarkReplayKept(roundId), new ClearPendingReplay(roundId)],
         CancelStalledRound => RoundLifecycle.Cancel(s, roundId).Writes,
-        ForfeitStalledCompelledCasts f => [.. f.PlayerIds.SelectMany(p => Compelled.Forfeit(s, roundId, p, "stall"))],
+        ForfeitStalledCompelledCasts f => [.. f.PlayerIds.SelectMany(p => Compelled.Forfeit(s, roundId, p, "stall", newId))],
         ExcludeStalledRollers x =>
         [
             .. x.PlayerIds.SelectMany(p => RoundLifecycle.Exclude(s, roundId, p, x.Layer).Writes),

@@ -284,9 +284,10 @@ public class StallCheckTests
     public void A_stalled_compelled_step_forfeits_each_owed_player_with_the_stall_reason()
     {
         var instance = Guid.NewGuid();
+        var castId = Guid.NewGuid();
         var compel = Compel("p-b", instance);
-        var d = StallEnforcement.Decide(Snapshot(casts: [compel]), Round, new NoDiceRoller());
-        Assert.Equal<Write>([new ForfeitCompelledCard(Round, "p-b", instance, "A", compel.Id, "stall")], d.Writes, new WriteComparer());
+        var d = StallEnforcement.Decide(Snapshot(casts: [compel]), Round, new NoDiceRoller(), () => castId);
+        Assert.Equal<Write>([new ForfeitCompelledCard(castId, Round, "p-b", instance, "A", compel.Id, "stall")], d.Writes, new WriteComparer());
         Assert.IsType<ForfeitStalledCompelledCasts>(d.Result);
     }
 

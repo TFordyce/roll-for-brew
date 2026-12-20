@@ -53,11 +53,11 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             return new Decision<JsonObject>(finalized.Writes, [LayerRollsRevealed(round.Id, layerRolls), .. finalized.Events], finalized.Payload);
         }
 
-        var writes = new List<Write>(Compelled.ForfeitUntargetableReactions(s, round.Id));
+        var writes = new List<Write>(Compelled.ForfeitUntargetableReactions(s, round.Id, newId));
         var afterForfeit = SnapshotPatcher.Apply(s, writes);
 
         var windowId = newId();
-        writes.Add(new OpenReactionWindow(windowId, round.Id, 0));
+        var openWrites = new List<Write> { new OpenReactionWindow(windowId, round.Id, 0) };
         var attachIds = afterForfeit.SpellCasts
             .Where(c => c.RoundId == round.Id
                 && c.EffectKind is "forced_reroll" or "roll_pair_transform"
@@ -65,9 +65,10 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             .Select(c => c.Id)
             .ToList();
         if (attachIds.Count > 0)
-            writes.Add(new AttachCastsToWindow(windowId, attachIds));
+            openWrites.Add(new AttachCastsToWindow(windowId, attachIds));
 
-        var afterOpen = SnapshotPatcher.Apply(s, writes);
+        writes.AddRange(openWrites);
+        var afterOpen = SnapshotPatcher.Apply(afterForfeit, openWrites);
         var closed = ReactionWindows.EligibleCount(afterOpen, round.Id) == 0;
         Finalized? final = null;
         if (closed)

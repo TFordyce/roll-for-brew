@@ -407,7 +407,7 @@ public static class SnapshotPatcher
                         ["reason"] = w.Reason,
                     };
                     Casts().Add(new SpellCastRow(
-                        Guid.NewGuid(), w.RoundId, w.PlayerId, w.InstanceId, w.PlayerId, false, "forfeit",
+                        w.CastId, w.RoundId, w.PlayerId, w.InstanceId, w.PlayerId, false, "forfeit",
                         JsonDocument.Parse("{}").RootElement.Clone(), null, s.DbNow, null, false, NextSeq(), null,
                         JsonDocument.Parse(inputs.ToJsonString()).RootElement.Clone(), null, null, null, 0, null));
                     break;
