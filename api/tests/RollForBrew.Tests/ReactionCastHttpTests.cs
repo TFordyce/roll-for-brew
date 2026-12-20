@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Npgsql;
 using RollForBrew.Api.Data;
 using RollForBrew.Domain.Liveness;
 using RollForBrew.Tests.Harness;
@@ -411,5 +412,49 @@ public class ReactionCastHttpTests(ApiHost api) : IClassFixture<ApiHost>
         var t = await Window();
         Assert.Equal((HttpStatusCode.Conflict, "no_pending_swap_decision"), await Refusal(await Swap(t.Guest, t.Room, true)));
         Assert.Equal((HttpStatusCode.NotFound, "room_not_found"), await Refusal(await Swap(t.Guest, Guid.NewGuid(), true)));
+    }
+
+    [Fact]
+    public async Task A_swap_succeeds_cleanly_when_the_live_round_is_deleted_between_lookup_and_lock()
+    {
+        var t = await Window();
+        var reaction = await Give("Six Sugars", t.Guest);
+        var drawn = await Give("Yorkshire Terror", t.Guest, "pending_swap");
+
+        // Delete the live round in an uncommitted transaction: under READ COMMITTED, ResolveCardSwap's
+        // initial Filler lookup still sees the live round, then RoomStore.Command's FOR UPDATE blocks
+        // until we commit the delete and LockRound returns null.
+        await using var deleterConn = new NpgsqlConnection(api.Db.AdminConnectionString);
+        await deleterConn.OpenAsync();
+        await using var deleterTx = await deleterConn.BeginTransactionAsync();
+        await using (var delCmd = new NpgsqlCommand($"delete from public.rounds where id = '{t.Round}'", deleterConn, deleterTx))
+            await delCmd.ExecuteNonQueryAsync();
+
+        var swapTask = Swap(t.Guest, t.Room, keepNew: true);
+
+        var blocked = false;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            var waiting = await api.Db.Scalar<long>("""
+                select count(*)
+                  from pg_locks l
+                  join pg_stat_activity a on a.pid = l.pid
+                 where a.datname = current_database()
+                   and not l.granted
+                   and a.query ilike '%for update of r%'
+                """);
+            if (waiting > 0) { blocked = true; break; }
+            await Task.Delay(25);
+        }
+        Assert.True(blocked, "Expected ResolveCardSwap's Command to block on LockRound");
+
+        await deleterTx.CommitAsync();
+
+        var res = await swapTask;
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var body = await Json(res);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("closedRoundId").ValueKind);
+        Assert.Equal(("in_deck", "held"), (await Location(reaction), await Location(drawn)));
     }
 }

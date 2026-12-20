@@ -262,9 +262,25 @@ public static class RoundQueries
     }
 
     /// <summary>Recomputed <c>room_players.modifier</c> cache: BaseModifier + rounded SpellModifierDelta.</summary>
-    public static int ModifierCache(RoundSnapshot s, Guid roomId, string playerId) =>
-        (int)BaseModifier(s, roomId, playerId)
-        + (int)Math.Round(SpellModifierDelta(s, roomId, playerId, null), MidpointRounding.AwayFromZero);
+    public static int ModifierCache(RoundSnapshot s, Guid roomId, string playerId)
+    {
+        var (cups, adjustments, spellEffects) = ModifierBreakdown(s, roomId, playerId);
+        return cups + adjustments + spellEffects;
+    }
+
+    /// <summary>The three durable sources of a player's live room modifier: cups made as brewer,
+    /// logged Modifier Adjustments, and the Spell Modifier Delta.</summary>
+    public static (int CupsMade, int Adjustments, int SpellEffects) ModifierBreakdown(RoundSnapshot s, Guid roomId, string playerId)
+    {
+        var cups = s.Rounds
+            .Where(r => r.RoomId == roomId && r.BrewerId == playerId && r.Status == "resolved")
+            .Sum(r => r.BrewerModifierGain);
+        var adjustments = s.ModifierAdjustments
+            .Where(m => m.RoomId == roomId && m.TargetPlayerId == playerId)
+            .Sum(m => m.Delta);
+        var spellEffects = (int)Math.Round(SpellModifierDelta(s, roomId, playerId, null), MidpointRounding.AwayFromZero);
+        return (cups, adjustments, spellEffects);
+    }
 
     /// <summary>First free hand slot for <paramref name="playerId"/>: <c>held</c>, else <c>pending_swap</c>, else null.</summary>
     public static string? FreeHandSlot(IEnumerable<DeckInstanceRow> deck, string playerId)

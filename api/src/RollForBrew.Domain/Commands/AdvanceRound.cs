@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Queries;
@@ -10,82 +9,93 @@ namespace RollForBrew.Domain.Commands;
 /// <summary>
 /// C# deciding layer advancement and round resolution (ADR 0010): what advance_layer and
 /// finalize_layer decide, with the same outcome payload, the writes as data and the
-/// broadcasts as events. Opening the Layer-0 reaction window takes passes: open it (after the
-/// untargetable-compelled forfeit), then on the reloaded snapshot close it at once if
-/// nobody has a Reaction Source (open_reaction_window, ported at #664), reload, and finalize if
-/// closed. One instance per call, because the later passes need the raw rolls the first one saw.
+/// broadcasts as events. Pure single-pass: opening Layer 0's Reaction Window mints its id,
+/// explicitly attaches eligible pre-roll casts, patches the snapshot via <see cref="SnapshotPatcher"/>,
+/// and if nobody has a Reaction Source closes and finalizes in the same pass with zero reloads.
 /// </summary>
-public sealed class AdvanceRound(IDieRoller dice)
+public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
 {
     public enum Entry { Advance, Finalize }
 
-    private JsonObject? _layerRolls;
-    private bool _openedWindow;
+    public Decision<JsonObject> Decide(RoundSnapshot? s, Guid roundId, Entry entry) =>
+        Decide(s, roundId, entry, dice, newId);
 
-    public Decision<JsonObject> Decide(RoundSnapshot? s, Guid roundId, Entry entry)
+    public static Decision<JsonObject> Decide(
+        RoundSnapshot? s, Guid roundId, Entry entry, IDieRoller dice, Func<Guid>? newId = null)
     {
         if (s?.Rounds.FirstOrDefault(r => r.Id == roundId) is not { } round)
             return Nothing(Noop("round_not_found"));
-        if (_openedWindow) return AfterWindowOpened(s, round);
         if (round.Status != "closed") return Nothing(Noop("round_not_closed"));
-        return entry == Entry.Finalize ? AsDecision(Finalize(s, round)) : Advance(s, round);
+        return entry == Entry.Finalize ? AsDecision(Finalize(s, round, dice)) : Advance(s, round, dice, newId ?? Guid.NewGuid);
     }
 
-    private Decision<JsonObject> Advance(RoundSnapshot s, RoundRow round)
+    private static Decision<JsonObject> Advance(RoundSnapshot s, RoundRow round, IDieRoller dice, Func<Guid> newId)
     {
         var layer = round.CurrentLayer;
         var readiness = LayerReadiness.Of(s, round.Id, layer);
         if (!readiness.IsComplete) return Nothing(Noop(readiness.HoldReason));
-        if (IsDebtRound(s, round)) return AsDecision(Finalize(s, round));
+        if (IsDebtRound(s, round)) return AsDecision(Finalize(s, round, dice));
 
         var window0 = s.Windows.Where(w => w.RoundId == round.Id && w.Layer == 0).ToList();
         if (layer == 0 && window0.Count > 0)
         {
             if (window0.Any(w => w.Status == "open")) return Nothing(Noop("window_open"));
-            return AsDecision(Finalize(s, round));
+            return AsDecision(Finalize(s, round, dice));
         }
 
         // The first call to find this Layer complete reveals its raw rolls, before any transform.
-        _layerRolls = new JsonObject { ["layer"] = layer, ["rolls"] = RollsJson(s, round.Id, layer) };
+        var layerRolls = new JsonObject { ["layer"] = layer, ["rolls"] = RollsJson(s, round.Id, layer) };
 
         if (layer > 0)
         {
-            var finalized = Finalize(s, round);
-            finalized.Payload["layer_rolls"] = _layerRolls;
-            return new Decision<JsonObject>(finalized.Writes, [LayerRollsRevealed(round.Id), .. finalized.Events], finalized.Payload);
+            var finalized = Finalize(s, round, dice);
+            finalized.Payload["layer_rolls"] = layerRolls;
+            return new Decision<JsonObject>(finalized.Writes, [LayerRollsRevealed(round.Id, layerRolls), .. finalized.Events], finalized.Payload);
         }
 
-        _openedWindow = true;
-        return new Decision<JsonObject>(
-            [.. Compelled.ForfeitUntargetableReactions(s, round.Id), new OpenReactionWindow(round.Id, 0)],
-            [], Noop("window_open"), ReloadAfterWrite: true);
-    }
+        var writes = new List<Write>(Compelled.ForfeitUntargetableReactions(s, round.Id, newId));
+        var afterForfeit = SnapshotPatcher.Apply(s, writes);
 
-    private Decision<JsonObject> AfterWindowOpened(RoundSnapshot s, RoundRow round)
-    {
-        // open_reaction_window closed a window nobody could react in, in the same call that opened it.
-        var open = s.Windows.Where(w => w.RoundId == round.Id && w.Layer == 0 && w.Status == "open").ToList();
-        if (open.Count > 0 && ReactionWindows.EligibleCount(s, round.Id) == 0)
-            return new Decision<JsonObject>([.. open.Select(w => (Write)new CloseReactionWindow(w.Id))], [], Noop("window_open"), ReloadAfterWrite: true);
+        var windowId = newId();
+        var openWrites = new List<Write> { new OpenReactionWindow(windowId, round.Id, 0) };
+        var attachIds = afterForfeit.SpellCasts
+            .Where(c => c.RoundId == round.Id
+                && c.EffectKind is "forced_reroll" or "roll_pair_transform"
+                && c.ReactionWindowId is null && !c.TargetPending && !c.Negated)
+            .Select(c => c.Id)
+            .ToList();
+        if (attachIds.Count > 0)
+            openWrites.Add(new AttachCastsToWindow(windowId, attachIds));
 
-        var closed = s.Windows.Where(w => w.RoundId == round.Id && w.Layer == 0).All(w => w.Status == "closed");
-        var finalized = closed ? Finalize(s, round) : null;
+        writes.AddRange(openWrites);
+        var afterOpen = SnapshotPatcher.Apply(afterForfeit, openWrites);
+        var closed = ReactionWindows.EligibleCount(afterOpen, round.Id) == 0;
+        Finalized? final = null;
+        if (closed)
+        {
+            var closeWrite = new CloseReactionWindow(windowId);
+            writes.Add(closeWrite);
+            var afterClose = SnapshotPatcher.Apply(afterOpen, closeWrite);
+            final = Finalize(afterClose, afterClose.Rounds.First(r => r.Id == round.Id), dice);
+            writes.AddRange(final.Writes);
+        }
+
         return new Decision<JsonObject>(
-            finalized?.Writes ?? [],
-            [LayerRollsRevealed(round.Id), .. finalized?.Events ?? []],
+            writes,
+            [LayerRollsRevealed(round.Id, layerRolls), .. final?.Events ?? []],
             new JsonObject
             {
                 ["outcome"] = "windowOpened",
                 ["layer"] = 0,
                 ["window_closed"] = closed,
-                ["finalization"] = finalized?.Payload,
-                ["layer_rolls"] = _layerRolls,
+                ["finalization"] = final?.Payload,
+                ["layer_rolls"] = layerRolls,
             });
     }
 
     private sealed record Finalized(IReadOnlyList<Write> Writes, IReadOnlyList<RoomEvent> Events, JsonObject Payload);
 
-    private Finalized Finalize(RoundSnapshot s, RoundRow round)
+    private static Finalized Finalize(RoundSnapshot s, RoundRow round, IDieRoller dice)
     {
         var layer = round.CurrentLayer;
         var debt = IsDebtRound(s, round);
@@ -159,11 +169,11 @@ public sealed class AdvanceRound(IDieRoller dice)
 
     private static JsonObject Noop(string reason) => new() { ["outcome"] = "noop", ["reason"] = reason };
 
-    private RoomEvent LayerRollsRevealed(Guid roundId) => new("layer-rolls-revealed", new JsonObject
+    private static RoomEvent LayerRollsRevealed(Guid roundId, JsonObject layerRolls) => new("layer-rolls-revealed", new JsonObject
     {
         ["roundId"] = roundId.ToString(),
-        ["layer"] = _layerRolls!["layer"]!.DeepClone(),
-        ["rolls"] = BroadcastRolls(_layerRolls["rolls"]!.AsArray()),
+        ["layer"] = layerRolls["layer"]!.DeepClone(),
+        ["rolls"] = BroadcastRolls(layerRolls["rolls"]!.AsArray()),
     });
 
     private static JsonArray RollsJson(RoundSnapshot s, Guid roundId, int layer) =>

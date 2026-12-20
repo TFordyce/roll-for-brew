@@ -129,41 +129,39 @@ public static class StallCheck
 }
 
 /// <summary>
-/// Applies the stall clock's action under the round lock (#561). The lock was taken after the
-/// view's read, so it decides again on the fresh snapshot: a concurrent fire that already moved
-/// the round on leaves nothing to do, and nothing is written. An action that advances hands the
-/// reloaded snapshot to <see cref="AdvanceRound"/>, in the same transaction. One instance per call.
+/// Pure single-pass stall enforcement under the round lock (#561). Re-evaluates <see cref="StallCheck"/>
+/// on the locked snapshot; if an action applies and asks to advance, patches the snapshot in memory via
+/// <see cref="SnapshotPatcher"/> and runs <see cref="AdvanceRound.Decide"/> in the same pass.
 /// </summary>
-public sealed class StallEnforcement(Guid roundId, OpenWindow? lockedWindow, IDieRoller dice)
+public static class StallEnforcement
 {
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
-    private AdvanceRound? _advance;
-
-    /// <summary>The action this call applied, or null when the clock no longer fires for the round.</summary>
-    public StallAction? Applied { get; private set; }
-
-    public Decision<StallAction?> Decide(RoundSnapshot? s)
+    public static Decision<StallAction?> Decide(
+        RoundSnapshot? s, Guid roundId, IDieRoller dice, Func<Guid>? newId = null)
     {
-        if (_advance is not null) return Then(_advance.Decide(s, roundId, AdvanceRound.Entry.Advance));
         if (s is null || StallCheck.Check(s, s.DbNow) is not { } action || action.RoundId != roundId)
             return new Decision<StallAction?>([], [], null);
 
-        var writes = Writes(s, action);
+        var writes = new List<Write>(Writes(s, roundId, action, dice, newId));
         if (writes.Count == 0) return new Decision<StallAction?>([], [], null);
-        Applied = action;
-        if (action.Advances) _advance = new AdvanceRound(dice);
-        return new Decision<StallAction?>(writes, Changed, action, ReloadAfterWrite: action.Advances);
+
+        var events = new List<RoomEvent>(Changed);
+        if (action.Advances)
+        {
+            var after = SnapshotPatcher.Apply(s, writes);
+            var advanced = AdvanceRound.Decide(after, roundId, AdvanceRound.Entry.Advance, dice, newId);
+            writes.AddRange(advanced.Writes);
+            events.AddRange(advanced.Events);
+        }
+        return new Decision<StallAction?>(writes, events, action);
     }
 
-    private Decision<StallAction?> Then(Decision<System.Text.Json.Nodes.JsonObject> advanced) =>
-        new(advanced.Writes, advanced.Events, Applied, advanced.ReloadAfterWrite);
-
-    private IReadOnlyList<Write> Writes(RoundSnapshot s, StallAction action) => action switch
+    private static IReadOnlyList<Write> Writes(RoundSnapshot s, Guid roundId, StallAction action, IDieRoller dice, Func<Guid>? newId) => action switch
     {
         AutoDeclineStalledReplay => [new MarkReplayKept(roundId), new ClearPendingReplay(roundId)],
         CancelStalledRound => RoundLifecycle.Cancel(s, roundId).Writes,
-        ForfeitStalledCompelledCasts f => [.. f.PlayerIds.SelectMany(p => Compelled.Forfeit(s, roundId, p, "stall"))],
+        ForfeitStalledCompelledCasts f => [.. f.PlayerIds.SelectMany(p => Compelled.Forfeit(s, roundId, p, "stall", newId))],
         ExcludeStalledRollers x =>
         [
             .. x.PlayerIds.SelectMany(p => RoundLifecycle.Exclude(s, roundId, p, x.Layer).Writes),
@@ -171,7 +169,7 @@ public sealed class StallEnforcement(Guid roundId, OpenWindow? lockedWindow, IDi
         ],
         ReleaseStalledHolds h =>
         [
-            .. h.PendingDieCastIds.Select(id => (Write)new SetCastDiceRoll(id, Roll(s, id))),
+            .. h.PendingDieCastIds.Select(id => (Write)new SetCastDiceRoll(id, Roll(s, id, dice))),
             .. h.DeferredTargetCastIds.Count > 0
                 ? [new AbandonHeldCasts(h.DeferredTargetCastIds, "deferred_target_abandoned", ClearTargetPending: true)]
                 : Array.Empty<Write>(),
@@ -180,12 +178,12 @@ public sealed class StallEnforcement(Guid roundId, OpenWindow? lockedWindow, IDi
                 : Array.Empty<Write>(),
         ],
         RecoverReactionWindow w => ReactionWindows.CloseIfNoSources(s, roundId, w.WindowId).Writes,
-        TimeOutStalledReactionWindow => ReactionWindows.TimeOut(s, roundId, lockedWindow).Writes,
+        TimeOutStalledReactionWindow => ReactionWindows.TimeOut(s, roundId).Writes,
         _ => throw new NotSupportedException($"no writes for stall action {action.GetType().Name}"),
     };
 
     /// <summary>The raw, unsigned total of the cast's dice, as resolve_stalled_pending_spell_dice rolled it.</summary>
-    private int Roll(RoundSnapshot s, Guid castId)
+    private static int Roll(RoundSnapshot s, Guid castId, IDieRoller dice)
     {
         var spec = ((System.Text.Json.JsonElement?)s.SpellCasts.First(c => c.Id == castId).EffectParams).Text("dice");
         return DiceSpec.Parse(spec, $"stall: cast {castId}").Roll(dice);

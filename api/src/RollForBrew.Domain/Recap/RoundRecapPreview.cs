@@ -37,8 +37,23 @@ public static class RoundRecapPreview
         s.RoundParticipants.Any(p => p.RoundId == round.Id && p.PlayerId == playerId)
         || s.RoomPlayers.Any(p => p.RoomId == round.RoomId && p.PlayerId == playerId);
 
-    public static JsonObject Build(RoundSnapshot s, RoundRow round, StoredResolution stored, IReadOnlyList<ReactionSkip> skips)
+    /// <summary>Who the round's latest Layer-0 window stopped waiting on, and why.</summary>
+    public static IReadOnlyList<ReactionSkip> ReactionSkips(RoundSnapshot s, Guid roundId)
     {
+        var window = s.Windows
+            .Where(w => w.RoundId == roundId && w.Layer == 0)
+            .OrderByDescending(w => w.OpenedAt)
+            .FirstOrDefault();
+        if (window is null) return [];
+        return [.. s.Passes
+            .Where(p => p.WindowId == window.Id && p.Reason != "pass")
+            .OrderBy(p => p.PlayerId, StringComparer.Ordinal)
+            .Select(p => new ReactionSkip(p.PlayerId, p.Reason))];
+    }
+
+    public static JsonObject Build(RoundSnapshot s, RoundRow round, StoredResolution stored, IReadOnlyList<ReactionSkip>? skips = null)
+    {
+        skips ??= ReactionSkips(s, round.Id);
         JsonNode? trace = Stored(stored.Trace) ?? new JsonArray();
         var summary = Stored(stored.Summary);
         var provisional = IsProvisional(s, round, stored);

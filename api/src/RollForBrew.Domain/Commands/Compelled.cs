@@ -77,8 +77,7 @@ public static class Compelled
         RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance, IDieRoller dice)
     {
         var writeList = writes.ToList();
-        var seq = s.SpellCasts.Select(c => c.Seq).DefaultIfEmpty(0).Max();
-        var after = s with { SpellCasts = [.. s.SpellCasts, .. writeList.OfType<InsertSpellCast>().Select(w => w.Row with { Seq = ++seq })] };
+        var after = SnapshotPatcher.Apply(s, writeList);
         if (OutstandingCompulsions(after, roundId).FirstOrDefault(o => o.Player == player && o.Instance == instance) is not { } owed)
             return [];
         return
@@ -91,7 +90,7 @@ public static class Compelled
 
     /// <summary>Run once the round closes: every unnegated Brewmageddon records each non-excluded
     /// participant's held card, then an owed Action card with no legal target is forfeited.</summary>
-    public static IReadOnlyList<Write> FixSet(RoundSnapshot s, Guid roundId)
+    public static IReadOnlyList<Write> FixSet(RoundSnapshot s, Guid roundId, Func<Guid>? newId = null)
     {
         if (!HasCompulsion(s, roundId)) return [];
 
@@ -111,61 +110,45 @@ public static class Compelled
         })]);
         var patch = new JsonObject { ["compelled"] = set }.ToJsonString();
 
-        var writes = new List<Write> { new SetCompelledSet(roundId, patch) };
-        var sim = s with
-        {
-            SpellCasts = [.. s.SpellCasts.Select(c => c.RoundId == roundId && c.EffectKind == "compel_cast" && !c.Negated
-                ? c with { CastInputs = Merge(c.CastInputs, patch) } : c)],
-        };
-        var inDeck = s.InDeck.ToHashSet();
+        var setWrite = new SetCompelledSet(roundId, patch);
+        var writes = new List<Write> { setWrite };
+        var sim = SnapshotPatcher.Apply(s, setWrite);
+        var mint = newId ?? Guid.NewGuid;
         foreach (var owed in OutstandingCompulsions(sim, roundId).Where(o => o.CastingTime == "A").ToList())
-            if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, inDeck))
-                ApplyForfeit(ref sim, writes, inDeck, roundId, owed.Player, "no_legal_target");
+            if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, sim.InDeck.ToHashSet()))
+                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target", mint);
         return writes;
     }
 
     /// <summary>As the Layer-0 Reaction Window opens: an owed Reaction card with nothing to answer is forfeited.</summary>
-    public static IReadOnlyList<Write> ForfeitUntargetableReactions(RoundSnapshot s, Guid roundId)
+    public static IReadOnlyList<Write> ForfeitUntargetableReactions(RoundSnapshot s, Guid roundId, Func<Guid>? newId = null)
     {
         var writes = new List<Write>();
         var sim = s;
         var inDeck = new HashSet<Guid>();
+        var mint = newId ?? Guid.NewGuid;
         foreach (var owed in OutstandingCompulsions(s, roundId).Where(o => o.CastingTime == "R").ToList())
             if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, inDeck))
-                ApplyForfeit(ref sim, writes, inDeck, roundId, owed.Player, "no_legal_target");
+                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target", mint);
         return writes;
     }
 
     /// <summary>The player's first outstanding compulsion is forfeited, or nothing when they owe none.</summary>
-    public static IReadOnlyList<Write> Forfeit(RoundSnapshot s, Guid roundId, string player, string reason)
+    public static IReadOnlyList<Write> Forfeit(RoundSnapshot s, Guid roundId, string player, string reason, Func<Guid>? newId = null)
     {
         var writes = new List<Write>();
         var sim = s;
-        ApplyForfeit(ref sim, writes, [], roundId, player, reason);
+        ApplyForfeit(ref sim, writes, roundId, player, reason, newId ?? Guid.NewGuid);
         return writes;
     }
 
-    private static void ApplyForfeit(ref RoundSnapshot s, List<Write> writes, HashSet<Guid> inDeck, Guid roundId, string player, string reason)
+    private static void ApplyForfeit(ref RoundSnapshot s, List<Write> writes, Guid roundId, string player, string reason, Func<Guid> newId)
     {
         if (OutstandingCompulsions(s, roundId).FirstOrDefault(o => o.Player == player) is not { } owed) return;
         var instance = owed.Instance ?? throw new InvalidOperationException($"_forfeit_compelled_card: {player} owes no card instance");
-        writes.Add(new ForfeitCompelledCard(roundId, player, instance, owed.CastingTime, owed.CompelledBy, reason));
-
-        // A test copy goes to test_spent, not the deck (_park_test_copy_out_of_deck).
-        var deck = s.DeckInstances.Select(i => i.Id == instance && i.HeldByPlayer == player && i.Location == "held"
-            ? i with { Location = i.IsTestCopy ? "test_spent" : "in_deck", HeldByPlayer = null } : i).ToList();
-        if (deck.FirstOrDefault(i => i.Id == instance) is { Location: "in_deck" } back) inDeck.Add(back.CardId);
-        var seq = s.SpellCasts.Select(c => c.Seq).DefaultIfEmpty(0).Max();
-        var inputs = new JsonObject
-        {
-            ["compelled_by"] = owed.CompelledBy.ToString(),
-            ["casting_time"] = owed.CastingTime,
-            ["reason"] = reason,
-        };
-        var row = new SpellCastRow(
-            Guid.NewGuid(), roundId, player, instance, player, false, "forfeit", SpellCasting.Json(new JsonObject()), null, s.DbNow,
-            null, false, seq + 1, null, SpellCasting.Json(inputs), null, null, null, 0, null);
-        s = s with { DeckInstances = deck, SpellCasts = [.. s.SpellCasts, row] };
+        var write = new ForfeitCompelledCard(newId(), roundId, player, instance, owed.CastingTime, owed.CompelledBy, reason);
+        writes.Add(write);
+        s = SnapshotPatcher.Apply(s, write);
     }
 
     /// <summary>Whether <paramref name="player"/>'s owed card could be legally cast now.</summary>
@@ -211,12 +194,5 @@ public static class Compelled
 
         if (card.Target == "OPPONENT") return others >= 1;
         return card.Target is "SELF" or "PLAYER" or "CHOSEN_PLAYERS" or "TABLE" or "WILD";
-    }
-
-    private static JsonElement Merge(JsonElement? inputs, string patchJson)
-    {
-        var o = inputs is { ValueKind: JsonValueKind.Object } i ? (JsonObject)JsonNode.Parse(i.GetRawText())! : new JsonObject();
-        foreach (var (k, v) in JsonNode.Parse(patchJson)!.AsObject()) o[k] = v?.DeepClone();
-        return JsonDocument.Parse(o.ToJsonString()).RootElement.Clone();
     }
 }

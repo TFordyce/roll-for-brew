@@ -8,13 +8,13 @@ using RollForBrew.Domain.Resolver;
 
 namespace RollForBrew.Api.Draws;
 
-/// <summary>Spell draws (spec #533, slice 4). Each runs under the round-row lock. C# owns the
-/// checks and the deck claim, which keeps <c>for update skip locked</c>. The Draw Redirect rules are
-/// <see cref="DrawRedirects"/> (SQL bridges until #672): Marked for Brew picks a crit's recipient, and
-/// Stale Biscuit decides where the claimed card lands. Every successful call bumps <c>rooms.version</c>
-/// and sends <c>room-changed</c>.</summary>
+/// <summary>Spell draws (spec #533, slice 4). Each runs through <see cref="RoomStore.Command{T}"/>.
+/// Deck claims keep <c>for update skip locked</c> (ADR 0010); Draw Redirect and card-landing
+/// decisions live in pure <see cref="DrawLanding"/> and persist through <see cref="WritePersister"/>.</summary>
 public static class DrawEndpoints
 {
+    private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
+
     public sealed record RecordDrawRequest(string Trigger);
     public sealed record ManualDrawRequest(Guid CardId);
     public sealed record DrawAsRequest(string Trigger, string PlayerId, Guid? CardId);
@@ -24,69 +24,100 @@ public static class DrawEndpoints
 
     public static IEndpointRouteBuilder MapDraws(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/rounds/{roundId:guid}/pending-draw", (Guid roundId, RecordDrawRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, async (s, round) =>
-            {
-                RequireTrigger(body.Trigger);
-                var player = await s.CurrentPlayerId(roundId, ct: ct);
-                await WritePersister.Apply(s, new RecordCritDraw(roundId, player, body.Trigger), ct);
-                return new RoundCommandEndpoints.CommandResponse(await s.BumpAndAnnounce(round.RoomId, Announce.Required, ct));
-            }, ct))
-            .Produces<RoundCommandEndpoints.CommandResponse>().WithName("recordPendingSpellDraw");
+        app.MapPost("/rounds/{roundId:guid}/pending-draw", async (Guid roundId, RecordDrawRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
+        {
+            var outcome = await store.Command(roundId, http.GetCaller(),
+                (snap, player) => DrawLanding.RecordCritDraw(snap!, roundId, player, body.Trigger),
+                new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+            return Results.Ok(new RoundCommandEndpoints.CommandResponse(outcome.Version));
+        })
+        .Produces<RoundCommandEndpoints.CommandResponse>().WithName("recordPendingSpellDraw");
 
         app.MapPost("/rounds/{roundId:guid}/draws", (Guid roundId, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, (s, round) => DrawPending(s, round, cardId: null, ct), ct))
+            DrawPending(http, store, roundId, cardId: null, ct))
             .Produces<DrawResponse>().WithName("drawPendingSpellCard");
 
         app.MapPost("/rounds/{roundId:guid}/draws/manual", (Guid roundId, ManualDrawRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, (s, round) => DrawPending(s, round, body.CardId, ct), ct))
+            DrawPending(http, store, roundId, body.CardId, ct))
             .Produces<DrawResponse>().WithName("drawPendingSpellCardManual");
 
         app.MapPost("/rounds/{roundId:guid}/draws/as", (Guid roundId, DrawAsRequest body, HttpContext http, RoomStore store, CancellationToken ct) =>
-            Run(http, store, roundId, (s, round) => DrawAs(s, round, body, ct), ct))
+            DrawAs(http, store, roundId, body, ct))
             .Produces<DrawResponse>().WithName("drawSpellCardAs");
         return app;
     }
 
-    private static async Task<IResult> Run<T>(
-        HttpContext http, RoomStore store, Guid roundId, Func<StoreSession, RoundLock, Task<T>> work, CancellationToken ct) =>
-        Results.Ok(await store.Advance(http.GetCaller(), roundId, (round, s) =>
-            round is null ? throw new CommandRefusal("round_not_found", "round not found") : work(s, round), ct));
-
     /// <summary>The caller's Pending Spell Draw for the round: a random card, or the named one
     /// ("I drew this IRL"). The pending row goes once a card is claimed, or when the deck is empty;
     /// a named card that is not in the deck keeps it, so the player can retry.</summary>
-    private static async Task<DrawResponse> DrawPending(StoreSession s, RoundLock round, Guid? cardId, CancellationToken ct)
+    private static async Task<IResult> DrawPending(
+        HttpContext http, RoomStore store, Guid roundId, Guid? cardId, CancellationToken ct)
     {
-        var player = await s.CurrentPlayerId(round.RoundId, ct: ct);
-        var trigger = await Scalar(s, ct,
-            "select trigger from public.pending_spell_draws where round_id = @round and player_id = @player",
-            ("round", round.RoundId), ("player", player)) as string
-            ?? throw new CommandRefusal("no_pending_spell_draw", "caller has no pending spell draw for this round");
-        await RequireNoSwapDecision(s, player, ct);
+        var outcome = await store.Command(roundId, http.GetCaller(), async ctx =>
+        {
+            var snap = ctx.Snapshot!;
+            var player = ctx.Actor;
+            var trigger = snap.PendingDraws.FirstOrDefault(d => d.RoundId == roundId && d.PlayerId == player)?.Trigger
+                ?? throw new CommandRefusal("no_pending_spell_draw", "caller has no pending spell draw for this round");
+            if (snap.DeckInstances.Any(d => d.HeldByPlayer == player && d.Location == "pending_swap"))
+                throw new CommandRefusal("pending_swap_decision_open", "player already has a pending keep-or-swap decision");
 
-        var instance = await Claim(s, cardId, ct);
-        await Exec(s, ct, "delete from public.pending_spell_draws where round_id = @round and player_id = @player",
-            ("round", round.RoundId), ("player", player));
-        return await Land(s, round, player, instance, trigger, ct);
+            var instance = await Claim(ctx.Session, cardId, ct);
+            LiveDrawMark? mark = null;
+            string? beneficiaryFreeSlot = null;
+            if (instance is not null)
+            {
+                mark = await DrawRedirects.LockNextDrawMark(ctx.Session, player, ct);
+                if (mark is not null)
+                    beneficiaryFreeSlot = await DrawRedirects.FreeHandSlot(ctx.Session, mark.BeneficiaryId, ct);
+            }
+            var drawerHeld = snap.DeckInstances.FirstOrDefault(d => d.HeldByPlayer == player && d.Location == "held")?.Id;
+            var land = DrawLanding.LandDrawnCard(player, instance, trigger, mark, beneficiaryFreeSlot, drawerHeld);
+            IReadOnlyList<Write> writes = [new DeletePendingSpellDraw(roundId, player), .. land.Writes];
+            return new Decision<(Guid? InstanceId, bool NeedsSwap)>(writes, Changed, (instance, land.NeedsSwapDecision));
+        }, new CommandOptions(MissingCode: "round_not_found", LoadViewer: true), ct);
+        return Results.Ok(new DrawResponse(outcome.Result.InstanceId, outcome.Result.NeedsSwap, outcome.Version!.Value));
     }
 
     /// <summary>The Test Room puppet path's crit: an admin draws now for another player, with no
-    /// pending row. The crit's recipient is the redirect hook's.</summary>
-    private static async Task<DrawResponse> DrawAs(StoreSession s, RoundLock round, DrawAsRequest body, CancellationToken ct)
+    /// pending row. The crit's recipient comes from <see cref="DrawLanding.ResolveCritRedirect"/>.</summary>
+    private static async Task<IResult> DrawAs(
+        HttpContext http, RoomStore store, Guid roundId, DrawAsRequest body, CancellationToken ct)
     {
-        await RollEndpoints.RequireAdmin(s, ct);
-        if (await Scalar(s, ct, "select is_test from public.rooms where id = @room", ("room", round.RoomId)) is not true)
-            throw new CommandRefusal("round_not_in_test_room", "round is not in the Test Room");
-        RequireTrigger(body.Trigger);
-        if (await Scalar(s, ct, "select exists (select 1 from public.players where id = @id)", ("id", body.PlayerId)) is not true)
-            throw new CommandRefusal("target_player_not_found", "target player not found");
+        var outcome = await store.Command(roundId, http.GetCaller(), async ctx =>
+        {
+            await RollEndpoints.RequireAdmin(ctx.Session, ct);
+            if (!ctx.Round!.IsTest)
+                throw new CommandRefusal("round_not_in_test_room", "round is not in the Test Room");
+            DrawLanding.RequireTrigger(body.Trigger);
+            if (await Scalar(ctx.Session, ct, "select exists (select 1 from public.players where id = @id)", ("id", body.PlayerId)) is not true)
+                throw new CommandRefusal("target_player_not_found", "target player not found");
 
-        var recipient = await DrawRedirects.ApplyCritRedirect(s, round.RoundId, body.PlayerId, ct);
-        await RequireNoSwapDecision(s, recipient, ct);
+            var snap = ctx.Snapshot!;
+            var crit = DrawLanding.ResolveCritRedirect(snap, roundId, body.PlayerId);
+            var recipient = crit.Recipient;
+            var recipientHand = recipient == body.PlayerId
+                ? new PlayerHandState(
+                    snap.DeckInstances.FirstOrDefault(d => d.HeldByPlayer == recipient && d.Location == "held")?.Id,
+                    snap.DeckInstances.Any(d => d.HeldByPlayer == recipient && d.Location == "pending_swap"))
+                : await DrawRedirects.PlayerHand(ctx.Session, recipient, ct);
+            if (recipientHand.HasPendingSwap)
+                throw new CommandRefusal("pending_swap_decision_open", "player already has a pending keep-or-swap decision");
 
-        var instance = await Claim(s, body.CardId, ct);
-        return await Land(s, round, recipient, instance, body.Trigger, ct);
+            var instance = await Claim(ctx.Session, body.CardId, ct);
+            LiveDrawMark? mark = null;
+            string? beneficiaryFreeSlot = null;
+            if (instance is not null)
+            {
+                mark = await DrawRedirects.LockNextDrawMark(ctx.Session, recipient, ct);
+                if (mark is not null)
+                    beneficiaryFreeSlot = await DrawRedirects.FreeHandSlot(ctx.Session, mark.BeneficiaryId, ct);
+            }
+            var land = DrawLanding.LandDrawnCard(recipient, instance, body.Trigger, mark, beneficiaryFreeSlot, recipientHand.HeldInstanceId);
+            IReadOnlyList<Write> writes = [.. crit.Writes, .. land.Writes];
+            return new Decision<(Guid? InstanceId, bool NeedsSwap)>(writes, Changed, (instance, land.NeedsSwapDecision));
+        }, new CommandOptions(MissingCode: "round_not_found", ViewerOverride: body.PlayerId, ResolveActor: false, AlwaysAnnounce: true), ct);
+        return Results.Ok(new DrawResponse(outcome.Result.InstanceId, outcome.Result.NeedsSwap, outcome.Version!.Value));
     }
 
     /// <summary>Claims one in-deck instance (the named card's, or any at random). Skip-locked, so
@@ -110,39 +141,10 @@ public static class DrawEndpoints
             ?? throw new CommandRefusal("card_not_in_deck", "that card is not currently in the deck");
     }
 
-    private static async Task<DrawResponse> Land(
-        StoreSession s, RoundLock round, string player, Guid? instance, string trigger, CancellationToken ct)
-    {
-        var needsSwap = instance is not null && await DrawRedirects.LandDrawnInstance(s, player, instance.Value, trigger, ct);
-        return new DrawResponse(instance, needsSwap, await s.BumpAndAnnounce(round.RoomId, Announce.Required, ct));
-    }
-
-    private static async Task RequireNoSwapDecision(StoreSession s, string player, CancellationToken ct)
-    {
-        if (await Scalar(s, ct,
-                "select exists (select 1 from public.spell_deck_instances where held_by_player = @player and location = 'pending_swap')",
-                ("player", player)) is true)
-            throw new CommandRefusal("pending_swap_decision_open", "player already has a pending keep-or-swap decision");
-    }
-
-    private static void RequireTrigger(string? trigger)
-    {
-        if (trigger is not ("nat1" or "nat20"))
-            throw new CommandRefusal("invalid_draw_trigger", $"invalid trigger {trigger}");
-    }
-
-    /// <summary>The first column of the first row, or null for no row or a SQL null.</summary>
     private static async Task<object?> Scalar(StoreSession s, CancellationToken ct, string sql, params (string Name, object Value)[] args)
     {
         await using var cmd = new NpgsqlCommand(sql, s.Connection, s.Transaction);
         foreach (var (name, value) in args) cmd.Parameters.AddWithValue(name, value);
         return await cmd.ExecuteScalarAsync(ct) is { } v and not DBNull ? v : null;
-    }
-
-    private static async Task Exec(StoreSession s, CancellationToken ct, string sql, params (string Name, object Value)[] args)
-    {
-        await using var cmd = new NpgsqlCommand(sql, s.Connection, s.Transaction);
-        foreach (var (name, value) in args) cmd.Parameters.AddWithValue(name, value);
-        await cmd.ExecuteNonQueryAsync(ct);
     }
 }

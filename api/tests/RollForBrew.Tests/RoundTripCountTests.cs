@@ -6,11 +6,13 @@ using RollForBrew.Tests.Harness;
 namespace RollForBrew.Tests;
 
 /// <summary>#569 exit check: the per-command round-trip count is pinned. Each test counts
-/// the statements one request sends (claims GUC included, commit not), so moving a table
-/// onto EF or the scaffolded model shows up here if it costs an extra trip. The numbers
-/// were recorded before the EF consolidation and must not change without a reason. #665 took one
-/// trip off every request that asks for the real caller: the actor resolver reads the JWT, not SQL
-/// <c>current_player_id</c>. The room view lost its SQL read bridges the same way.</summary>
+/// the statements one request sends (commit not included), so moving a table onto EF or the
+/// scaffolded model shows up here if it costs an extra trip. The numbers were recorded before
+/// the EF consolidation and must not change without a reason. #665 took one trip off every
+/// request that asks for the real caller: the actor resolver reads the JWT, not SQL
+/// <c>current_player_id</c>. PR 3 dropped the retired <c>request.jwt.claims</c> GUC (-1 on every
+/// request) and skips the <c>admin_acting_as</c> query on non-test rooms (-1 more on round-locked
+/// commands in real rooms).</summary>
 public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
 {
     private static int _seq;
@@ -63,17 +65,17 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
     public async Task Orders()
     {
         var s = await Round("open");
-        await Expect(s.Rater, 9, HttpStatusCode.NoContent, c => c.PutAsJsonAsync($"/rounds/{s.Round}/order", new { drinkType = "tea" }));
-        await Expect(s.Rater, 9, HttpStatusCode.NoContent, c => c.PutAsJsonAsync($"/rounds/{s.Round}/order", new { drinkType = "coffee" }));
+        await Expect(s.Rater, 8, HttpStatusCode.NoContent, c => c.PutAsJsonAsync($"/rounds/{s.Round}/order", new { drinkType = "tea" }));
+        await Expect(s.Rater, 8, HttpStatusCode.NoContent, c => c.PutAsJsonAsync($"/rounds/{s.Round}/order", new { drinkType = "coffee" }));
     }
 
     [Fact]
     public async Task Brew_ratings()
     {
         var s = await Round("resolved");
-        await Expect(s.Rater, 6, HttpStatusCode.OK, c => c.PutAsJsonAsync($"/brew-ratings/{s.Round}", new { score = 4 }));
-        await Expect(s.Rater, 3, HttpStatusCode.OK, c => c.GetAsync($"/brew-ratings/{s.Round}/mine"));
-        await Expect(s.Rater, 4, HttpStatusCode.NoContent, c => c.DeleteAsync($"/brew-ratings/{s.Round}"));
+        await Expect(s.Rater, 5, HttpStatusCode.OK, c => c.PutAsJsonAsync($"/brew-ratings/{s.Round}", new { score = 4 }));
+        await Expect(s.Rater, 2, HttpStatusCode.OK, c => c.GetAsync($"/brew-ratings/{s.Round}/mine"));
+        await Expect(s.Rater, 3, HttpStatusCode.NoContent, c => c.DeleteAsync($"/brew-ratings/{s.Round}"));
     }
 
     [Fact]
@@ -89,9 +91,9 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
             insert into public.spell_casts (round_id, caster_id, card_instance_id, negated)
               values ('{s.Round}', '{s.Rater.PlayerId}', '{inst}', false);
             """);
-        await Expect(s.Rater, 4, HttpStatusCode.OK, c => c.PutAsJsonAsync($"/spell-card-ratings/{card}", new { score = 3 }));
-        await Expect(s.Rater, 3, HttpStatusCode.OK, c => c.GetAsync($"/spell-card-ratings/{card}/mine"));
-        await Expect(s.Rater, 2, HttpStatusCode.NoContent, c => c.DeleteAsync($"/spell-card-ratings/{card}"));
+        await Expect(s.Rater, 3, HttpStatusCode.OK, c => c.PutAsJsonAsync($"/spell-card-ratings/{card}", new { score = 3 }));
+        await Expect(s.Rater, 2, HttpStatusCode.OK, c => c.GetAsync($"/spell-card-ratings/{card}/mine"));
+        await Expect(s.Rater, 1, HttpStatusCode.NoContent, c => c.DeleteAsync($"/spell-card-ratings/{card}"));
     }
 
     [Fact]
@@ -109,13 +111,13 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
             return (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         }
 
-        var first = await Log(9);
-        await Expect(actor, 8, HttpStatusCode.NoContent, c => c.DeleteAsync($"/modifier-adjustments/{first}"));
-        var second = await Log(9);
-        await Expect(actor, 10, HttpStatusCode.NoContent, c => c.PostAsJsonAsync($"/modifier-adjustments/{second}/admin-delete", new { reason = "typo" }));
-        await Expect(actor, 3, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{room}/modifier-adjustments"));
-        await Expect(actor, 3, HttpStatusCode.OK, c => c.GetAsync("/modifier-adjustments/recent?limit=50"));
-        await Expect(actor, 3, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{room}/players/{target.PlayerId}/modifier-breakdown"));
+        var first = await Log(8);
+        await Expect(actor, 7, HttpStatusCode.NoContent, c => c.DeleteAsync($"/modifier-adjustments/{first}"));
+        var second = await Log(8);
+        await Expect(actor, 9, HttpStatusCode.NoContent, c => c.PostAsJsonAsync($"/modifier-adjustments/{second}/admin-delete", new { reason = "typo" }));
+        await Expect(actor, 2, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{room}/modifier-adjustments"));
+        await Expect(actor, 2, HttpStatusCode.OK, c => c.GetAsync("/modifier-adjustments/recent?limit=50"));
+        await Expect(actor, 2, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{room}/players/{target.PlayerId}/modifier-breakdown"));
     }
 
     [Fact]
@@ -123,14 +125,14 @@ public class RoundTripCountTests(ApiHost api) : IClassFixture<ApiHost>
     {
         var admin = await User("admin", admin: true);
         var other = await User("other");
-        await Expect(admin, 4, HttpStatusCode.NoContent, c => c.PutAsJsonAsync("/acting-as", new { targetPlayerId = other.PlayerId }));
+        await Expect(admin, 3, HttpStatusCode.NoContent, c => c.PutAsJsonAsync("/acting-as", new { targetPlayerId = other.PlayerId }));
     }
 
     [Fact]
     public async Task A_rules_command_and_the_room_view()
     {
         var s = await Round("closed");
-        await Expect(s.Rater, 7, HttpStatusCode.OK, c => c.PostAsync($"/rounds/{s.Round}/rolls", null));
-        await Expect(s.Rater, 5, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{s.Room}/view"));
+        await Expect(s.Rater, 5, HttpStatusCode.OK, c => c.PostAsync($"/rounds/{s.Round}/rolls", null));
+        await Expect(s.Rater, 4, HttpStatusCode.OK, c => c.GetAsync($"/rooms/{s.Room}/view"));
     }
 }

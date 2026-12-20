@@ -21,7 +21,6 @@ public class ReactionWindowsTests
     private static readonly SpellCardRow Action = new(Guid.NewGuid(), "Six Sugars", "A", "OPPONENT", "common", "", null, null);
     private static readonly SpellCardRow Courage = new(Guid.NewGuid(), "Liquid Courage", "A", "OPPONENT", "rare", "", null, null);
     private static readonly string[] Players = ["p-a", "p-b", "p-c", "p-d"];
-    private static readonly OpenWindow Open = new(Window, 0);
 
     private static JsonElement? J(string json) => JsonDocument.Parse(json).RootElement;
 
@@ -115,12 +114,12 @@ public class ReactionWindowsTests
     {
         var s = Snapshot(reactionHolders: ["p-a", "p-b"], pollRound: 2);
 
-        var first = ReactionWindows.Pass(s, Round, "p-a", Open);
+        var first = ReactionWindows.Pass(s, Round, "p-a");
         Assert.False(first.Result);
         Assert.Equal(new InsertReactionPasses(Window, 2, ["p-a"], "pass"), Assert.Single(first.Writes), new PassesComparer());
         Assert.Equal("room-changed", Assert.Single(first.Events).Name);
 
-        var last = ReactionWindows.Pass(Snapshot(reactionHolders: ["p-a", "p-b"], pollRound: 2, passes: [Passed("p-a", 2)]), Round, "p-b", Open);
+        var last = ReactionWindows.Pass(Snapshot(reactionHolders: ["p-a", "p-b"], pollRound: 2, passes: [Passed("p-a", 2)]), Round, "p-b");
         Assert.True(last.Result);
         Assert.Equal(new CloseReactionWindow(Window), last.Writes[^1]);
     }
@@ -129,18 +128,18 @@ public class ReactionWindowsTests
     public void A_pass_from_an_earlier_poll_round_does_not_count()
     {
         var s = Snapshot(reactionHolders: ["p-a", "p-b"], pollRound: 2, passes: [Passed("p-a", 1)]);
-        Assert.False(ReactionWindows.Pass(s, Round, "p-b", Open).Result);
+        Assert.False(ReactionWindows.Pass(s, Round, "p-b").Result);
     }
 
     [Fact]
     public void A_repeat_pass_writes_nothing_and_a_spectators_pass_is_recorded_but_does_not_count()
     {
         var s = Snapshot(reactionHolders: ["p-a", "p-b"], passes: [Passed("p-a")]);
-        var again = ReactionWindows.Pass(s, Round, "p-a", Open);
+        var again = ReactionWindows.Pass(s, Round, "p-a");
         Assert.Empty(again.Writes);
         Assert.Empty(again.Events);
 
-        var spectator = ReactionWindows.Pass(s, Round, "p-z", Open);
+        var spectator = ReactionWindows.Pass(s, Round, "p-z");
         Assert.False(spectator.Result);
         Assert.IsType<InsertReactionPasses>(Assert.Single(spectator.Writes));
     }
@@ -148,7 +147,7 @@ public class ReactionWindowsTests
     [Fact]
     public void A_pass_with_nobody_eligible_closes_the_window()
     {
-        var d = ReactionWindows.Pass(Snapshot(), Round, "p-a", Open);
+        var d = ReactionWindows.Pass(Snapshot(), Round, "p-a");
         Assert.True(d.Result);
         Assert.Equal(new CloseReactionWindow(Window), d.Writes[^1]);
     }
@@ -156,8 +155,8 @@ public class ReactionWindowsTests
     [Fact]
     public void A_pass_needs_an_open_window()
     {
-        Assert.Equal("no_open_reaction_window", Code(() => ReactionWindows.Pass(Snapshot(), Round, "p-a", null)));
-        Assert.Equal("no_open_reaction_window", Code(() => ReactionWindows.Pass(null, Round, "p-a", Open)));
+        Assert.Equal("no_open_reaction_window", Code(() => ReactionWindows.Pass(Snapshot(status: "closed"), Round, "p-a")));
+        Assert.Equal("no_open_reaction_window", Code(() => ReactionWindows.Pass(null, Round, "p-a")));
     }
 
     [Fact]
@@ -169,13 +168,13 @@ public class ReactionWindowsTests
             null, false, 1, "TABLE", J($$"""{"compelled": [{"player_id": "p-a", "card_instance_id": "{{instance}}", "casting_time": "R"}]}"""),
             null, null, null, 0, null);
         var s = Snapshot(reactionHolders: ["p-a"], casts: [bm]);
-        Assert.Equal("compelled_cast_required", Code(() => ReactionWindows.Pass(s, Round, "p-a", Open)));
-        Assert.False(ReactionWindows.Pass(s, Round, "p-b", Open).Result);
+        Assert.Equal("compelled_cast_required", Code(() => ReactionWindows.Pass(s, Round, "p-a")));
+        Assert.False(ReactionWindows.Pass(s, Round, "p-b").Result);
 
         // Once they have cast it, they may pass.
         var answered = new SpellCastRow(Guid.NewGuid(), Round, "p-a", instance, null, false, "counter", J("{}"), null, Now,
             Window, false, 2, "CARD", J($$"""{"compelled_by": "{{bm.Id}}"}"""), null, null, null, 0, null);
-        Assert.True(ReactionWindows.Pass(Snapshot(reactionHolders: ["p-a"], casts: [bm, answered]), Round, "p-a", Open).Result);
+        Assert.True(ReactionWindows.Pass(Snapshot(reactionHolders: ["p-a"], casts: [bm, answered]), Round, "p-a").Result);
     }
 
     // ---- vote_skip_reaction_window
@@ -185,9 +184,9 @@ public class ReactionWindowsTests
     {
         // reaction-window-skip-vote.test.ts (parity audit row for slice 6).
         var s = Snapshot(reactionHolders: ["p-a"], pollStarted: Now.AddSeconds(-29));
-        Assert.Equal("skip_vote_too_early", Code(() => ReactionWindows.VoteSkip(s, Round, "p-b", Open)));
+        Assert.Equal("skip_vote_too_early", Code(() => ReactionWindows.VoteSkip(s, Round, "p-b")));
         var ok = Snapshot(reactionHolders: ["p-a"], pollStarted: Now.AddSeconds(-30));
-        Assert.IsType<InsertSkipVote>(ReactionWindows.VoteSkip(ok, Round, "p-b", Open).Writes[0]);
+        Assert.IsType<InsertSkipVote>(ReactionWindows.VoteSkip(ok, Round, "p-b").Writes[0]);
     }
 
     [Fact]
@@ -195,10 +194,10 @@ public class ReactionWindowsTests
     {
         // reaction-window-skip-vote.test.ts (parity audit row for slice 6).
         var s = Snapshot(reactionHolders: ["p-a"], excluded: ["p-c"]);
-        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-a", Open)));
-        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-z", Open)));
-        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-c", Open)));
-        Assert.Equal("no_open_reaction_window", Code(() => ReactionWindows.VoteSkip(s, Round, "p-b", null)));
+        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-a")));
+        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-z")));
+        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-c")));
+        Assert.Equal("no_open_reaction_window", Code(() => ReactionWindows.VoteSkip(Snapshot(status: "closed"), Round, "p-b")));
     }
 
     [Fact]
@@ -208,16 +207,16 @@ public class ReactionWindowsTests
         var s = Snapshot(reactionHolders: ["p-a"]);
         Assert.Equal(2, ReactionWindows.SkipThreshold(s, Round));
 
-        var first = ReactionWindows.VoteSkip(s, Round, "p-b", Open);
+        var first = ReactionWindows.VoteSkip(s, Round, "p-b");
         Assert.False(first.Result);
         Assert.Equal(new InsertSkipVote(Window, 1, "p-b"), Assert.Single(first.Writes));
 
         var voted = Snapshot(reactionHolders: ["p-a"], votes: [new(Window, 1, "p-b")]);
-        var repeat = ReactionWindows.VoteSkip(voted, Round, "p-b", Open);
+        var repeat = ReactionWindows.VoteSkip(voted, Round, "p-b");
         Assert.False(repeat.Result);
         Assert.Empty(repeat.Writes);
 
-        var second = ReactionWindows.VoteSkip(voted, Round, "p-c", Open);
+        var second = ReactionWindows.VoteSkip(voted, Round, "p-c");
         Assert.True(second.Result);
         Assert.Equal(new InsertSkipVote(Window, 1, "p-c"), second.Writes[0]);
         Assert.Equal(new InsertReactionPasses(Window, 1, ["p-a"], "vote"), second.Writes[1], new PassesComparer());
@@ -229,10 +228,10 @@ public class ReactionWindowsTests
     {
         // reaction-window-skip-vote.test.ts (parity audit row for slice 6): votes are scoped to the poll round.
         var bumped = Snapshot(reactionHolders: ["p-a"], pollRound: 2, votes: [new(Window, 1, "p-b")], pollStarted: Now.AddSeconds(-5));
-        Assert.Equal("skip_vote_too_early", Code(() => ReactionWindows.VoteSkip(bumped, Round, "p-c", Open)));
+        Assert.Equal("skip_vote_too_early", Code(() => ReactionWindows.VoteSkip(bumped, Round, "p-c")));
 
         var later = Snapshot(reactionHolders: ["p-a"], pollRound: 2, votes: [new(Window, 1, "p-b")]);
-        var d = ReactionWindows.VoteSkip(later, Round, "p-c", Open);
+        var d = ReactionWindows.VoteSkip(later, Round, "p-c");
         Assert.False(d.Result);
         Assert.Equal(new InsertSkipVote(Window, 2, "p-c"), Assert.Single(d.Writes));
     }
@@ -244,7 +243,7 @@ public class ReactionWindowsTests
         var (gift, token) = Token("p-b");
         var s = Snapshot(casts: [gift], effects: [token]);
         Assert.Equal(["p-b"], ReactionWindows.WaitingOn(s, Round, s.Windows[0]));
-        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-b", Open)));
+        Assert.Equal("skip_vote_not_allowed", Code(() => ReactionWindows.VoteSkip(s, Round, "p-b")));
     }
 
     // ---- time_out_reaction_window
@@ -253,7 +252,7 @@ public class ReactionWindowsTests
     public void The_backstop_auto_passes_everyone_still_waited_on_in_ordinal_order_and_closes()
     {
         var s = Snapshot(reactionHolders: ["p-c", "p-a", "p-b"], passes: [Passed("p-b")]);
-        var d = ReactionWindows.TimeOut(s, Round, Open);
+        var d = ReactionWindows.TimeOut(s, Round);
         Assert.Equal(["p-a", "p-c"], d.Result);
         // Nobody owes Brewmageddon a Reaction cast, so nobody forfeits (_forfeit_compelled_card found nothing).
         Assert.Empty(d.Writes.OfType<ForfeitCompelledCard>());
@@ -264,7 +263,7 @@ public class ReactionWindowsTests
     [Fact]
     public void The_backstop_with_no_open_window_does_nothing()
     {
-        var d = ReactionWindows.TimeOut(Snapshot(), Round, null);
+        var d = ReactionWindows.TimeOut(Snapshot(status: "closed"), Round);
         Assert.Empty(d.Result);
         Assert.Empty(d.Writes);
         Assert.Empty(d.Events);

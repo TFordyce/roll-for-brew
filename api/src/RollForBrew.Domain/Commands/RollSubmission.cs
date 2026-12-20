@@ -162,7 +162,8 @@ public static class RollSubmission
             new InsertRoundParticipant(roundId, player),
             new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s, round.RoomId, player), EnteredByAdmin: true),
         ];
-        if (value is 1 or 20) writes.Add(new RecordCritDraw(roundId, player, value == 1 ? "nat1" : "nat20"));
+        if (value is 1 or 20)
+            writes.AddRange(DrawLanding.RecordCritDraw(s, roundId, player, value == 1 ? "nat1" : "nat20").Writes);
         return new Decision<bool>(writes, Changed, true);
     }
 

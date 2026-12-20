@@ -1,15 +1,13 @@
 using Npgsql;
 using NpgsqlTypes;
-using RollForBrew.Api.Draws;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Api.Data;
 
 /// <summary>The dumb persister (ADR 0010): one statement per <see cref="Write"/> case, no
-/// decisions. Every statement writes the rows and shapes the SQL path also reads, so turning
-/// the authority flag off mid-round stays safe.</summary>
-internal static class WritePersister
+/// rules and no decisions.</summary>
+public static class WritePersister
 {
     public static Task Apply(StoreSession s, Write write, CancellationToken ct) => write switch
     {
@@ -110,8 +108,44 @@ internal static class WritePersister
         EnsureRoomPlayer w => Run(s,
             "insert into public.room_players (room_id, player_id) values (@room, @player) on conflict (room_id, player_id) do nothing",
             ct, ("room", w.RoomId), ("player", w.PlayerId)),
-        // The recipient is chosen once: the hook spends a Marked for Brew mark when it fires (#672: C#, was SQL).
-        RecordCritDraw w => DrawRedirects.RecordCritDraw(s, w.RoundId, w.PlayerId, w.Trigger, ct),
+        // Draw Redirects & Card Landing.
+        InsertPendingSpellDraw w => Run(s, """
+            insert into public.pending_spell_draws (round_id, player_id, trigger)
+            values (@round, @player, @trigger)
+            on conflict (round_id, player_id) do nothing
+            """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("trigger", w.Trigger)),
+        DeletePendingSpellDraw w => Run(s,
+            "delete from public.pending_spell_draws where round_id = @round and player_id = @player",
+            ct, ("round", w.RoundId), ("player", w.PlayerId)),
+        LandCardInstance w => Run(s,
+            "update public.spell_deck_instances set location = @location, held_by_player = @player where id = @id",
+            ct, ("location", w.Location), ("player", w.HeldByPlayer), ("id", w.InstanceId)),
+        InsertTestCardInstance w => Run(s, """
+            insert into public.spell_deck_instances (id, card_id, location, held_by_player, is_test_copy)
+            values (@id, @card, @location, @player, true)
+            """, ct, ("id", w.InstanceId), ("card", w.CardId), ("location", w.Location), ("player", w.HeldByPlayer)),
+        RecordSpellDraw w => Run(s, """
+            insert into public.spell_draws (id, player_id, card_instance_id, trigger)
+            values (@id, @player, @instance, @trigger)
+            """, ct, ("id", w.DrawId), ("player", w.PlayerId), ("instance", w.CardInstanceId), ("trigger", w.Trigger)),
+        ConsumeDrawRedirectMark { ConsumedByDraw: { } drawId } w => Run(s, """
+            update public.spell_casts
+               set cast_inputs = coalesce(cast_inputs, '{}'::jsonb)
+                                 || jsonb_build_object('consumed_by_draw', @draw, 'draw_redirect_outcome', @outcome::text)
+             where id = @cast
+            """, ct, ("draw", drawId), ("outcome", w.Outcome), ("cast", w.SourceCastId)),
+        ConsumeDrawRedirectMark w => Run(s, """
+            update public.spell_casts
+               set cast_inputs = coalesce(cast_inputs, '{}'::jsonb)
+                                 || jsonb_build_object(
+                                      'consumed_by_round', @round,
+                                      'consumed_at_layer', @layer,
+                                      'consumed_in_generation', @generation,
+                                      'draw_redirect_outcome', @outcome::text
+                                    )
+             where id = @cast
+            """, ct, ("round", w.ConsumedByRound), ("layer", w.ConsumedAtLayer), ("generation", w.ConsumedInGeneration),
+            ("outcome", w.Outcome), ("cast", w.SourceCastId)),
         // Casting (#555).
         ReturnCardToDeck w => Run(s,
             // A test copy (#644) never goes back to the deck: it is parked at test_spent.
@@ -147,19 +181,10 @@ internal static class WritePersister
             values (@window, @poll, @player)
             on conflict (window_id, poll_round, player_id) do nothing
             """, ct, ("window", w.WindowId), ("poll", w.PollRound), ("player", w.PlayerId)),
-        OpenReactionWindow w => Run(s, """
-            with win as (insert into public.spell_reaction_windows (round_id, layer) values (@round, @layer) returning id)
-            update public.spell_casts sc set reaction_window_id = win.id
-              from win
-             where @layer = 0 and sc.round_id = @round
-               and sc.effect_kind in ('forced_reroll', 'roll_pair_transform')
-               and sc.reaction_window_id is null and sc.target_pending = false and sc.negated = false
-            """, ct, ("round", w.RoundId), ("layer", w.Layer)),
-        AttachPreRollForcedRerolls w => Run(s, """
-            update public.spell_casts set reaction_window_id = @window
-             where round_id = @round and effect_kind = 'forced_reroll'
-               and reaction_window_id is null and target_pending = false and negated = false
-            """, ct, ("round", w.RoundId), ("window", w.WindowId)),
+        OpenReactionWindow w => Run(s,
+            "insert into public.spell_reaction_windows (id, round_id, layer) values (@id, @round, @layer)",
+            ct, ("id", w.WindowId), ("round", w.RoundId), ("layer", w.Layer)),
+        AttachCastsToWindow w => AttachCasts(s, w, ct),
         CloseReactionWindow w => Run(s,
             "update public.spell_reaction_windows set status = 'closed', closed_at = now() where id = @window",
             ct, ("window", w.WindowId)),
@@ -188,13 +213,13 @@ internal static class WritePersister
                where id = @instance and held_by_player = @player and location = 'held'
             )
             insert into public.spell_casts (
-              round_id, caster_id, card_instance_id, target_player_id, effect_kind, effect_params, cast_inputs
+              id, round_id, caster_id, card_instance_id, target_player_id, effect_kind, effect_params, cast_inputs
             )
             values (
-              @round, @player, @instance, @player, 'forfeit', '{}'::jsonb,
+              @id, @round, @player, @instance, @player, 'forfeit', '{}'::jsonb,
               jsonb_build_object('compelled_by', @by, 'casting_time', @casting::text, 'reason', @reason::text)
             )
-            """, ct, ("round", w.RoundId), ("player", w.PlayerId), ("instance", w.InstanceId), ("by", w.CompelledBy),
+            """, ct, ("id", w.CastId), ("round", w.RoundId), ("player", w.PlayerId), ("instance", w.InstanceId), ("by", w.CompelledBy),
             ("casting", w.CastingTime), ("reason", w.Reason)),
         // Round Replay scrap (#672): the statements _rr_scrap_round ran, in its order.
         AppendScrappedGeneration w => Run(s, """
@@ -304,6 +329,15 @@ internal static class WritePersister
         cmd.Parameters.AddWithValue("copied_cast_id", (object?)row.CopiedCastId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("generation", row.Generation);
         cmd.Parameters.AddWithValue("source_cast_id", (object?)row.SourceCastId ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task AttachCasts(StoreSession s, AttachCastsToWindow w, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            "update public.spell_casts set reaction_window_id = @window where id = any(@ids)", s.Connection, s.Transaction);
+        cmd.Parameters.AddWithValue("window", w.WindowId);
+        cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = w.CastIds.ToArray() });
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

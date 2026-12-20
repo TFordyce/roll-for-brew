@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Npgsql;
 using RollForBrew.Tests.Harness;
 
 namespace RollForBrew.Tests;
@@ -206,6 +207,64 @@ public class RoundLifecycleHttpTests(ApiHost api) : IClassFixture<ApiHost>
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal(0, await api.Db.Scalar<long>($"select count(*) from public.pending_round_replay where round_id = '{resolved}'"));
+    }
+
+    [Fact]
+    public async Task Start_reloads_snapshot_under_round_lock_so_concurrent_replay_resolution_is_not_overwritten()
+    {
+        var starter = await User("stale-race");
+        var room = await Room(starter);
+        var resolved = await PendingReplay(room, starter, "6 minutes");
+        var tfbInst = Guid.NewGuid();
+        await api.Db.Execute($"""
+            insert into public.spell_deck_instances (id, card_id, location)
+              select '{tfbInst}', id, 'in_deck' from public.spell_cards where name = 'Time for Brew';
+            insert into public.spell_casts (round_id, caster_id, card_instance_id, effect_kind, effect_params)
+              values ('{resolved}', '{starter.PlayerId}', '{tfbInst}', 'round_replay', '{"{}"}');
+            """);
+
+        // Hold the round row lock in a separate transaction so RoundStart loads its initial unlocked
+        // snapshot (seeing the stalled pending replay) and then blocks on LockRound.
+        await using var holderConn = new NpgsqlConnection(api.Db.AdminConnectionString);
+        await holderConn.OpenAsync();
+        await using var holderTx = await holderConn.BeginTransactionAsync();
+        await using (var lockCmd = new NpgsqlCommand($"select id from public.rounds where id = '{resolved}' for update", holderConn, holderTx))
+            await lockCmd.ExecuteScalarAsync();
+
+        var startTask = Send(starter, HttpMethod.Post, "/rounds", new { roomId = room });
+
+        var blocked = false;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            var waiting = await api.Db.Scalar<long>("""
+                select count(*)
+                  from pg_locks l
+                  join pg_stat_activity a on a.pid = l.pid
+                 where a.datname = current_database()
+                   and not l.granted
+                   and a.query ilike '%for update of r%'
+                """);
+            if (waiting > 0) { blocked = true; break; }
+            await Task.Delay(25);
+        }
+        Assert.True(blocked, "Expected RoundStart to block on LockRound");
+
+        // Commit a concurrent replay decision while RoundStart is waiting for the round lock.
+        await using (var commitReplay = new NpgsqlCommand($$"""
+            update public.spell_casts
+               set cast_inputs = coalesce(cast_inputs, '{}'::jsonb) || '{"scrapped": true}'::jsonb
+             where round_id = '{{resolved}}' and effect_kind = 'round_replay';
+            delete from public.pending_round_replay where round_id = '{{resolved}}';
+            """, holderConn, holderTx))
+            await commitReplay.ExecuteNonQueryAsync();
+        await holderTx.CommitAsync();
+
+        var res = await startTask;
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        // RoundStart must have reloaded under the lock and skipped MarkReplayKept, preserving scrapped=true.
+        Assert.Equal("true", await api.Db.Scalar<string>(
+            $"select cast_inputs ->> 'scrapped' from public.spell_casts where round_id = '{resolved}' and effect_kind = 'round_replay'"));
     }
 
     // ---- declare in, withdraw

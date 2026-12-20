@@ -293,7 +293,7 @@ public class RollSubmissionTests
     {
         var d = RollSubmission.Proxy(Snapshot("closed"), Round, "p-b", value);
 
-        Assert.Equal(new RecordCritDraw(Round, "p-b", trigger), d.Writes.Last());
+        Assert.Equal(new InsertPendingSpellDraw(Round, "p-b", trigger), d.Writes.Last());
     }
 
     [Fact]

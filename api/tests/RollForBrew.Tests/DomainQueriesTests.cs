@@ -191,8 +191,8 @@ public class DomainQueriesTests
         Assert.False(Compelled.HasLegalTarget(snap, Round1, "p-a", genieInst.Id, onlyTeaHeistInDeck));
         // SpellCasting.Cast refuses with cast_choice_required.
         var refusal = Assert.Throws<CommandRefusal>(() => SpellCasting.Cast(
-            snap, Round1, "p-a", new RollForBrew.Domain.Commands.HeldCard(genieInst.Id, genieCard.Id),
-            new CastRequest(TargetPlayerId: "p-b", InvokedCardName: "Tea Heist"), onlyTeaHeistInDeck, new NoDiceRoller()));
+            snap with { InDeckCardIds = [.. onlyTeaHeistInDeck] }, Round1, "p-a", new RollForBrew.Domain.Commands.HeldCard(genieInst.Id, genieCard.Id),
+            new CastRequest(TargetPlayerId: "p-b", InvokedCardName: "Tea Heist"), new NoDiceRoller()));
         Assert.Equal("cast_choice_required", refusal.Code);
 
         // With an invokable card in the deck, both agree it is legal.

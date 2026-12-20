@@ -127,6 +127,52 @@ public class RoundAdvanceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal(0L, await SentFor(round));
     }
 
+    [Fact]
+    public async Task Advance_forfeiting_untargetable_compelled_reaction_persists_matching_source_cast_id_in_resolution_trace()
+    {
+        var p1 = await api.Db.AddUser("g-forfeit-1");
+        var p2 = await api.Db.AddUser("g-forfeit-2");
+        var room = Guid.NewGuid();
+        var round = Guid.NewGuid();
+        var bmInst = Guid.NewGuid();
+        var rxInst = Guid.NewGuid();
+        var bmCast = Guid.NewGuid();
+        await api.Db.Execute($$"""
+            insert into public.rooms (id, date) values ('{{room}}', '{{DateTime.UtcNow.AddDays(Random.Shared.Next(1, 100000)):yyyy-MM-dd}}');
+            insert into public.room_players (room_id, player_id, modifier) values ('{{room}}', '{{p1.PlayerId}}', 0), ('{{room}}', '{{p2.PlayerId}}', 0);
+            insert into public.rounds (id, room_id, started_by, status, started_at, closed_at) values
+              ('{{round}}', '{{room}}', '{{p1.PlayerId}}', 'closed', now() - interval '2 minutes', now() - interval '1 minute');
+            insert into public.round_participants (round_id, player_id) values ('{{round}}', '{{p1.PlayerId}}'), ('{{round}}', '{{p2.PlayerId}}');
+            insert into public.rolls (round_id, player_id, layer, value, input_mode, modifier_snapshot) values
+              ('{{round}}', '{{p1.PlayerId}}', 0, 17, 'in_app', 0), ('{{round}}', '{{p2.PlayerId}}', 0, 6, 'in_app', 0);
+            insert into public.spell_deck_instances (id, card_id, location, held_by_player)
+              select '{{bmInst}}', id, 'in_deck', null from public.spell_cards where name = 'Brewmageddon';
+            insert into public.spell_deck_instances (id, card_id, location, held_by_player)
+              select '{{rxInst}}', id, 'held', '{{p1.PlayerId}}' from public.spell_cards where name = 'Tannin Tantrum';
+            insert into public.spell_casts (id, round_id, caster_id, card_instance_id, effect_kind, effect_params, target_role, cast_inputs)
+              values ('{{bmCast}}', '{{round}}', '{{p1.PlayerId}}', '{{bmInst}}', 'compel_cast', '{}'::jsonb, 'TABLE',
+                      jsonb_build_object('compelled', jsonb_build_array(jsonb_build_object(
+                        'player_id', '{{p1.PlayerId}}', 'card_instance_id', '{{rxInst}}', 'casting_time', 'R'))));
+            """);
+
+        var res = await api.Client(api.Token(p1)).PostAsync($"/rounds/{round}/advance", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var payload = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("windowOpened", payload.GetProperty("outcome").GetString());
+        Assert.True(payload.GetProperty("window_closed").GetBoolean());
+        Assert.Equal(p2.PlayerId, payload.GetProperty("finalization").GetProperty("brewer_id").GetString());
+
+        var persistedForfeitId = await api.Db.Scalar<Guid>(
+            $"select id from public.spell_casts where round_id = '{round}' and effect_kind = 'forfeit'");
+        Assert.NotEqual(Guid.Empty, persistedForfeitId);
+
+        var traceJson = await api.Db.Scalar<string>($"select resolution_trace::text from public.rounds where id = '{round}'");
+        Assert.NotNull(traceJson);
+        var trace = JsonDocument.Parse(traceJson!).RootElement;
+        var forfeitStep = Assert.Single(trace.EnumerateArray(), e => e.GetProperty("display_kind").GetString() == "forfeit");
+        Assert.Equal(persistedForfeitId, forfeitStep.GetProperty("source_cast").GetProperty("cast_id").GetGuid());
+    }
+
     private Task<long> RoomVersion(Guid round) =>
         api.Db.Scalar<long>($"select rm.version from public.rooms rm join public.rounds r on r.room_id = rm.id where r.id = '{round}'");
 
