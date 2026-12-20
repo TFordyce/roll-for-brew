@@ -1,27 +1,18 @@
 "use client";
 
-import { useRoomRefresh } from "@/lib/room/roomViewContext";
-import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
 import { firstNameOrFallback } from "@/lib/game/displayName";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { confirmRoundReplayAction, declineRoundReplayAction } from "@/app/rounds/actions";
 
 export function RoundReplayPrompt({
-  roomId,
   roundId,
   isCaster,
   casterDisplayName,
 }: {
-  roomId: string;
   roundId: string;
   isCaster: boolean;
   casterDisplayName: string | null;
 }) {
-  const refresh = useRoomRefresh();
-
-  useRoomChannel(roomId, roundId, {
-    "room-changed": () => refresh(),
-  });
 
   if (!isCaster) {
     const who = firstNameOrFallback(casterDisplayName, "the caster");

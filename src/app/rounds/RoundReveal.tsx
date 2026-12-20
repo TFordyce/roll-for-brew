@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRoomRefresh } from "@/lib/room/roomViewContext";
+import { useRoomAnimationEvents, useRoomRefresh, useRoomView } from "@/lib/room/RoomViewProvider";
 import { browserApi } from "@/lib/api/browser";
 import { type LayerRollsRevealedPayload, type RoundRevealedPayload } from "@/lib/supabase/realtime";
-import { useRoomChannel } from "@/lib/supabase/useRoomChannel";
 import { firstNameOrFallback } from "@/lib/game/displayName";
 import { getRoundRecap, type RoundRecapData } from "@/lib/api/roundRecap";
 import { buildRerollChain, buildRoundRecap } from "@/lib/game/roundRecap";
@@ -34,7 +33,6 @@ export function RoundReveal({
   selfPlayerId,
   ownRoll,
   ownDiscardedRoll = null,
-  hasOpenReactionWindow,
   die,
   onLayerZeroRolls,
   onRevealed,
@@ -46,21 +44,21 @@ export function RoundReveal({
   selfPlayerId: string;
   ownRoll: number | null;
   ownDiscardedRoll?: number | null;
-  hasOpenReactionWindow: boolean;
   die: DiceRevealController;
   /** Every layer-0 roll the moment it is revealed, for the dice table. */
   onLayerZeroRolls?: (rolls: LayerRollsRevealedPayload["rolls"]) => void;
   onRevealed?: (reveal: HeldReveal) => void;
   onResultsDone?: () => void;
 }) {
+  const view = useRoomView();
   const refresh = useRoomRefresh();
-  const [rolls, setRolls] = useState<LayerRollsRevealedPayload["rolls"] | null>(null);
-  const [brewerId, setBrewerId] = useState<string | null>(null);
+  const [broadcastRolls, setBroadcastRolls] = useState<LayerRollsRevealedPayload["rolls"] | null>(null);
+  const [broadcastBrewerId, setBroadcastBrewerId] = useState<string | null>(null);
   const [showKettleModal, setShowKettleModal] = useState(false);
   const [recap, setRecap] = useState<RoundRecapData | null>(null);
-  const [recapRefreshToken, setRecapRefreshToken] = useState(0);
-  const bumpRecap = () => setRecapRefreshToken((t) => t + 1);
   const resultsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const kettleShownRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
 
   const clearResultsTimeout = useCallback(() => {
     if (resultsTimeoutRef.current !== null) {
@@ -75,11 +73,12 @@ export function RoundReveal({
   }
 
   useEffect(() => {
-    setRolls(null);
-    setBrewerId(null);
+    setBroadcastRolls(null);
+    setBroadcastBrewerId(null);
     setShowKettleModal(false);
     setRecap(null);
-    setRecapRefreshToken(0);
+    kettleShownRef.current = null;
+    generationRef.current = 0;
     clearResultsTimeout();
     return clearResultsTimeout;
   }, [roomId, roundId, clearResultsTimeout]);
@@ -88,39 +87,56 @@ export function RoundReveal({
     let cancelled = false;
     getRoundRecap(browserApi(), roundId)
       .then((data) => {
-        if (!cancelled) setRecap(data);
+        if (cancelled) return;
+        setRecap(data);
+        if (!data) return;
+
+        // Round replay keeps the same roundId and status='closed' while incrementing
+        // replay_generation and clearing rolls. Reset ephemeral gen-N broadcast state
+        // whenever a new unresolved generation starts or recap reports no layer-0 rolls.
+        const nextGeneration = data.scrappedGenerations.length;
+        const hasLayerZeroRolls = data.layers.some((l) => l.layer === 0 && l.rolls.length > 0);
+        if (nextGeneration !== generationRef.current) {
+          generationRef.current = nextGeneration;
+          if (!data.resolved) {
+            setBroadcastRolls(null);
+            setBroadcastBrewerId(null);
+            setShowKettleModal(false);
+            kettleShownRef.current = null;
+            clearResultsTimeout();
+          }
+        } else if (!data.resolved && !hasLayerZeroRolls) {
+          setBroadcastRolls(null);
+          setBroadcastBrewerId(null);
+        }
       })
-      .catch(() => {
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [roomId, roundId, recapRefreshToken]);
+  }, [roundId, view.version, clearResultsTimeout]);
 
   function handleLayerZeroRolls(revealedRolls: LayerRollsRevealedPayload["rolls"]) {
-    setRolls(revealedRolls);
+    setBroadcastRolls(revealedRolls);
     onLayerZeroRolls?.(revealedRolls);
     const ownRollRevealed = revealedRolls.find((r) => r.playerId === selfPlayerId);
     if (ownRollRevealed) die.rollResolved(ownRollRevealed.value, ownRollRevealed.discardedValue);
   }
 
-  useRoomChannel(roomId, roundId, {
+  useRoomAnimationEvents(roundId, {
     "layer-rolls-revealed": (payload) => {
       if (payload.layer === 0) handleLayerZeroRolls(payload.rolls);
-      bumpRecap();
     },
     "round-revealed": (payload: RoundRevealedPayload) => {
       if (payload.layer === 0) handleLayerZeroRolls(payload.rolls);
-      bumpRecap();
-      setBrewerId(payload.brewerId);
+      setBroadcastBrewerId(payload.brewerId);
       onRevealed?.({ roundId, participants });
-      setShowKettleModal(payload.brewerId === selfPlayerId);
+      const revealKey = `${roundId}:${generationRef.current}`;
+      if (payload.brewerId === selfPlayerId && kettleShownRef.current !== revealKey) {
+        kettleShownRef.current = revealKey;
+        setShowKettleModal(true);
+      }
       startResultsTimeout();
-    },
-    "layer-tied": () => refresh(),
-    "room-changed": () => {
-      bumpRecap();
-      if (!hasOpenReactionWindow) refresh();
     },
   });
 
@@ -129,10 +145,16 @@ export function RoundReveal({
     startResultsTimeout();
   }
 
-  const revealedValueByPlayerId = new Map(rolls?.map((r) => [r.playerId, r.value]) ?? []);
-  const discardedValueByPlayerId = new Map(rolls?.map((r) => [r.playerId, r.discardedValue]) ?? []);
-  const enteredByAdminByPlayerId = new Map(rolls?.map((r) => [r.playerId, r.enteredByAdmin]) ?? []);
-  const brewer = participants.find((p) => p.playerId === brewerId);
+  const recapLayerZeroRolls = recap?.layers.find((l) => l.layer === 0)?.rolls;
+  const effectiveRolls =
+    recapLayerZeroRolls && recapLayerZeroRolls.length > 0 ? recapLayerZeroRolls : broadcastRolls;
+  const historyBrewerId = view.room.history.find((h) => h.roundId === roundId)?.brewerId ?? null;
+  const effectiveBrewerId = historyBrewerId ?? broadcastBrewerId;
+
+  const revealedValueByPlayerId = new Map(effectiveRolls?.map((r) => [r.playerId, r.value]) ?? []);
+  const discardedValueByPlayerId = new Map(effectiveRolls?.map((r) => [r.playerId, r.discardedValue]) ?? []);
+  const enteredByAdminByPlayerId = new Map(effectiveRolls?.map((r) => [r.playerId, r.enteredByAdmin]) ?? []);
+  const brewer = participants.find((p) => p.playerId === effectiveBrewerId);
   const firstNameByPlayerId = new Map(
     participants.map((p) => [p.playerId, firstNameOrFallback(p.displayName, p.email)]),
   );
@@ -203,7 +225,7 @@ export function RoundReveal({
               discardedValueByPlayerId.get(p.playerId) ??
               (p.playerId === selfPlayerId ? ownDiscardedRoll : null);
             const enteredByAdmin = enteredByAdminByPlayerId.get(p.playerId) ?? false;
-            const isBrewer = brewerId === p.playerId && !provisional;
+            const isBrewer = effectiveBrewerId === p.playerId && !provisional;
             const rerollChain = recap
               ? buildRerollChain(p.playerId, recap.layers, recap.layerParticipants)
               : [];
