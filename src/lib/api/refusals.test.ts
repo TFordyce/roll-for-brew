@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client";
 import {
   allocateCardFailure,
   backfillFailureMessage,
+  DEFAULT_DECLARATION_ERROR,
+  DEFAULT_SPELL_CAST_ERROR,
+  declarationActionError,
+  declarationFailureMessage,
   deleteAdjustmentFailureMessage,
   deleteRoundFailureMessage,
   isCardNotInDeckError,
@@ -11,6 +15,10 @@ import {
   isSkipVoteRefusedError,
   isStaleRoundError,
   logAdjustmentFailureMessage,
+  resolveDeclarationError,
+  resolveSpellCastError,
+  spellCastActionError,
+  spellCastFailureMessage,
   whitelistFailureMessage,
 } from "./refusals";
 import { splitEmails } from "./types";
@@ -117,6 +125,12 @@ describe("round & order refusal predicates", () => {
     "round_not_open_for_declarations",
     "round_closed_for_late_declare",
     "round_closed_for_proxy_roll",
+    "no_pending_swap_decision",
+    "no_pending_spell_draw",
+    "replay_decision_state",
+    "no_pending_spell_die",
+    "cast_not_awaiting_target",
+    "no_revolt_pick_outstanding",
   ])("isStaleRoundError treats %s as a lost race", (code) => {
     expect(isStaleRoundError(new ApiError("/x", 409, code))).toBe(true);
   });
@@ -134,5 +148,91 @@ describe("round & order refusal predicates", () => {
     expect(isSkipVoteRefusedError(new ApiError("/x", 409, "skip_vote_too_early"))).toBe(true);
     expect(isSkipVoteRefusedError(new ApiError("/x", 409, "skip_vote_not_allowed"))).toBe(true);
     expect(isRoundAlreadyActiveError(new ApiError("/x", 409, "round_already_active"))).toBe(true);
+  });
+});
+
+describe("declaration & spell cast refusal formatting", () => {
+  it("maps declaration refusal codes to user-facing sentences regardless of raw API detail", () => {
+    expect(
+      declarationFailureMessage(
+        new ApiError("/rounds/r1/declaration", 403, "not_present_in_room", "caller is not present in this round's room"),
+      ),
+    ).toBe("You are not present in this round's room.");
+    expect(
+      declarationFailureMessage(
+        new ApiError("/rounds/r1/declaration", 422, "starter_cannot_withdraw", "the round starter cannot withdraw their own declaration"),
+      ),
+    ).toBe("The round starter cannot withdraw their own declaration.");
+  });
+
+  it("maps fixed spell cast refusal codes cleanly by code", () => {
+    expect(
+      spellCastFailureMessage(new ApiError("/rounds/r1/casts", 409, "no_held_card", "cast_spell_card: caller is not holding a card")),
+    ).toBe("You are not holding a card.");
+    expect(
+      spellCastFailureMessage(new ApiError("/rounds/r1/casts", 422, "heist_target_empty_hand")),
+    ).toBe("That player is not holding a card to steal.");
+  });
+
+  it("formats detail-bearing spell refusal codes and strips known command prefixes", () => {
+    expect(
+      spellCastFailureMessage(
+        new ApiError(
+          "/rounds/r1/casts/c1/die",
+          400,
+          "die_value_out_of_range",
+          "resolve_pending_spell_die_manual: value must be between 1 and 6",
+        ),
+      ),
+    ).toBe("Value must be between 1 and 6.");
+    expect(
+      spellCastFailureMessage(
+        new ApiError(
+          "/rounds/r1/casts",
+          422,
+          "invalid_cast_target",
+          "cast_spell_card: Stir the Pot requires exactly two chosen players",
+        ),
+      ),
+    ).toBe("Stir the Pot requires exactly two chosen players.");
+    expect(
+      spellCastFailureMessage(new ApiError("/rounds/r1/casts/c1/die", 400, "die_value_out_of_range", "")),
+    ).toBe("That total is not possible on these dice.");
+  });
+
+  it("uses user-facing fallbacks instead of leaking raw ApiError status lines", () => {
+    expect(spellCastActionError(new ApiError("/rounds/r1/casts", 500, "internal_error"))).toEqual({
+      status: "error",
+      message: DEFAULT_SPELL_CAST_ERROR,
+    });
+    expect(declarationActionError(new ApiError("/rounds/r1/declaration", 500, "internal_error"))).toEqual({
+      status: "error",
+      message: DEFAULT_DECLARATION_ERROR,
+    });
+    expect(spellCastActionError(null)).toEqual({
+      status: "error",
+      message: DEFAULT_SPELL_CAST_ERROR,
+    });
+    expect(declarationActionError(new Error("boom"))).toEqual({
+      status: "error",
+      message: "boom",
+    });
+  });
+
+  it("resolveSpellCastError and resolveDeclarationError treat stale-round races as quiet refreshes", () => {
+    const onStale = vi.fn();
+    expect(resolveSpellCastError(new ApiError("/x", 409, "no_open_reaction_window"), onStale)).toEqual({ status: "idle" });
+    expect(onStale).toHaveBeenCalledTimes(1);
+
+    onStale.mockReset();
+    expect(resolveDeclarationError(new ApiError("/x", 409, "round_closed_for_late_declare"), onStale)).toEqual({ status: "idle" });
+    expect(onStale).toHaveBeenCalledTimes(1);
+
+    onStale.mockReset();
+    expect(resolveSpellCastError(new ApiError("/x", 422, "not_an_action_card"), onStale)).toEqual({
+      status: "error",
+      message: "Only Action cards can be cast pre-roll.",
+    });
+    expect(onStale).not.toHaveBeenCalled();
   });
 });

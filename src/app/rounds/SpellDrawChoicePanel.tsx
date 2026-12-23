@@ -4,8 +4,8 @@ import { useActionState } from "react";
 import {
   drawPendingSpellCardAction,
   drawPendingSpellCardManualAction,
-  type DrawPendingSpellCardManualState,
 } from "@/app/rounds/actions";
+import type { DrawPendingSpellCardManualState } from "@/app/rounds/roundActionHelpers";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 
