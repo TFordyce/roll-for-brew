@@ -124,6 +124,12 @@ const STALE_ROUND_CODES = new Set([
   "round_not_open_for_declarations",
   "round_closed_for_late_declare",
   "round_closed_for_proxy_roll",
+  "no_pending_swap_decision",
+  "no_pending_spell_draw",
+  "replay_decision_state",
+  "no_pending_spell_die",
+  "cast_not_awaiting_target",
+  "no_revolt_pick_outstanding",
 ]);
 
 export function isStaleRoundError(error: unknown): boolean {
@@ -150,4 +156,143 @@ export function isOrderWindowClosedError(error: unknown): boolean {
     error instanceof ApiError &&
     (error.code === "order_round_not_open" || error.code === "order_window_closed")
   );
+}
+
+// --- Declaration & Spell Action Refusals ---
+
+export type ActionErrorState = { status: "idle" } | { status: "error"; message: string };
+
+export const DEFAULT_SPELL_CAST_ERROR = "Something went wrong casting that card — try again.";
+export const DEFAULT_DECLARATION_ERROR = "Something went wrong with that declaration — try again.";
+
+const DECLARATION_REFUSAL_MESSAGES: Record<string, string> = {
+  not_present_in_room: "You are not present in this round's room.",
+  not_present_in_round_room: "You are not present in this round's room.",
+  starter_cannot_withdraw: "The round starter cannot withdraw their own declaration.",
+  round_not_found: "Round not found.",
+};
+
+const SPELL_CAST_REFUSAL_MESSAGES: Record<string, string> = {
+  round_not_found: "Round not found.",
+  cast_not_found: "Cast not found.",
+  not_round_participant: "You are not a participant in this round.",
+  no_held_card: "You are not holding a card.",
+  not_an_action_card: "Only Action cards can be cast pre-roll.",
+  not_a_reaction_card: "Only Reaction cards can be cast into a reaction window.",
+  target_cast_not_found: "The target cast is not in this round.",
+  not_cast_caster: "Only the caster can set this cast's target.",
+  active_effect_not_found: "Active effect not found.",
+  effect_undispellable: "That effect cannot be dispelled.",
+  active_effect_not_in_room: "That active effect is not in this room.",
+  no_modifier_to_spend: "You have no modifier to spend.",
+  spend_amount_required: "A spend amount is required.",
+  heist_target_empty_hand: "That player is not holding a card to steal.",
+  not_die_target: "Only the affected player can resolve this die.",
+  revolt_picker_not_ready: "Not everyone has rolled yet.",
+  not_revolt_picker: "Only the lowest roller can choose who makes tea.",
+  compelled_cast_required: "A compelled cast must name its target now.",
+  invalid_declared_number: "The declared number must be between 1 and 20.",
+  target_not_castable_pre_roll: "Cards with this target cannot be cast pre-roll yet.",
+  target_not_castable_as_reaction: "Cards with this target cannot be cast as a reaction yet.",
+};
+
+const SPELL_CAST_DETAIL_FALLBACKS: Record<string, string> = {
+  die_value_out_of_range: "That total is not possible on these dice.",
+  invalid_cast_target: "That is not a valid cast target.",
+  cast_choice_required: "A cast choice is required.",
+  invalid_invocation: "That is not a valid invocation.",
+  held_card_cannot_dispel: "Your held card cannot end that effect.",
+  no_courage_token_play: "There is no Courage Token play available.",
+};
+
+const ROUND_COMMAND_PREFIXES = [
+  "cast_spell_card:",
+  "set_spell_cast_target:",
+  "end_active_effect:",
+  "resolve_pending_spell_die_in_app:",
+  "resolve_pending_spell_die_manual:",
+  "set_tea_party_revolt_target:",
+  "spend_courage_token:",
+  "cast_reaction_spell_card:",
+  "declare_in:",
+  "declare_in_late:",
+  "withdraw_declaration:",
+] as const;
+
+function stripKnownCommandPrefix(detail: string): string {
+  const trimmed = detail.trim();
+  for (const prefix of ROUND_COMMAND_PREFIXES) {
+    if (trimmed.startsWith(prefix)) {
+      return trimmed.slice(prefix.length).trim();
+    }
+  }
+  return trimmed;
+}
+
+function formatActionRefusal(
+  error: unknown,
+  fixedMessages: Record<string, string>,
+  detailFallbacks: Record<string, string>,
+  fallback: string,
+): string {
+  if (error instanceof ApiError) {
+    if (error.code && error.code in fixedMessages) {
+      return fixedMessages[error.code]!;
+    }
+    if (error.code && error.code in detailFallbacks) {
+      return formatSentence(stripKnownCommandPrefix(error.detail ?? ""), detailFallbacks[error.code]!);
+    }
+    if (error.detail?.trim()) {
+      return formatSentence(stripKnownCommandPrefix(error.detail), fallback);
+    }
+    return fallback;
+  }
+
+  if (error instanceof Error) {
+    return error.message.trim() || fallback;
+  }
+
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return error.message.trim() || fallback;
+  }
+
+  return fallback;
+}
+
+export function spellCastFailureMessage(error: unknown, fallback = DEFAULT_SPELL_CAST_ERROR): string {
+  return formatActionRefusal(error, SPELL_CAST_REFUSAL_MESSAGES, SPELL_CAST_DETAIL_FALLBACKS, fallback);
+}
+
+export function declarationFailureMessage(error: unknown, fallback = DEFAULT_DECLARATION_ERROR): string {
+  return formatActionRefusal(error, DECLARATION_REFUSAL_MESSAGES, {}, fallback);
+}
+
+export function spellCastActionError(
+  error: unknown,
+  fallback = DEFAULT_SPELL_CAST_ERROR,
+): { status: "error"; message: string } {
+  return { status: "error", message: spellCastFailureMessage(error, fallback) };
+}
+
+export function declarationActionError(
+  error: unknown,
+  fallback = DEFAULT_DECLARATION_ERROR,
+): { status: "error"; message: string } {
+  return { status: "error", message: declarationFailureMessage(error, fallback) };
+}
+
+export function resolveSpellCastError(error: unknown, onStale?: () => void): ActionErrorState {
+  if (isStaleRoundError(error)) {
+    onStale?.();
+    return { status: "idle" };
+  }
+  return spellCastActionError(error);
+}
+
+export function resolveDeclarationError(error: unknown, onStale?: () => void): ActionErrorState {
+  if (isStaleRoundError(error)) {
+    onStale?.();
+    return { status: "idle" };
+  }
+  return declarationActionError(error);
 }

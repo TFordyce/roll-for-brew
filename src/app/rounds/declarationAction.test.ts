@@ -25,7 +25,7 @@ const notPresent = new ApiError(
   "/rounds/r1/declaration/late",
   403,
   "not_present_in_room",
-  "You are not present in this round's room",
+  "caller is not present in this round's room",
 );
 
 describe("declaration actions answer a refusal inline", () => {
@@ -40,7 +40,7 @@ describe("declaration actions answer a refusal inline", () => {
     api.declareInLate.mockRejectedValue(notPresent);
     expect(await declareInLateAction({ status: "idle" }, form())).toEqual({
       status: "error",
-      message: "You are not present in this round's room",
+      message: "You are not present in this round's room.",
     });
     expect(advanceRound).not.toHaveBeenCalled();
   });
@@ -57,11 +57,11 @@ describe("declaration actions answer a refusal inline", () => {
   });
 
   it("shows a refused declare-in or withdraw inline too", async () => {
-    api.declareIn.mockRejectedValue(new ApiError("/x", 403, "not_present_in_room", "You are not present in this round's room"));
+    api.declareIn.mockRejectedValue(new ApiError("/x", 403, "not_present_in_room", "caller is not present in this round's room"));
     api.withdrawDeclaration.mockRejectedValue(new Error("boom"));
     expect(await declareInAction({ status: "idle" }, form())).toEqual({
       status: "error",
-      message: "You are not present in this round's room",
+      message: "You are not present in this round's room.",
     });
     expect(await withdrawDeclarationAction({ status: "idle" }, form())).toEqual({ status: "error", message: "boom" });
   });

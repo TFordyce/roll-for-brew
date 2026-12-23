@@ -1,60 +1,92 @@
 import { revalidatePath } from "next/cache";
-import { ApiError, type ApiClient } from "@/lib/api/client";
-import { isStaleRoundError } from "@/lib/api/refusals";
+import {
+  isStaleRoundError,
+  resolveDeclarationError as resolveDeclarationRefusal,
+  resolveSpellCastError as resolveSpellCastRefusal,
+  type ActionErrorState,
+} from "@/lib/api/refusals";
+import { advanceRound, type AdvanceRoundApi } from "@/app/rounds/advanceRound";
+
+export type SpellCastActionState = ActionErrorState;
+export type DeclarationActionState = ActionErrorState;
+export type DrawPendingSpellCardManualState = ActionErrorState;
+
+export type CritTrigger = "nat1" | "nat20";
 
 export function revalidateRoundSurfaces() {
   revalidatePath("/");
   revalidatePath("/admin/test-room");
 }
 
-export async function maybeRecordPendingSpellDraw(
-  api: Pick<ApiClient, "recordPendingSpellDraw">,
-  value: number,
-  roundId: string,
-) {
-  if (value === 1) await api.recordPendingSpellDraw(roundId, "nat1");
-  else if (value === 20) await api.recordPendingSpellDraw(roundId, "nat20");
+export function critTriggerForRoll(value: number): CritTrigger | null {
+  if (value === 1) return "nat1";
+  if (value === 20) return "nat20";
+  return null;
 }
 
-export async function maybeDrawSpellCardAs(
-  api: Pick<ApiClient, "drawSpellCardAs">,
-  value: number,
-  roundId: string,
-  playerId: string,
-  forcedCardId?: string,
-) {
-  if (value === 1) await api.drawSpellCardAs(roundId, "nat1", playerId, forcedCardId);
-  else if (value === 20) await api.drawSpellCardAs(roundId, "nat20", playerId, forcedCardId);
+export type StaleRoundOutcome<T> = { ok: true; value: T } | { ok: false };
+
+/**
+ * Runs a round mutation and quietly refreshes the room on a lost stale-round race
+ * instead of throwing to the Next.js error boundary.
+ */
+export async function ignoreStaleRound<T>(
+  run: () => Promise<T>,
+  isIgnored: (error: unknown) => boolean = isStaleRoundError,
+  revalidate: () => void = revalidateRoundSurfaces,
+): Promise<StaleRoundOutcome<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    if (!isIgnored(error)) throw error;
+    revalidate();
+    return { ok: false };
+  }
 }
 
-export type SpellCastActionState = { status: "idle" } | { status: "error"; message: string };
+export type RunRollPipelineOptions = {
+  api: AdvanceRoundApi;
+  roundId: string;
+  submit: () => Promise<number>;
+  onCrit: (trigger: CritTrigger) => Promise<unknown>;
+  advance?: typeof advanceRound;
+  revalidate?: () => void;
+};
 
-export function spellCastActionError(
-  error: unknown,
-  fallback = "Something went wrong casting that card — try again.",
-): { status: "error"; message: string } {
-  // The API's refusal carries its sentence in `detail`; `message` is only the status line.
-  const message = error instanceof ApiError ? (error.detail ?? error.message) : (error as { message?: string } | null)?.message;
-  return {
-    status: "error",
-    message: message ? message.replace(/^[a-z_]+: /, "") : fallback,
-  };
+/**
+ * Shared roll -> crit spell draw -> advanceRound -> revalidateRoundSurfaces pipeline
+ * used by player roll actions and Test Room admin roll-as actions.
+ */
+export async function runRollPipeline({
+  api,
+  roundId,
+  submit,
+  onCrit,
+  advance = advanceRound,
+  revalidate = revalidateRoundSurfaces,
+}: RunRollPipelineOptions): Promise<void> {
+  const result = await ignoreStaleRound(submit, isStaleRoundError, revalidate);
+  if (!result.ok) return;
+
+  const trigger = critTriggerForRoll(result.value);
+  if (trigger) await onCrit(trigger);
+  await advance(api, roundId, "layerRolled");
+  revalidate();
+}
+
+export function findCatalogCardByName<T extends { name: string }>(
+  catalog: readonly T[],
+  rawName: string,
+): T | undefined {
+  const normalized = rawName.trim().toLowerCase();
+  if (!normalized) return undefined;
+  return catalog.find((card) => card.name.trim().toLowerCase() === normalized);
 }
 
 export function resolveSpellCastError(error: unknown): SpellCastActionState {
-  if (isStaleRoundError(error)) {
-    revalidateRoundSurfaces();
-    return { status: "idle" };
-  }
-  return spellCastActionError(error);
+  return resolveSpellCastRefusal(error, revalidateRoundSurfaces);
 }
 
-export type DeclarationActionState = SpellCastActionState;
-
 export function resolveDeclarationError(error: unknown): DeclarationActionState {
-  if (isStaleRoundError(error)) {
-    revalidateRoundSurfaces();
-    return { status: "idle" };
-  }
-  return spellCastActionError(error, "Something went wrong with that declaration — try again.");
+  return resolveDeclarationRefusal(error, revalidateRoundSurfaces);
 }
