@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
 using RollForBrew.Domain.Protocols;
@@ -84,7 +83,7 @@ public static class Compelled
             return [];
         var fannedOut = ActiveEffectPersistence.FanOut(state, roundId, instance, dice);
         var stamp = new MergeCastInputs(roundId, instance, player,
-            new JsonObject { ["compelled_by"] = owed.CompelledBy.ToString() }.ToJsonString());
+            DomainJson.ToJson(new CompelledByInputs(owed.CompelledBy)));
         state.Apply(stamp);
         return [.. fannedOut, stamp];
     }
@@ -176,14 +175,14 @@ public static class Compelled
                 .Any(e => !e.IsUndispellable && cards.TryGetValue(e.CardId, out var c) && tiers.Contains(c.Tier));
         }
 
-        if (card.Name == "Stir the Pot") return others >= 2;
+        if (CardCapabilities.RequiresTwoOtherParticipants(card.Name)) return others >= 2;
 
-        if (card.Name == "Tea Heist")
+        if (CardCapabilities.RequiresTargetHoldingCard(card.Name))
             // Only a player holding a card can be robbed.
             return s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId != player && p.ExcludedAt is null
                 && s.DeckInstances.Any(i => i.HeldByPlayer == p.PlayerId && i.Location == "held"));
 
-        if (card.Name == "Genie in the Teapot")
+        if (CardCapabilities.IsGenie(card.Name))
             return s.SpellCards.Any(c => RoundQueries.IsGenieInvokable(s, c, inDeckCardIds));
 
         if (card.Target == "OPPONENT") return others >= 1;

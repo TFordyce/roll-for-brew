@@ -31,22 +31,22 @@ public sealed record CastRequest(
 public static class SpellCasting
 {
     private delegate Guid? CardCastHandler(
-        Caster ctx, string cardName, Guid cardId, string? target, bool pending,
-        IReadOnlyList<string> chosen, int? declaredNumber, IDieRoller dice);
+        CastContext ctx, string cardName, Guid cardId, string? target, IReadOnlyList<string>? chosen);
 
     private static readonly IReadOnlyDictionary<string, CardCastHandler> CardHandlers =
         new Dictionary<string, CardCastHandler>(StringComparer.Ordinal)
         {
-            ["Stir the Pot"] = (c, name, _, target, _, chosen, _, _) => c.PairTransform(name, chosen, target),
-            ["Steaming Mug Bond"] = (c, name, _, target, _, chosen, _, _) => c.PairTransform(name, chosen, target),
-            ["Tea for Two"] = (c, name, _, target, _, chosen, _, _) => c.PairTransform(name, chosen, target),
-            ["Bes-Tea"] = (c, name, _, target, _, _, _, _) => c.ModifierSnapshot(name, target),
-            ["Tea Leaf"] = (c, name, _, target, _, _, _, _) => c.ModifierSnapshot(name, target),
-            ["Spillage"] = (c, name, _, target, _, _, _, _) => c.ModifierSnapshot(name, target),
-            ["Chai-nge of Heart"] = (c, _, _, target, _, _, _, _) => c.ChaingeOfHeart(target),
-            ["Bitter Leech"] = (c, _, cardId, target, _, _, _, _) => c.BitterLeech(target, cardId),
-            ["Tea Heist"] = (c, _, _, target, _, _, _, _) => c.TeaHeist(target),
+            [CardCapabilities.StirThePot] = (c, name, _, target, chosen) => CastPairTransform(c, name, chosen, target),
+            [CardCapabilities.SteamingMugBond] = (c, name, _, target, chosen) => CastPairTransform(c, name, chosen, target),
+            [CardCapabilities.TeaForTwo] = (c, name, _, target, chosen) => CastPairTransform(c, name, chosen, target),
+            [CardCapabilities.BesTea] = (c, name, _, target, _) => CastModifierSnapshot(c, name, target),
+            [CardCapabilities.TeaLeaf] = (c, name, _, target, _) => CastModifierSnapshot(c, name, target),
+            [CardCapabilities.Spillage] = (c, name, _, target, _) => CastModifierSnapshot(c, name, target),
+            [CardCapabilities.ChaingeOfHeart] = (c, _, _, target, _) => CastChaingeOfHeart(c, target),
+            [CardCapabilities.BitterLeech] = (c, _, cardId, target, _) => CastBitterLeech(c, target, cardId),
+            [CardCapabilities.TeaHeist] = (c, _, _, target, _) => CastTeaHeist(c, target),
         };
+
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
     /// <summary>cast_spell_card: arm the caller's held Action card. The result is the first cast
@@ -57,83 +57,46 @@ public static class SpellCasting
     {
         var round = s?.Rounds.FirstOrDefault(r => r.Id == roundId)
             ?? throw Refusals.RoundNotFound.Exception("cast_spell_card: round not found");
-        var c = new Caster(s!, round, player, newId ?? Guid.NewGuid);
 
         var compelled = round.Status == "closed" && Compelled.OwesCompelledAction(s!, roundId, player);
         if (round.Status != "open" && !compelled)
             throw Refusals.RoundNotOpenForCasting.Exception("cast_spell_card: round is not open for pre-roll casting");
-        if (!c.IsParticipant(player))
+        if (!IsParticipant(s!, roundId, player))
             throw Refusals.NotRoundParticipant.Exception("cast_spell_card: caller is not a participant in this round");
         if (held is null)
             throw Refusals.NoHeldCard.Exception("cast_spell_card: caller is not holding a card");
 
-        var card = c.Card(held.CardId);
+        var card = s!.SpellCards.First(sc => sc.Id == held.CardId);
         if (card.CastingTime != "A")
             throw Refusals.NotAnActionCard.Exception("cast_spell_card: only Action cards can be cast pre-roll");
-        c.Instance = held.InstanceId;
 
         var cardId = card.Id;
         var stamp = card.Target;
-        var isGenie = card.Name == "Genie in the Teapot";
+        var isGenie = CardCapabilities.IsGenie(card.Name);
         if (isGenie)
         {
-            var named = GenieTarget(s!, req, s!.InDeck.ToHashSet());
+            var named = GenieTarget(s, req, s.InDeck.ToHashSet());
             cardId = named.Id;
             stamp = named.Target;
         }
 
-        var target = req.TargetPlayerId;
-        var pending = false;
-        var chosen = req.ChosenPlayerIds is { Count: > 0 } ch ? ch : null;
-        switch (stamp)
-        {
-            case "SELF":
-                if (target is not null && target != player)
-                    throw Target("cast_spell_card: this card can only target yourself");
-                target = player;
-                break;
-            case "OPPONENT" or "PLAYER":
-                if (target is null) pending = true;
-                else
-                {
-                    if (stamp == "OPPONENT" && target == player) throw Target("cast_spell_card: this card cannot target yourself");
-                    if (!c.IsParticipant(target)) throw Target("cast_spell_card: target is not a participant in this round");
-                }
-                break;
-            case "CHOSEN_PLAYERS":
-                if (chosen is null) throw Target("cast_spell_card: this card requires at least one chosen player");
-                if (chosen.Distinct().Count() != chosen.Count) throw Target("cast_spell_card: chosen players must be distinct");
-                if (chosen.Any(p => !c.IsParticipant(p))) throw Target("cast_spell_card: chosen player is not a participant in this round");
-                break;
-            case "TABLE" or "WILD":
-                target = null;
-                break;
-            default:
-                throw Refusals.TargetNotCastablePreRoll.Exception($"cast_spell_card: {stamp} -targeted cards cannot be cast pre-roll yet");
-        }
+        var (target, pending, chosen) = ResolveCastTarget(s, roundId, player, stamp, req, compelled);
 
-        // Brewmageddon's Compelled Cast step: every participant is known, so the target is named now.
-        if (compelled)
-        {
-            if (pending || (stamp == "WILD" && req.TargetPlayerId is null))
-                throw Refusals.CompelledCastRequired.Exception("cast_spell_card: a compelled cast must name its target now");
-            if (stamp == "WILD" && !c.IsParticipant(req.TargetPlayerId!))
-                throw Target("cast_spell_card: target is not a participant in this round");
-        }
-
-        c.Writes.Add(new ReturnCardToDeck(held.InstanceId));
+        var writes = new List<Write> { new ReturnCardToDeck(held.InstanceId) };
+        var writer = new CastWriter(writes, roundId, player, held.InstanceId, s.DbNow, newId: newId);
+        var ctx = new CastContext(s, round, player, writes, writer);
 
         Guid? castId = CardHandlers.TryGetValue(card.Name, out var handler)
-            ? handler(c, card.Name, cardId, target, pending, chosen, req.DeclaredNumber, dice)
+            ? handler(ctx, card.Name, cardId, target, chosen)
             : stamp == "WILD"
-                ? c.WildBrewSurge(dice, req.TargetPlayerId)
-                : c.EffectRows(cardId, target, pending, chosen, req.DeclaredNumber, dice);
+                ? CastWildBrewSurge(ctx, dice, req.TargetPlayerId)
+                : CastEffectRows(ctx, cardId, target, pending, chosen, req.DeclaredNumber, dice);
 
         if (isGenie)
-            c.Writes.Add(new MergeCastInputs(roundId, held.InstanceId, player,
-                new JsonObject { ["invoked_card"] = req.InvokedCardName }.ToJsonString()));
-        c.FinishCompelled(dice);
-        return new Decision<Guid?>(c.Writes, Changed, castId);
+            writes.Add(new MergeCastInputs(roundId, held.InstanceId, player,
+                DomainJson.ToJson(new InvokedCardInputs(req.InvokedCardName!))));
+        writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice));
+        return new Decision<Guid?>(writes, Changed, castId);
     }
 
     /// <summary>set_spell_cast_target: the caster names a deferred target once the round closes.</summary>
@@ -143,7 +106,7 @@ public static class SpellCasting
             ?? throw Refusals.CastNotFound.Exception("set_spell_cast_target: cast not found");
         if (cast.CasterId != player)
             throw Refusals.NotCastCaster.Exception("set_spell_cast_target: only the caster can set this cast's target");
-        if (!cast.TargetPending || cast.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS")
+        if (!cast.TargetPending || CastEffectHelpers.IsTableRole(cast.TargetRole))
             throw Refusals.CastNotAwaitingTarget.Exception("set_spell_cast_target: this cast is not awaiting a target");
         var round = s!.Rounds.First(r => r.Id == roundId);
         if (round.Status != "closed")
@@ -153,7 +116,7 @@ public static class SpellCasting
         var stamp = s.SpellCards.First(sc => sc.Id == cardId).Target;
         if (stamp == "OPPONENT" && targetPlayerId == player)
             throw Target("set_spell_cast_target: this card cannot target yourself");
-        if (!s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == targetPlayerId))
+        if (!IsParticipant(s, roundId, targetPlayerId))
             throw Target("set_spell_cast_target: target is not a participant in this round");
 
         var writes = new List<Write> { new SetCastTarget(castId, targetPlayerId) };
@@ -161,7 +124,7 @@ public static class SpellCasting
         if (s.Windows.FirstOrDefault(w => w.RoundId == roundId && w.Layer == 0 && w.Status == "open") is { } window)
         {
             var attachIds = afterTarget.SpellCasts
-                .Where(c => c.RoundId == roundId && c.EffectKind == "forced_reroll"
+                .Where(c => c.RoundId == roundId && c.EffectKind == EffectKind.ForcedReroll.ToWire()
                     && c.ReactionWindowId is null && !c.TargetPending && !c.Negated)
                 .Select(c => c.Id)
                 .ToList();
@@ -191,7 +154,7 @@ public static class SpellCasting
         var rows = s.SpellCardEffects.Where(e => e.CardId == held.CardId).ToList();
         var effectRow = rows.Count == 1 ? rows[0] : null;
         // SQL compared a null kind with <> and so let it through, to fail on its tier below.
-        if (effectRow is not null && effectRow.EffectKind != "dispel")
+        if (effectRow is not null && effectRow.EffectKind != EffectKind.Dispel.ToWire())
             throw Refusals.HeldCardCannotDispel.Exception("end_active_effect: held card cannot end active effects");
         if (card.CastingTime != "A")
             throw Refusals.NotAnActionCard.Exception("end_active_effect: only Action cards can be cast pre-roll");
@@ -211,14 +174,19 @@ public static class SpellCasting
         var writes = new List<Write>
         {
             new ReturnCardToDeck(held.InstanceId),
-            new InsertSpellCast(new SpellCastRow(
-                Guid.NewGuid(), roundId, player, held.InstanceId, effect.TargetPlayerId, false, EffectKind.Dispel.ToWire(),
-                DomainJson.ToElement(new JsonObject { ["ended_effect_id"] = effectId.ToString() }), null, s.DbNow, null, false, 0,
-                null, null, null, null, null, 0, null)),
+            CastWriter.CreateInsert(
+                roundId, player, held.InstanceId, s.DbNow, EffectKind.Dispel,
+                targetPlayerId: effect.TargetPlayerId,
+                effectParams: DomainJson.ToElement(new DispelEffectParams(effectId))),
         };
         writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice ?? new RandomDieRoller()));
         return new Decision<bool>(writes, Changed, true);
     }
+
+    /// <summary>_rr_ward_block_marker (#344): the cast_inputs stamp on a ward-blocked transfer or
+    /// snapshot cast, which the resolver's Pre-pass renders as one <c>warded</c> step.</summary>
+    public static JsonObject WardBlockMarker(Guid wardCastId, string wardCardName, string wardTarget, int before, int after) =>
+        DomainJson.ToJsonObject(new WardBlockMarker(wardCastId, wardCardName, wardTarget, before, after));
 
     /// <summary>Genie in the Teapot names any other non-Epic Action card whose instance is in the
     /// deck; its effect resolves as if played, and the named instance stays where it is.</summary>
@@ -235,272 +203,401 @@ public static class SpellCasting
         return named;
     }
 
+    private static (string? Target, bool Pending, IReadOnlyList<string>? Chosen) ResolveCastTarget(
+        RoundSnapshot s, Guid roundId, string player, string stamp, CastRequest req, bool compelled)
+    {
+        var target = req.TargetPlayerId;
+        var pending = false;
+        var chosen = req.ChosenPlayerIds is { Count: > 0 } ch ? ch : null;
+        switch (stamp)
+        {
+            case "SELF":
+                if (target is not null && target != player)
+                    throw Target("cast_spell_card: this card can only target yourself");
+                target = player;
+                break;
+            case "OPPONENT" or "PLAYER":
+                if (target is null) pending = true;
+                else
+                {
+                    if (stamp == "OPPONENT" && target == player) throw Target("cast_spell_card: this card cannot target yourself");
+                    if (!IsParticipant(s, roundId, target)) throw Target("cast_spell_card: target is not a participant in this round");
+                }
+                break;
+            case "CHOSEN_PLAYERS":
+                if (chosen is null) throw Target("cast_spell_card: this card requires at least one chosen player");
+                if (chosen.Distinct().Count() != chosen.Count) throw Target("cast_spell_card: chosen players must be distinct");
+                if (chosen.Any(p => !IsParticipant(s, roundId, p))) throw Target("cast_spell_card: chosen player is not a participant in this round");
+                break;
+            case "TABLE" or "WILD":
+                target = null;
+                break;
+            default:
+                throw Refusals.TargetNotCastablePreRoll.Exception($"cast_spell_card: {stamp} -targeted cards cannot be cast pre-roll yet");
+        }
+
+        // Brewmageddon's Compelled Cast step: every participant is known, so the target is named now.
+        if (compelled)
+        {
+            if (pending || (stamp == "WILD" && req.TargetPlayerId is null))
+                throw Refusals.CompelledCastRequired.Exception("cast_spell_card: a compelled cast must name its target now");
+            if (stamp == "WILD" && !IsParticipant(s, roundId, req.TargetPlayerId!))
+                throw Target("cast_spell_card: target is not a participant in this round");
+        }
+
+        return (target, pending, chosen);
+    }
+
+    /// <summary>#318: Stir the Pot swaps two other players' d20s; Steaming Mug Bond (min) and
+    /// Tea for Two (max) link the caster with an explicit target.</summary>
+    private static Guid CastPairTransform(CastContext ctx, string name, IReadOnlyList<string>? chosen, string? target)
+    {
+        var op = CardCapabilities.PairTransformOp(name)!;
+        if (CardCapabilities.IsStirThePot(name))
+        {
+            if (chosen?.Count != 2) throw Target("cast_spell_card: Stir the Pot requires exactly two chosen players");
+            if (chosen[0] == chosen[1]) throw Target("cast_spell_card: chosen players must be distinct");
+            if (chosen.Contains(ctx.Player)) throw Target("cast_spell_card: Stir the Pot cannot choose yourself");
+            if (chosen.Any(p => !ctx.IsParticipant(p))) throw Target("cast_spell_card: chosen player is not a participant in this round");
+            return ctx.Writer.Emit(
+                EffectKind.RollPairTransform,
+                effectParams: DomainJson.ToElement(new PairTransformParams(op)),
+                castInputs: DomainJson.ToElement(new PairTransformInputs([chosen[0], chosen[1]])),
+                targetRole: "TABLE");
+        }
+        if (target is null) throw Target($"cast_spell_card: {name} requires an explicit target");
+        if (target == ctx.Player) throw Target("cast_spell_card: this card cannot target yourself");
+        return ctx.Writer.Emit(
+            EffectKind.RollPairTransform,
+            targetPlayerId: target,
+            effectParams: DomainJson.ToElement(new PairTransformParams(op)),
+            castInputs: DomainJson.ToElement(new PairTransformInputs([ctx.Player, target])),
+            targetRole: "TARGET");
+    }
+
+    /// <summary>#343: round-scoped modifier snapshots, with #344's ward blocks. A blocked cast
+    /// still spends the card; its rows go in negated with the block marker.</summary>
+    private static Guid CastModifierSnapshot(CastContext ctx, string name, string? target)
+    {
+        if (target is null) throw Target("cast_spell_card: this card requires a target chosen at cast time");
+        var tm = ctx.StoredModifier(target) ?? 0;
+
+        if (name == CardCapabilities.BesTea)
+        {
+            var ward = WardRules.FindBlockCopy(ctx.Snapshot, ctx.Round.Id, target);
+            var marker = ward is { } w
+                ? new WardBlockMarker(w.CastId, w.CardName, target, ctx.StoredModifier(ctx.Player) ?? 0, tm)
+                : null;
+            return ctx.Writer.Emit(
+                EffectKind.SetModifier,
+                targetPlayerId: ctx.Player,
+                effectParams: DomainJson.ToElement(new SetModifierParams(tm)),
+                castInputs: DomainJson.ToElement(new SourceModifierInputs(tm).WithWardBlock(marker)),
+                targetRole: "CASTER",
+                negated: ward is not null);
+        }
+
+        var isTeaLeaf = name == CardCapabilities.TeaLeaf;
+        var steal = isTeaLeaf ? tm : (int)Math.Floor(tm / 2.0);
+        var gate = steal > 0 ? ctx.FindNegativeModifierWard(target) : null;
+        var blockMarker = gate is { } g
+            ? new WardBlockMarker(g.CastId, g.CardName, target, tm, isTeaLeaf ? 0 : tm - steal)
+            : null;
+        var blocked = gate is not null;
+        var targetInputs = DomainJson.ToElement(new StolenModifierInputs(steal).WithWardBlock(blockMarker));
+        var casterInputs = DomainJson.ToElement(new StolenModifierInputs(steal));
+
+        var first = isTeaLeaf
+            ? ctx.Writer.Emit(
+                EffectKind.SetModifier,
+                targetPlayerId: target,
+                effectParams: DomainJson.ToElement(new SetModifierParams(0)),
+                castInputs: targetInputs,
+                targetRole: "TARGET",
+                negated: blocked)
+            : ctx.Writer.Emit(
+                EffectKind.FlatModifier,
+                targetPlayerId: target,
+                effectParams: DomainJson.ToElement(new DeltaModifierParams(-steal)),
+                castInputs: targetInputs,
+                targetRole: "TARGET",
+                negated: blocked);
+
+        ctx.Writer.Emit(
+            EffectKind.FlatModifier,
+            targetPlayerId: ctx.Player,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(steal)),
+            castInputs: casterInputs,
+            targetRole: "CASTER",
+            negated: blocked);
+        return first;
+    }
+
+    /// <summary>#342: the caster's and target's modifiers swap for the rest of the day, unless
+    /// the losing side holds a negative modifier ward (#344).</summary>
+    private static Guid CastChaingeOfHeart(CastContext ctx, string? target)
+    {
+        if (target is null) throw Target("cast_spell_card: Chai-nge of Heart requires an explicit target");
+        var cm = ctx.StoredModifier(ctx.Player) ?? 0;
+        var tm = ctx.StoredModifier(target) ?? 0;
+        (string Loser, int Before, int After)? loss = tm < cm ? (ctx.Player, cm, tm) : cm < tm ? (target, tm, cm) : null;
+        var gate = loss is { } l ? ctx.FindNegativeModifierWard(l.Loser) : null;
+        var marker = gate is { } g && loss is { } lo
+            ? new WardBlockMarker(g.CastId, g.CardName, lo.Loser, lo.Before, lo.After)
+            : null;
+
+        var baseInputs = new ModifierSwapInputs(cm, tm);
+        var blocked = gate is not null;
+
+        var first = ctx.Writer.Emit(
+            EffectKind.PersistentModifierTransfer,
+            targetPlayerId: ctx.Player,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(tm - cm)),
+            castInputs: DomainJson.ToElement(baseInputs.WithWardBlock(marker)),
+            negated: blocked);
+        ctx.Writer.Emit(
+            EffectKind.PersistentModifierTransfer,
+            targetPlayerId: target,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(cm - tm)),
+            castInputs: DomainJson.ToElement(baseInputs),
+            negated: blocked,
+            sourceCastId: first);
+        return first;
+    }
+
+    /// <summary>#342: one anchor cast plus an active effect; the resolver projects the drain each live round.</summary>
+    private static Guid CastBitterLeech(CastContext ctx, string? target, Guid cardId)
+    {
+        if (target is null) throw Target("cast_spell_card: Bitter Leech requires an explicit target");
+        var ep = DomainJson.ToElement(new PerRoundTransferParams(1, "caster_gains"));
+        var id = ctx.Writer.Emit(
+            EffectKind.PersistentModifierTransfer,
+            targetPlayerId: target,
+            effectParams: ep,
+            castInputs: DomainJson.EmptyObject);
+        ctx.Persist(target, cardId, EffectKind.PersistentModifierTransfer.ToWire(), ep, id);
+        return id;
+    }
+
+    /// <summary>#438: pins the victim's held card; it moves only when the round finalizes.</summary>
+    private static Guid CastTeaHeist(CastContext ctx, string? target)
+    {
+        if (target is null) throw Target("cast_spell_card: Tea Heist requires an explicit target");
+        var stolen = ctx.Snapshot.DeckInstances.FirstOrDefault(i => i.HeldByPlayer == target && i.Location == "held")
+            ?? throw Refusals.HeistTargetEmptyHand.Exception("cast_spell_card: that player is not holding a card to steal");
+        return ctx.Writer.Emit(
+            EffectKind.CardHeist,
+            targetPlayerId: target,
+            effectParams: DomainJson.EmptyObject,
+            castInputs: DomainJson.ToElement(new CardHeistInputs(stolen.Id)),
+            targetRole: "TARGET");
+    }
+
+    /// <summary>WILD: one of six branches by a d6 at cast time.</summary>
+    private static Guid CastWildBrewSurge(CastContext ctx, IDieRoller dice, string? requestedTarget)
+    {
+        var branch = dice.Roll(6);
+        WildDispatchParams result = new();
+        switch (branch)
+        {
+            case 1:
+                ctx.Writes.Add(new ResetRoomModifiers(ctx.RoomId));
+                break;
+            case 2:
+                ctx.Writer.Emit(
+                    EffectKind.PersistentModifierTransfer,
+                    targetPlayerId: ctx.Player,
+                    effectParams: DomainJson.ToElement(new DeltaModifierParams(3)),
+                    castInputs: DomainJson.EmptyObject);
+                result = new WildDispatchParams(Delta: 3);
+                break;
+            case 3:
+                var others = ctx.Snapshot.RoomPlayers
+                    .Where(rp => rp.RoomId == ctx.RoomId && rp.PlayerId != ctx.Player)
+                    .Select(rp => rp.PlayerId)
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
+                if (others.Count > 0)
+                {
+                    var other = others[dice.Roll(others.Count) - 1];
+                    EmitWildSwapPair(ctx, ctx.Player, other);
+                    result = new WildDispatchParams(SwappedWith: other);
+                }
+                break;
+            case 4:
+                ctx.Writer.Emit(
+                    EffectKind.ForcedReroll,
+                    effectParams: DomainJson.EmptyObject,
+                    targetRole: "TABLE",
+                    targetPending: true);
+                break;
+            case 5:
+                var ranked = ctx.Snapshot.RoundParticipants
+                    .Where(p => p.RoundId == ctx.Round.Id)
+                    .Select(p => (p.PlayerId, Mod: ctx.StoredModifier(p.PlayerId)))
+                    .Where(p => p.Mod is not null)
+                    .ToList();
+                if (ranked.Count > 0)
+                {
+                    var high = ranked.OrderByDescending(p => p.Mod).ThenBy(p => p.PlayerId, StringComparer.Ordinal).First().PlayerId;
+                    var low = ranked.OrderBy(p => p.Mod).ThenBy(p => p.PlayerId, StringComparer.Ordinal).First().PlayerId;
+                    if (high != low)
+                    {
+                        EmitWildSwapPair(ctx, high, low);
+                        result = new WildDispatchParams(Swapped: [high, low]);
+                    }
+                }
+                break;
+            default:
+                // Branch 6: the caster chooses the tea maker, now or once the round closes.
+                var chosen = ctx.Writer.Emit(
+                    EffectKind.TeaMakerOverride,
+                    targetPlayerId: requestedTarget,
+                    effectParams: DomainJson.ToElement(new TeaMakerOverrideParams("chosen")),
+                    targetRole: "WILD",
+                    targetPending: requestedTarget is null);
+                ctx.Writer.Emit(
+                    EffectKind.WildDispatch,
+                    effectParams: DomainJson.ToElement(new WildDispatchParams(Branch: 6)),
+                    castInputs: DomainJson.ToElement(new WildDispatchInputs(branch)));
+                return chosen;
+        }
+        return ctx.Writer.Emit(
+            EffectKind.WildDispatch,
+            effectParams: DomainJson.ToElement(result),
+            castInputs: DomainJson.ToElement(new WildDispatchInputs(branch)));
+    }
+
+    /// <summary>_rr_emit_modifier_swap_pair (#311): a sibling persistent_modifier_transfer pair
+    /// with a cast-time snapshot of both stored modifiers.</summary>
+    private static void EmitWildSwapPair(CastContext ctx, string p1, string p2)
+    {
+        var m1 = ctx.StoredModifier(p1);
+        var m2 = ctx.StoredModifier(p2);
+        var snapshot = DomainJson.ToElement(new WildSwapPairInputs(m1, m2));
+        var first = ctx.Writer.Emit(
+            EffectKind.PersistentModifierTransfer,
+            targetPlayerId: p1,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(m2 - m1)),
+            castInputs: snapshot);
+        ctx.Writer.Emit(
+            EffectKind.PersistentModifierTransfer,
+            targetPlayerId: p2,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(m1 - m2)),
+            castInputs: snapshot,
+            sourceCastId: first);
+    }
+
+    /// <summary>The generic path: one cast row per spell_card_effects row, in ordinal order.</summary>
+    private static Guid? CastEffectRows(
+        CastContext ctx, Guid cardId, string? target, bool pending, IReadOnlyList<string>? chosen, int? declared, IDieRoller dice)
+    {
+        Guid? castId = null;
+        void First(Guid id) => castId ??= id;
+
+        foreach (var e in ctx.Snapshot.SpellCardEffects.Where(x => x.CardId == cardId && x.TargetRole != "WILD").OrderBy(x => x.Ordinal))
+        {
+            if (e.EffectKind == EffectKind.DeclaredNumberTeaMaker.ToWire())
+            {
+                First(CastDeclaredNumberEffect(ctx, cardId, e, declared));
+                continue;
+            }
+
+            if (CastEffectHelpers.IsTableRole(e.TargetRole))
+            {
+                var fanOutPending = EffectKinds.IsTableFanOut(e.EffectKind);
+                // Kettle Crash (#285) is persistent, so it resets live at cast time.
+                if (!fanOutPending && e.EffectKind == EffectKind.ResetPersistentModifier.ToWire())
+                    ctx.Writes.Add(new ResetRoomModifiers(ctx.RoomId));
+                First(ctx.Writer.Emit(e.EffectKind, effectParams: e.EffectParams, targetRole: e.TargetRole, targetPending: fanOutPending));
+                continue;
+            }
+
+            if (e.TargetRole == "CHOSEN_PLAYERS")
+            {
+                if (CastChosenPlayerEffects(ctx, cardId, e, chosen, dice) is { } firstPick)
+                    First(firstPick);
+                continue;
+            }
+
+            var rowTarget = e.TargetRole == "CASTER" ? ctx.Player : target;
+            var rowPending = e.TargetRole != "CASTER" && pending;
+            var rowId = ctx.Writer.Emit(
+                e.EffectKind,
+                targetPlayerId: rowTarget,
+                effectParams: e.EffectParams,
+                targetRole: e.TargetRole,
+                targetPending: rowPending);
+            First(rowId);
+            if (rowTarget is not null) ctx.Persist(rowTarget, cardId, e.EffectKind, e.EffectParams, rowId);
+        }
+        return castId;
+    }
+
+    private static Guid CastDeclaredNumberEffect(CastContext ctx, Guid cardId, SpellCardEffectRow effect, int? declared)
+    {
+        if (declared is not (>= 1 and <= 20))
+            throw Refusals.InvalidDeclaredNumber.Exception("cast_spell_card: this card requires a declared number between 1 and 20");
+        var ep = DomainJson.ToElement(new DeclaredNumberParams(declared.Value));
+        var id = ctx.Writer.Emit(effect.EffectKind, effectParams: ep, targetRole: effect.TargetRole);
+        // The sentinel lives for its own cast round only (#310).
+        ctx.Writes.Add(new InsertActiveEffect(ctx.RoomId, ctx.Player, ctx.Player, id, cardId, effect.EffectKind, ep.GetRawText(), 1));
+        return id;
+    }
+
+    private static Guid? CastChosenPlayerEffects(
+        CastContext ctx, Guid cardId, SpellCardEffectRow effect, IReadOnlyList<string>? chosen, IDieRoller dice)
+    {
+        var picks = chosen ?? [];
+        var max = ((JsonElement?)effect.EffectParams).Int("max_targets") ?? picks.Count;
+        if (picks.Count > max)
+            throw Target($"cast_spell_card: this card can only target up to {max} players");
+        Guid? first = null;
+        foreach (var p in picks)
+        {
+            // #312: a chosen-player die rolls now; its total keeps the cast out of the Pending Spell Dice.
+            var inputs = CastEffectHelpers.PreRollDiceModifier(effect.EffectKind, effect.EffectParams, dice, "cast_spell_card");
+            var id = ctx.Writer.Emit(
+                effect.EffectKind,
+                targetPlayerId: p,
+                effectParams: effect.EffectParams,
+                castInputs: inputs,
+                targetRole: effect.TargetRole);
+            first ??= id;
+            ctx.Persist(p, cardId, effect.EffectKind, effect.EffectParams, id);
+        }
+        return first;
+    }
+
+    private static bool IsParticipant(RoundSnapshot s, Guid roundId, string playerId) =>
+        s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == playerId);
+
     private static RefusalException Target(string message) => Refusals.InvalidCastTarget.Exception(message);
     private static RefusalException Choice(string message) => Refusals.CastChoiceRequired.Exception(message);
 
-    /// <summary>The cast being built: who, which instance, and the writes so far.</summary>
-    private sealed class Caster(RoundSnapshot s, RoundRow round, string player, Func<Guid> newId)
+    /// <summary>Scoped context for a single cast decision: snapshot, round, actor, and cast writer.</summary>
+    private sealed class CastContext(
+        RoundSnapshot snapshot, RoundRow round, string player, List<Write> writes, CastWriter writer)
     {
-        public List<Write> Writes { get; } = [];
-        public Guid Instance { get; set; }
-        private Guid RoomId => round.RoomId;
+        public RoundSnapshot Snapshot { get; } = snapshot;
+        public RoundRow Round { get; } = round;
+        public string Player { get; } = player;
+        public List<Write> Writes { get; } = writes;
+        public CastWriter Writer { get; } = writer;
+        public Guid RoomId => Round.RoomId;
 
-        public bool IsParticipant(string id) => s.RoundParticipants.Any(p => p.RoundId == round.Id && p.PlayerId == id);
+        public bool IsParticipant(string id) => SpellCasting.IsParticipant(Snapshot, Round.Id, id);
 
-        public SpellCardRow Card(Guid id) => s.SpellCards.First(sc => sc.Id == id);
+        public int? StoredModifier(string id) =>
+            Snapshot.RoomPlayers.FirstOrDefault(rp => rp.RoomId == RoomId && rp.PlayerId == id)?.Modifier;
 
-        private int? StoredModifier(string id) => s.RoomPlayers.FirstOrDefault(rp => rp.RoomId == RoomId && rp.PlayerId == id)?.Modifier;
-
-        public Guid Insert(
-            string? target, string kind, JsonNode? effectParams, JsonNode? castInputs = null, string? role = null,
-            bool pending = false, bool negated = false, Guid? source = null)
+        public void Persist(string target, Guid cardId, string kind, JsonElement? effectParams, Guid castId)
         {
-            var id = newId();
-            Writes.Add(new InsertSpellCast(new SpellCastRow(
-                id, round.Id, player, Instance, target, pending, kind, DomainJson.ToElement(effectParams), null, s.DbNow, null, negated, 0,
-                role, DomainJson.ToElement(castInputs), null, null, null, 0, source)));
-            return id;
-        }
-
-        private Guid Insert(string? target, string kind, JsonElement effectParams, JsonNode? castInputs, string? role, bool pending)
-        {
-            var id = newId();
-            Writes.Add(new InsertSpellCast(new SpellCastRow(
-                id, round.Id, player, Instance, target, pending, kind, effectParams.Clone(), null, s.DbNow, null, false, 0,
-                role, DomainJson.ToElement(castInputs), null, null, null, 0, null)));
-            return id;
-        }
-
-        private void Persist(string target, Guid cardId, string kind, JsonElement? effectParams, Guid castId)
-        {
-            if (ActiveEffectPersistence.Record(s, Writes, RoomId, player, target, cardId, kind, effectParams, castId) is { } effect)
+            if (ActiveEffectPersistence.Record(Snapshot, Writes, RoomId, Player, target, cardId, kind, effectParams, castId) is { } effect)
                 Writes.Add(effect);
         }
 
-        public void FinishCompelled(IDieRoller dice) =>
-            Writes.AddRange(Compelled.FinishCompelledCast(s, Writes, round.Id, player, Instance, dice));
-
-        /// <summary>#318: Stir the Pot swaps two other players' d20s; Steaming Mug Bond (min) and
-        /// Tea for Two (max) link the caster with an explicit target.</summary>
-        public Guid PairTransform(string name, IReadOnlyList<string>? chosen, string? target)
-        {
-            if (name == "Stir the Pot")
-            {
-                if (chosen?.Count != 2) throw Target("cast_spell_card: Stir the Pot requires exactly two chosen players");
-                if (chosen[0] == chosen[1]) throw Target("cast_spell_card: chosen players must be distinct");
-                if (chosen.Contains(player)) throw Target("cast_spell_card: Stir the Pot cannot choose yourself");
-                if (chosen.Any(p => !IsParticipant(p))) throw Target("cast_spell_card: chosen player is not a participant in this round");
-                return Insert(null, "roll_pair_transform", new JsonObject { ["op"] = "swap" },
-                    new JsonObject { ["pair"] = new JsonArray(chosen[0], chosen[1]) }, "TABLE");
-            }
-            if (target is null) throw Target($"cast_spell_card: {name} requires an explicit target");
-            if (target == player) throw Target("cast_spell_card: this card cannot target yourself");
-            return Insert(target, "roll_pair_transform", new JsonObject { ["op"] = name == "Steaming Mug Bond" ? "min" : "max" },
-                new JsonObject { ["pair"] = new JsonArray(player, target) }, "TARGET");
-        }
-
-        /// <summary>#343: round-scoped modifier snapshots, with #344's ward blocks. A blocked cast
-        /// still spends the card; its rows go in negated with the block marker.</summary>
-        public Guid ModifierSnapshot(string name, string? target)
-        {
-            if (target is null) throw Target("cast_spell_card: this card requires a target chosen at cast time");
-            var tm = StoredModifier(target) ?? 0;
-            JsonObject Marker(WardHit w, int before, int after) => WardBlockMarker(w.CastId, w.CardName, target, before, after);
-
-            if (name == "Bes-Tea")
-            {
-                var ward = WardRules.FindBlockCopy(s, round.Id, target);
-                var inputs = new JsonObject { ["source_modifier"] = tm };
-                if (ward is { } w) Merge(inputs, Marker(w, StoredModifier(player) ?? 0, tm));
-                return Insert(player, "set_modifier", new JsonObject { ["value"] = tm }, inputs, "CASTER", negated: ward is not null);
-            }
-
-            var steal = name == "Tea Leaf" ? tm : (int)Math.Floor(tm / 2.0);
-            var gate = steal > 0 ? Gate(target) : null;
-            var targetInputs = new JsonObject { ["stolen_amount"] = steal };
-            if (gate is { } g) Merge(targetInputs, Marker(g, tm, name == "Tea Leaf" ? 0 : tm - steal));
-            var blocked = gate is not null;
-
-            var first = name == "Tea Leaf"
-                ? Insert(target, "set_modifier", new JsonObject { ["value"] = 0 }, targetInputs, "TARGET", negated: blocked)
-                : Insert(target, "flat_modifier", new JsonObject { ["delta"] = -steal }, targetInputs, "TARGET", negated: blocked);
-            Insert(player, "flat_modifier", new JsonObject { ["delta"] = steal }, new JsonObject { ["stolen_amount"] = steal },
-                "CASTER", negated: blocked);
-            return first;
-        }
-
-        /// <summary>#342: the caster's and target's modifiers swap for the rest of the day, unless
-        /// the losing side holds a negative modifier ward (#344).</summary>
-        public Guid ChaingeOfHeart(string? target)
-        {
-            if (target is null) throw Target("cast_spell_card: Chai-nge of Heart requires an explicit target");
-            var cm = StoredModifier(player) ?? 0;
-            var tm = StoredModifier(target) ?? 0;
-            (string Loser, int Before, int After)? loss = tm < cm ? (player, cm, tm) : cm < tm ? (target, tm, cm) : null;
-            var gate = loss is { } l ? Gate(l.Loser) : null;
-
-            var inputs = new JsonObject { ["caster_modifier"] = cm, ["target_modifier"] = tm };
-            var firstInputs = (JsonObject)inputs.DeepClone();
-            if (gate is { } g && loss is { } lo) Merge(firstInputs, WardBlockMarker(g.CastId, g.CardName, lo.Loser, lo.Before, lo.After));
-            var blocked = gate is not null;
-
-            var first = Insert(player, "persistent_modifier_transfer", new JsonObject { ["delta"] = tm - cm }, firstInputs, negated: blocked);
-            Insert(target, "persistent_modifier_transfer", new JsonObject { ["delta"] = cm - tm }, inputs, negated: blocked, source: first);
-            return first;
-        }
-
-        /// <summary>#342: one anchor cast plus an active effect; the resolver projects the drain each live round.</summary>
-        public Guid BitterLeech(string? target, Guid cardId)
-        {
-            if (target is null) throw Target("cast_spell_card: Bitter Leech requires an explicit target");
-            var ep = new JsonObject { ["per_round_delta"] = 1, ["direction"] = "caster_gains" };
-            var id = Insert(target, EffectKind.PersistentModifierTransfer.ToWire(), ep, new JsonObject());
-            Persist(target, cardId, EffectKind.PersistentModifierTransfer.ToWire(), DomainJson.ToElement(ep), id);
-            return id;
-        }
-
-        /// <summary>#438: pins the victim's held card; it moves only when the round finalizes.</summary>
-        public Guid TeaHeist(string? target)
-        {
-            if (target is null) throw Target("cast_spell_card: Tea Heist requires an explicit target");
-            var stolen = s.DeckInstances.FirstOrDefault(i => i.HeldByPlayer == target && i.Location == "held")
-                ?? throw Refusals.HeistTargetEmptyHand.Exception("cast_spell_card: that player is not holding a card to steal");
-            return Insert(target, "card_heist", new JsonObject(), new JsonObject { ["stolen_instance_id"] = stolen.Id.ToString() }, "TARGET");
-        }
-
-        /// <summary>WILD: one of six branches by a d6 at cast time.</summary>
-        public Guid WildBrewSurge(IDieRoller dice, string? requestedTarget)
-        {
-            var branch = dice.Roll(6);
-            var result = new JsonObject();
-            switch (branch)
-            {
-                case 1:
-                    Writes.Add(new ResetRoomModifiers(RoomId));
-                    break;
-                case 2:
-                    Insert(player, "persistent_modifier_transfer", new JsonObject { ["delta"] = 3 }, new JsonObject());
-                    result = new JsonObject { ["delta"] = 3 };
-                    break;
-                case 3:
-                    var others = s.RoomPlayers.Where(rp => rp.RoomId == RoomId && rp.PlayerId != player)
-                        .Select(rp => rp.PlayerId).Order(StringComparer.Ordinal).ToList();
-                    if (others.Count > 0)
-                    {
-                        var other = others[dice.Roll(others.Count) - 1];
-                        SwapPair(player, other);
-                        result = new JsonObject { ["swapped_with"] = other };
-                    }
-                    break;
-                case 4:
-                    Insert(null, "forced_reroll", new JsonObject(), role: "TABLE", pending: true);
-                    break;
-                case 5:
-                    var ranked = s.RoundParticipants.Where(p => p.RoundId == round.Id)
-                        .Select(p => (p.PlayerId, Mod: StoredModifier(p.PlayerId)))
-                        .Where(p => p.Mod is not null)
-                        .ToList();
-                    if (ranked.Count > 0)
-                    {
-                        var high = ranked.OrderByDescending(p => p.Mod).ThenBy(p => p.PlayerId, StringComparer.Ordinal).First().PlayerId;
-                        var low = ranked.OrderBy(p => p.Mod).ThenBy(p => p.PlayerId, StringComparer.Ordinal).First().PlayerId;
-                        if (high != low)
-                        {
-                            SwapPair(high, low);
-                            result = new JsonObject { ["swapped"] = new JsonArray(high, low) };
-                        }
-                    }
-                    break;
-                default:
-                    // Branch 6: the caster chooses the tea maker, now or once the round closes.
-                    var chosen = Insert(requestedTarget, "tea_maker_override", new JsonObject { ["mode"] = "chosen" }, role: "WILD",
-                        pending: requestedTarget is null);
-                    Insert(null, "wild_dispatch", new JsonObject { ["branch"] = 6 }, new JsonObject { ["branch"] = branch });
-                    return chosen;
-            }
-            return Insert(null, "wild_dispatch", result, new JsonObject { ["branch"] = branch });
-        }
-
-        /// <summary>_rr_emit_modifier_swap_pair (#311): a sibling persistent_modifier_transfer pair
-        /// with a cast-time snapshot of both stored modifiers.</summary>
-        private void SwapPair(string p1, string p2)
-        {
-            var m1 = StoredModifier(p1);
-            var m2 = StoredModifier(p2);
-            var snapshot = new JsonObject { ["p1_modifier"] = m1, ["p2_modifier"] = m2 };
-            var first = Insert(p1, "persistent_modifier_transfer", new JsonObject { ["delta"] = m2 - m1 }, snapshot.DeepClone());
-            Insert(p2, "persistent_modifier_transfer", new JsonObject { ["delta"] = m1 - m2 }, snapshot, source: first);
-        }
-
-        /// <summary>The generic path: one cast row per spell_card_effects row, in ordinal order.</summary>
-        public Guid? EffectRows(Guid cardId, string? target, bool pending, IReadOnlyList<string>? chosen, int? declared, IDieRoller dice)
-        {
-            Guid? castId = null;
-            void First(Guid id) => castId ??= id;
-
-            foreach (var e in s.SpellCardEffects.Where(x => x.CardId == cardId && x.TargetRole != "WILD").OrderBy(x => x.Ordinal))
-            {
-                if (e.EffectKind == "declared_number_tea_maker")
-                {
-                    if (declared is not (>= 1 and <= 20))
-                        throw Refusals.InvalidDeclaredNumber.Exception("cast_spell_card: this card requires a declared number between 1 and 20");
-                    var ep = new JsonObject { ["number"] = declared };
-                    var id = Insert(null, e.EffectKind, ep, role: e.TargetRole);
-                    // The sentinel lives for its own cast round only (#310).
-                    Writes.Add(new InsertActiveEffect(RoomId, player, player, id, cardId, e.EffectKind, ep.ToJsonString(), 1));
-                    First(id);
-                    continue;
-                }
-
-                switch (e.TargetRole)
-                {
-                    case "TABLE" or "ALL_OTHER_PLAYERS" when EffectKinds.IsTableFanOut(e.EffectKind):
-                        // Fanned out to the final roster when the round closes.
-                        First(Insert(null, e.EffectKind, e.EffectParams, null, e.TargetRole, pending: true));
-                        continue;
-                    case "TABLE" or "ALL_OTHER_PLAYERS":
-                        // Kettle Crash (#285) is persistent, so it resets live at cast time.
-                        if (e.EffectKind == "reset_persistent_modifier") Writes.Add(new ResetRoomModifiers(RoomId));
-                        First(Insert(null, e.EffectKind, e.EffectParams, null, e.TargetRole, pending: false));
-                        continue;
-                    case "CHOSEN_PLAYERS":
-                        var picks = chosen ?? [];
-                        var max = ((JsonElement?)e.EffectParams).Int("max_targets") ?? picks.Count;
-                        if (picks.Count > max)
-                            throw Target($"cast_spell_card: this card can only target up to {max} players");
-                        foreach (var p in picks)
-                        {
-                            // #312: a chosen-player die rolls now; its total keeps the cast out of the Pending Spell Dice.
-                            JsonObject? inputs = e.EffectKind == "dice_modifier"
-                                ? new JsonObject { ["dice_roll"] = DiceSpec.Parse(((JsonElement?)e.EffectParams).Text("dice"), "cast_spell_card").Roll(dice) }
-                                : null;
-                            var id = Insert(p, e.EffectKind, e.EffectParams, inputs, e.TargetRole, pending: false);
-                            First(id);
-                            Persist(p, cardId, e.EffectKind, e.EffectParams, id);
-                        }
-                        continue;
-                }
-
-                var rowTarget = e.TargetRole == "CASTER" ? player : target;
-                var rowPending = e.TargetRole != "CASTER" && pending;
-                var rowId = Insert(rowTarget, e.EffectKind, e.EffectParams, null, e.TargetRole, rowPending);
-                First(rowId);
-                if (rowTarget is not null) Persist(rowTarget, cardId, e.EffectKind, e.EffectParams, rowId);
-            }
-            return castId;
-        }
-
-        private WardHit? Gate(string target) =>
-            WardRules.FindHit(s, round.Id, target, "modifier", "negative", beforeSeq: null);
-    }
-
-    /// <summary>_rr_ward_block_marker (#344): the cast_inputs stamp on a ward-blocked transfer or
-    /// snapshot cast, which the resolver's Pre-pass renders as one <c>warded</c> step.</summary>
-    public static JsonObject WardBlockMarker(Guid wardCastId, string wardCardName, string wardTarget, int before, int after) =>
-        DomainJson.ToJsonObject(new WardBlockMarker(wardCastId, wardCardName, wardTarget, before, after));
-
-    private static void Merge(JsonObject into, JsonObject from)
-    {
-        foreach (var (k, v) in from) into[k] = v?.DeepClone();
+        public WardHit? FindNegativeModifierWard(string target) =>
+            WardRules.FindHit(Snapshot, Round.Id, target, "modifier", "negative", beforeSeq: null);
     }
 }

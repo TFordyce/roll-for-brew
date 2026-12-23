@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Liveness;
 using RollForBrew.Domain.Protocols;
@@ -77,27 +76,27 @@ public static class ActiveEffectPersistence
         newId ??= Guid.NewGuid;
         var initial = state.Current;
         var round = initial.Rounds.First(r => r.Id == roundId);
-        var participants = initial.RoundParticipants.Where(p => p.RoundId == roundId)
-            .Select(p => p.PlayerId).Order(StringComparer.Ordinal).ToList();
+        var participants = CastEffectHelpers.OrderedParticipants(initial, roundId);
 
         var writes = new List<Write>();
         var placeholders = initial.SpellCasts
             .Where(c => c.RoundId == roundId && c.TargetPending && c.TargetPlayerId is null
-                && c.TargetRole is ("TABLE" or "ALL_OTHER_PLAYERS")
+                && CastEffectHelpers.IsTableRole(c.TargetRole)
                 && (instance is null || c.CardInstanceId == instance))
             .OrderBy(c => c.Seq).ToList();
         foreach (var ph in placeholders)
         {
             var cardId = initial.DeckInstances.FirstOrDefault(i => i.Id == ph.CardInstanceId)?.CardId ?? Guid.Empty;
-            foreach (var player in participants)
+            foreach (var (player, inputs) in CastEffectHelpers.FanOutTargets(
+                participants, ph.TargetRole, ph.CasterId, ph.EffectKind, ph.EffectParams, dice, "_fan_out_table_placeholder_casts"))
             {
-                if (ph.TargetRole == "ALL_OTHER_PLAYERS" && player == ph.CasterId) continue;
-                JsonElement? inputs = ph.EffectKind == EffectKind.DiceModifier.ToWire()
-                    ? DomainJson.ToElement(new JsonObject { ["dice_roll"] = DiceSpec.Parse(ph.EffectParams.Text("dice"), "_fan_out_table_placeholder_casts").Roll(dice) })
-                    : null;
-                var castWrite = new InsertSpellCast(new SpellCastRow(
-                    newId(), roundId, ph.CasterId, ph.CardInstanceId, player, false, ph.EffectKind, ph.EffectParams,
-                    null, initial.DbNow, null, false, 0, ph.TargetRole, inputs, null, null, null, 0, null));
+                var castWrite = CastWriter.CreateInsert(
+                    roundId, ph.CasterId, ph.CardInstanceId, initial.DbNow, ph.EffectKind,
+                    targetPlayerId: player,
+                    effectParams: ph.EffectParams,
+                    castInputs: inputs,
+                    targetRole: ph.TargetRole,
+                    id: newId());
                 writes.Add(castWrite);
                 state.Apply(castWrite);
                 if (Record(state.Current, round.RoomId, ph.CasterId, player, cardId, ph.EffectKind, ph.EffectParams, ph.Id) is { } effect)

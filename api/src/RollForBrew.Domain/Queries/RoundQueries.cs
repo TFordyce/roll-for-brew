@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Liveness;
 using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Snapshot;
@@ -30,10 +31,6 @@ public sealed record LastDripResult(string? TargetPlayerId, string? Reason, IRea
 /// </summary>
 public static class RoundQueries
 {
-    /// <summary>Cards resolved through a by-name or WILD branch that Genie in the Teapot cannot invoke.</summary>
-    private static readonly HashSet<string> GenieNotInvokable =
-        ["Bes-Tea", "Tea Leaf", "Spillage", "Chai-nge of Heart", "Bitter Leech", "Tea Heist", "Wild Brew Surge", "Kettle Crash"];
-
     public static int TierDefaultDc(string tier) => tier switch { "common" => 2, "rare" => 5, _ => 10 };
 
     /// <summary>Whether Layer 0's Reaction Window has closed. A counter can itself be countered until it does.</summary>
@@ -355,9 +352,9 @@ public static class RoundQueries
     /// Single source of truth shared by <see cref="SpellCasting"/> and <see cref="Compelled"/>.</summary>
     public static string? GenieRefusalReason(RoundSnapshot s, SpellCardRow named, IReadOnlySet<Guid> inDeckCardIds)
     {
-        if (named.Name == "Genie in the Teapot" || named.Tier == "epic" || named.CastingTime != "A")
+        if (CardCapabilities.IsGenie(named.Name) || named.Tier == "epic" || named.CastingTime != "A")
             return "cast_spell_card: Genie can only name a non-Epic Action card";
-        if (GenieNotInvokable.Contains(named.Name) || named.Target == "WILD")
+        if (CardCapabilities.IsGenieNotInvokable(named.Name) || named.Target == "WILD")
             return $"cast_spell_card: {named.Name} cannot be invoked by Genie yet";
         if (!s.SpellCardEffects.Any(e => e.CardId == named.Id && e.TargetRole != "WILD"))
             return $"cast_spell_card: {named.Name} has no invokable effect";

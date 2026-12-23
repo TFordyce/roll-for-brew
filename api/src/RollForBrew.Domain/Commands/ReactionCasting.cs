@@ -22,8 +22,6 @@ public static class ReactionCasting
 {
     private static readonly IReadOnlyList<RoomEvent> Changed = [new RoomEvent("room-changed", [])];
 
-    private static readonly HashSet<string> InvocationCards = ["Saucerer's Apprentice", "Brew-merang", "Genie in the Teapot"];
-
     /// <summary>cast_reaction_spell_card: arm the caller's held Reaction card into the round's open
     /// window. The result is the cast's first row id (null for a card that emitted none).</summary>
     public static Decision<Guid?> Cast(
@@ -77,36 +75,23 @@ public static class ReactionCasting
         }
 
         var writes = new List<Write> { new ReturnCardToDeck(held.InstanceId) };
-        var mint = newId ?? Guid.NewGuid;
-        Guid Insert(string? target, string? kind, JsonNode? effectParams, JsonNode? castInputs, string? role,
-            Guid? parent = null, Guid? source = null, JsonElement? rawParams = null)
-        {
-            var row = new SpellCastRow(
-                mint(), roundId, player, held.InstanceId, target, false, kind,
-                rawParams?.Clone() ?? DomainJson.ToElement(effectParams), parent, s.DbNow, window.Id, false, 0,
-                role, DomainJson.ToElement(castInputs), null, null, null, 0, source);
-            writes.Add(new InsertSpellCast(row));
-            return row.Id;
-        }
+        var writer = new CastWriter(writes, roundId, player, held.InstanceId, s.DbNow, window.Id, newId);
 
-        Guid? castId;
-        switch (card.Name)
+        Guid? castId = card.Name switch
         {
-            case "Brew-tal Swap":
-                // #318: one roll_pair_transform (swap) over caster + target, applied at finalize.
-                castId = Insert(finalTarget, "roll_pair_transform", new JsonObject { ["op"] = "swap" },
-                    new JsonObject { ["pair"] = new JsonArray(player, finalTarget) }, "TARGET");
-                break;
-            case "Saucerer's Apprentice" or "Brew-merang":
-                castId = Invoke(s, roundId, player, card.Name, req.TargetCastId, dice, Insert);
-                break;
-            case "Tea-tally Spent":
-                castId = TeaTallySpent(s, round.RoomId, player, req.SpendAmount, Insert);
-                break;
-            default:
-                castId = EffectRows(s, roundId, player, card.Id, finalTarget, req.TargetCastId, targetTier, targetGroup, dice, Insert, writes);
-                break;
-        }
+            // #318: one roll_pair_transform (swap) over caster + target, applied at finalize.
+            CardCapabilities.BrewtalSwap => writer.Emit(
+                EffectKind.RollPairTransform,
+                targetPlayerId: finalTarget,
+                effectParams: DomainJson.ToElement(new PairTransformParams(CardCapabilities.PairTransformOp(card.Name)!)),
+                castInputs: DomainJson.ToElement(new PairTransformInputs([player, finalTarget!])),
+                targetRole: "TARGET"),
+            CardCapabilities.SaucerersApprentice or CardCapabilities.BrewMerang =>
+                Invoke(s, roundId, player, card.Name, req.TargetCastId, dice, writer),
+            CardCapabilities.TeaTallySpent =>
+                TeaTallySpent(s, round.RoomId, player, req.SpendAmount, writer),
+            _ => EffectRows(s, roundId, player, card.Id, finalTarget, req.TargetCastId, targetTier, targetGroup, dice, writer, writes),
+        };
 
         // _rr_reopen_or_close_reaction_poll, judged with the card spent and the cast in place.
         var state = SnapshotPatcher.Begin(s).Apply(writes);
@@ -117,82 +102,40 @@ public static class ReactionCasting
         return new Decision<Guid?>(writes, Changed, castId);
     }
 
-    private delegate Guid Inserter(string? target, string? kind, JsonNode? effectParams, JsonNode? castInputs, string? role,
-        Guid? parent = null, Guid? source = null, JsonElement? rawParams = null);
-
     /// <summary>#316: Saucerer's Apprentice (copy) and Brew-merang (seize) emit one invoking row
     /// with no effect kind; resolve_round Phase 0 derives the real effect.</summary>
-    private static Guid Invoke(RoundSnapshot s, Guid roundId, string player, string name, Guid? targetCastId, IDieRoller dice, Inserter insert)
+    private static Guid Invoke(
+        RoundSnapshot s, Guid roundId, string player, string name, Guid? targetCastId, IDieRoller dice, CastWriter writer)
     {
         const string fn = "cast_reaction_spell_card";
         var src = s.SpellCasts.FirstOrDefault(c => c.Id == targetCastId && c.RoundId == roundId);
         var srcCard = src is null ? null : CardOf(s, src.CardInstanceId);
         if (src is null || srcCard is null)
             throw Refusals.TargetCastNotFound.Exception($"{fn}: target cast not found in this round");
-        if (InvocationCards.Contains(srcCard.Name))
+        if (CardCapabilities.IsInvocationCard(srcCard.Name))
             throw Refusals.InvalidInvocation.Exception($"{fn}: an invocation card cannot invoke another invocation card");
-        if (name == "Brew-merang" && src.CasterId == player)
+        if (CardCapabilities.IsBrewMerang(name) && src.CasterId == player)
             throw Refusals.InvalidInvocation.Exception($"{fn}: Brew-merang can only seize another player's cast");
 
-        var inputs = name == "Brew-merang"
-            ? new JsonObject { ["seized_cast_id"] = src.Id.ToString() }
-            : new JsonObject { ["copied_cast_id"] = src.Id.ToString(), ["copy_inputs"] = CopyInputs(s, roundId, src.CardInstanceId, player, dice) };
-        return insert(null, null, new JsonObject(), inputs, "CARD", parent: src.Id);
+        var inputs = CardCapabilities.IsBrewMerang(name)
+            ? DomainJson.ToElement(new SeizeCastInputs(src.Id))
+            : DomainJson.ToElement(new CopyInvocationInputs(src.Id, CastEffectHelpers.BuildCopyInputs(s, roundId, src.CardInstanceId, player, dice)));
+        return writer.Emit(
+            effectKind: null,
+            effectParams: DomainJson.EmptyObject,
+            castInputs: inputs,
+            targetRole: "CARD",
+            parentCastId: src.Id);
     }
 
     /// <summary>_rr_build_copy_inputs: every fresh copy RNG for Saucerer's Apprentice, drawn now and
     /// keyed by the copied row's id, so resolve_round stays pure.</summary>
-    internal static JsonObject CopyInputs(RoundSnapshot s, Guid roundId, Guid sourceGroup, string apprentice, IDieRoller dice)
-    {
-        var byCast = new Dictionary<string, CopyCastInput>();
-        int? apprRoll = s.Rolls.FirstOrDefault(r => r.RoundId == roundId && r.PlayerId == apprentice && r.Layer == 0)?.Value;
-        foreach (var row in s.SpellCasts.Where(c => c.CardInstanceId == sourceGroup).OrderBy(c => c.Seq))
-        {
-            CopyCastInput? output = null;
-            var kind = EffectKinds.TryParse(row.EffectKind);
-            if (kind == EffectKind.ContestedNegate)
-            {
-                output = new CopyCastInput(DcD20: dice.Roll(20), Dc: row.CastInputs.Int("dc") ?? 10);
-            }
-            else if (kind == EffectKind.DiceModifier)
-            {
-                var spec = DiceSpec.TryParse(row.EffectParams.Text("dice")) ?? new DiceSpec(1, 6);
-                output = new CopyCastInput(DiceRoll: spec.Roll(dice));
-            }
-            else if (kind is { } k && EffectKinds.IsCopyableEager(row.EffectKind) && apprRoll is { } before)
-            {
-                CopyCastInput Transform(int after, IReadOnlyList<int>? rolled = null) =>
-                    new(RollTransform: new RollTransformPayload(
-                        k.ToWire(), k.RollTransformOrder(),
-                        [new RollTransformPlayer(apprentice, before, after)],
-                        Dice: rolled));
-
-                switch (k)
-                {
-                    case EffectKind.Advantage or EffectKind.Disadvantage:
-                        var x = dice.Roll(20);
-                        output = Transform(k == EffectKind.Advantage ? Math.Max(before, x) : Math.Min(before, x), [before, x]);
-                        break;
-                    case EffectKind.ForcedReroll:
-                        output = Transform(dice.Roll(20));
-                        break;
-                    case EffectKind.RollFlip:
-                        output = Transform(21 - before);
-                        break;
-                    default:
-                        // roll_swap: a zero-impact copy; there is no coherent swap on one player.
-                        output = Transform(before);
-                        break;
-                }
-            }
-            if (output is not null) byCast[row.Id.ToString()] = output;
-        }
-        return DomainJson.ToJsonObject(new CopyInputsPayload(byCast));
-    }
+    internal static JsonObject CopyInputs(RoundSnapshot s, Guid roundId, Guid sourceGroup, string apprentice, IDieRoller dice) =>
+        DomainJson.ToJsonObject(CastEffectHelpers.BuildCopyInputs(s, roundId, sourceGroup, apprentice, dice));
 
     /// <summary>#342: Tea-tally Spent spends some of the caster's stored modifier for good and adds
     /// the same amount to this round's roll only.</summary>
-    private static Guid TeaTallySpent(RoundSnapshot s, Guid roomId, string player, int? amount, Inserter insert)
+    private static Guid TeaTallySpent(RoundSnapshot s, Guid roomId, string player, int? amount, CastWriter writer)
     {
         const string fn = "cast_reaction_spell_card";
         if (amount is null)
@@ -202,10 +145,20 @@ public static class ReactionCasting
             throw Refusals.NoModifierToSpend.Exception($"{fn}: caster has no modifier to spend");
         var spend = Math.Min(Math.Max(amount.Value, 0), mod);
 
-        var first = insert(player, "persistent_modifier_spend", new JsonObject { ["delta"] = -spend },
-            new JsonObject { ["spend_amount"] = spend }, "CASTER");
-        insert(player, "flat_modifier", new JsonObject { ["delta"] = spend },
-            new JsonObject { ["spend_amount"] = spend }, "CASTER", source: first);
+        var spendInputs = DomainJson.ToElement(new SpendModifierInputs(spend));
+        var first = writer.Emit(
+            EffectKind.PersistentModifierSpend,
+            targetPlayerId: player,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(-spend)),
+            castInputs: spendInputs,
+            targetRole: "CASTER");
+        writer.Emit(
+            EffectKind.FlatModifier,
+            targetPlayerId: player,
+            effectParams: DomainJson.ToElement(new DeltaModifierParams(spend)),
+            castInputs: spendInputs,
+            targetRole: "CASTER",
+            sourceCastId: first);
         return first;
     }
 
@@ -214,55 +167,67 @@ public static class ReactionCasting
     /// redirect's provisional pointer.</summary>
     private static Guid? EffectRows(
         RoundSnapshot s, Guid roundId, string player, Guid cardId, string? finalTarget, Guid? targetCastId,
-        string? targetTier, Guid? targetGroup, IDieRoller dice, Inserter insert, List<Write> writes)
+        string? targetTier, Guid? targetGroup, IDieRoller dice, CastWriter writer, List<Write> writes)
     {
         Guid? castId = null;
+        IReadOnlyList<string>? participants = null;
         foreach (var e in s.SpellCardEffects.Where(x => x.CardId == cardId).OrderBy(x => x.Ordinal))
         {
             var ep = (JsonElement?)e.EffectParams;
-            if (e.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS" && EffectKinds.IsTableFanOut(e.EffectKind))
+            if (CastEffectHelpers.IsTableRole(e.TargetRole) && EffectKinds.IsTableFanOut(e.EffectKind))
             {
                 // SQL's loop had no order by; participants go in ordinal id order here.
-                foreach (var p in s.RoundParticipants.Where(p => p.RoundId == roundId).Select(p => p.PlayerId).Order(StringComparer.Ordinal))
+                participants ??= CastEffectHelpers.OrderedParticipants(s, roundId);
+                foreach (var (targetPlayer, inputs) in CastEffectHelpers.FanOutTargets(
+                    participants, e.TargetRole, player, e.EffectKind, e.EffectParams, dice, "cast_reaction_spell_card"))
                 {
-                    if (e.TargetRole == "ALL_OTHER_PLAYERS" && p == player) continue;
-                    // #312: a table-wide reaction die rolls now (raw, unsigned).
-                    JsonObject? inputs = e.EffectKind == "dice_modifier"
-                        ? new JsonObject { ["dice_roll"] = DiceSpec.Parse(ep.Text("dice"), "cast_reaction_spell_card").Roll(dice) }
-                        : null;
-                    var id = insert(p, e.EffectKind, null, inputs, e.TargetRole, parent: targetCastId, rawParams: e.EffectParams);
+                    var id = writer.Emit(
+                        e.EffectKind,
+                        targetPlayerId: targetPlayer,
+                        effectParams: e.EffectParams,
+                        castInputs: inputs,
+                        targetRole: e.TargetRole,
+                        parentCastId: targetCastId);
                     castId ??= id;
                 }
                 continue;
             }
 
-            var rowTarget = e.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS" ? null
+            var rowTarget = CastEffectHelpers.IsTableRole(e.TargetRole) ? null
                 : e.TargetRole == "CASTER" ? player : finalTarget;
 
-            JsonObject? castInputs = null;
+            var kind = EffectKinds.TryParse(e.EffectKind);
+            JsonElement? castInputs = null;
+            var dc = 0;
             var roll = 0;
-            if (e.EffectKind == "contested_negate")
+            if (kind == EffectKind.ContestedNegate)
             {
                 // effect_params.dc overrides the tier default (Saving Steep 10; Tannin Tantrum omits it).
-                var dc = ep.Int("dc") ?? RoundQueries.TierDefaultDc(targetTier ?? "");
+                dc = ep.Int("dc") ?? RoundQueries.TierDefaultDc(targetTier ?? "");
                 roll = dice.Roll(20);
-                castInputs = new JsonObject { ["dc_d20"] = roll, ["dc"] = dc };
-                if (roll == 1 && targetGroup is { } victim && ep.Flag("backfire"))
-                    castInputs["backfire"] = Backfire(s, victim, dice);
+                var backfire = roll == 1 && targetGroup is { } victim && ep.Flag("backfire")
+                    ? CastEffectHelpers.BuildBackfire(s, victim, dice)
+                    : null;
+                castInputs = DomainJson.ToElement(new ContestedNegateInputs(roll, dc, backfire));
             }
-            else if (e.EffectKind == "redirect")
+            else if (kind == EffectKind.Redirect)
             {
-                castInputs = new JsonObject();
+                castInputs = DomainJson.EmptyObject;
             }
 
-            var rowId = insert(rowTarget, e.EffectKind, null, castInputs, e.TargetRole, parent: targetCastId, rawParams: e.EffectParams);
+            var rowId = writer.Emit(
+                e.EffectKind,
+                targetPlayerId: rowTarget,
+                effectParams: e.EffectParams,
+                castInputs: castInputs,
+                targetRole: e.TargetRole,
+                parentCastId: targetCastId);
             castId ??= rowId;
 
-            if (e.EffectKind == "contested_negate" && targetCastId is { } negatedId
-                && roll >= (castInputs!["dc"]!.GetValue<int>()))
+            if (kind == EffectKind.ContestedNegate && targetCastId is { } negatedId && roll >= dc)
                 // A provisional cache for live readers; resolve_round Phase 1 recomputes negation.
                 writes.Add(new MarkCastNegated(negatedId));
-            else if (e.EffectKind == "redirect" && targetGroup is not null && targetCastId is { } redirectedId)
+            else if (kind == EffectKind.Redirect && targetGroup is not null && targetCastId is { } redirectedId)
                 // A provisional pointer only; Phase 1 derives the effective target.
                 writes.Add(new SetCastRedirectedTo(redirectedId, rowId));
         }
@@ -271,30 +236,8 @@ public static class ReactionCasting
 
     /// <summary>_rr_record_backfire (#308): on a natural 1, every server-RNG draw resolve_round needs
     /// to re-apply the victim group's rows onto the reactor.</summary>
-    internal static JsonObject Backfire(RoundSnapshot s, Guid victimGroup, IDieRoller dice)
-    {
-        var group = s.SpellCasts.Where(c => c.CardInstanceId == victimGroup).OrderBy(c => c.Seq).ToList();
-        var transforms = new List<BackfireTransform>();
-        foreach (var row in group.Where(c => EffectKinds.IsCopyableEager(c.EffectKind)))
-        {
-            var kind = EffectKinds.Parse(row.EffectKind!);
-            IReadOnlyList<int> extra = kind switch
-            {
-                EffectKind.Advantage or EffectKind.Disadvantage => [dice.Roll(20), dice.Roll(20)],
-                EffectKind.ForcedReroll => [dice.Roll(20)],
-                _ => [],
-            };
-            transforms.Add(new BackfireTransform(kind.ToWire(), kind.RollTransformOrder(), extra));
-        }
-
-        var diceRolls = new Dictionary<string, int>();
-        foreach (var row in group.Where(c => c.EffectKind == EffectKind.DiceModifier.ToWire()))
-        {
-            if (DiceSpec.TryParse(row.EffectParams.Text("dice")) is not { } spec) continue;
-            diceRolls[row.Id.ToString()] = spec.Roll(dice);
-        }
-        return DomainJson.ToJsonObject(new BackfirePayload(transforms, diceRolls));
-    }
+    internal static JsonObject Backfire(RoundSnapshot s, Guid victimGroup, IDieRoller dice) =>
+        DomainJson.ToJsonObject(CastEffectHelpers.BuildBackfire(s, victimGroup, dice));
 
     /// <summary>resolve_card_swap: the caller settles their keep-or-swap decision. With a room, a
     /// swap that leaves nobody with a Reaction Source closes the live round's open window. The
