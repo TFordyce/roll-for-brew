@@ -12,6 +12,9 @@ public sealed record ClrRow(
     bool CounterBackfired, int? CounterDcD20, int? CounterDc, string CounterCaster, Guid VictimGroup,
     Guid VictimCastId, string? VictimOrigTarget, string VictimCaster, string? RedirectTo);
 
+/// <summary>One player's effective roll entry for <see cref="RoundQueries.PickLowest"/>.</summary>
+public sealed record RollEntry(string PlayerId, int Roll, decimal Modifier, bool DiceReduced = false);
+
 /// <summary>A Participant with an active Roll Exemption for Layer 0 (e.g. Loaf of Lipton, Tea Cosy).</summary>
 public sealed record RollExemption(string PlayerId, Guid CastId, string CardName);
 
@@ -32,6 +35,20 @@ public sealed record LastDripResult(string? TargetPlayerId, string? Reason, IRea
 public static class RoundQueries
 {
     public static int TierDefaultDc(string tier) => tier switch { "common" => 2, "rare" => 5, _ => 10 };
+
+    /// <summary>Builds a reusable instance-id to <see cref="SpellCardRow"/> lookup for a snapshot.</summary>
+    internal static Func<Guid, SpellCardRow?> BuildCardLookup(RoundSnapshot s)
+    {
+        var instances = s.DeckInstances.ToDictionary(d => d.Id);
+        var cards = s.SpellCards.ToDictionary(c => c.Id);
+        return instId => instances.TryGetValue(instId, out var i) && cards.TryGetValue(i.CardId, out var c) ? c : null;
+    }
+
+    /// <summary>Whether <paramref name="cardInstanceId"/> was successfully countered (unnegated, non-backfired contested negate) in <paramref name="clr"/>.</summary>
+    public static bool IsGroupCountered(IReadOnlyList<ClrRow> clr, Guid cardInstanceId) =>
+        clr.Any(r => r.VictimGroup == cardInstanceId
+            && r.CounterKind == EffectKind.ContestedNegate.ToWire()
+            && r.CounterSucceeded && !r.CounterNegated && !r.CounterBackfired);
 
     /// <summary>Whether Layer 0's Reaction Window has closed. A counter can itself be countered until it does.</summary>
     public static bool IsLayer0WindowClosed(RoundSnapshot s, Guid roundId) =>
@@ -80,15 +97,14 @@ public static class RoundQueries
     }
 
     /// <summary>Recursive Cast-Log counter/redirect negation fixpoint for <paramref name="roundId"/>.</summary>
-    public static List<ClrRow> CastLogResolution(RoundSnapshot s, Guid roundId)
+    public static List<ClrRow> CastLogResolution(RoundSnapshot s, Guid roundId) =>
+        CastLogResolution(s, roundId, BuildCardLookup(s));
+
+    internal static List<ClrRow> CastLogResolution(RoundSnapshot s, Guid roundId, Func<Guid, SpellCardRow?> cardOfInstance)
     {
-        var instances = s.DeckInstances.ToDictionary(d => d.Id);
-        var cards = s.SpellCards.ToDictionary(c => c.Id);
-        SpellCardRow? CardOf(Guid instId) =>
-            instances.TryGetValue(instId, out var i) && cards.TryGetValue(i.CardId, out var c) ? c : null;
         var all = s.SpellCasts.ToDictionary(c => c.Id);
         var roundCasts = s.SpellCasts.Where(c => c.RoundId == roundId).OrderBy(c => c.Seq);
-        return CastLogResolution(roundCasts, all, CardOf);
+        return CastLogResolution(roundCasts, all, cardOfInstance);
     }
 
     internal static List<ClrRow> CastLogResolution(
@@ -127,14 +143,11 @@ public static class RoundQueries
     public static List<RollExemption> RollExemptions(
         RoundSnapshot s, Guid roundId, bool requireClosedWindowForCounters = true, IReadOnlyList<ClrRow>? clr = null)
     {
+        var cardOf = BuildCardLookup(s);
         var effectiveClr = requireClosedWindowForCounters && !IsLayer0WindowClosed(s, roundId)
             ? (IReadOnlyList<ClrRow>)[]
-            : clr ?? CastLogResolution(s, roundId);
-        var instances = s.DeckInstances.ToDictionary(d => d.Id);
-        var cards = s.SpellCards.ToDictionary(c => c.Id);
-        SpellCardRow? CardOf(Guid instId) =>
-            instances.TryGetValue(instId, out var i) && cards.TryGetValue(i.CardId, out var c) ? c : null;
-        return RollExemptions(s, roundId, s.SpellCasts.Where(c => c.RoundId == roundId), CardOf, effectiveClr);
+            : clr ?? CastLogResolution(s, roundId, cardOf);
+        return RollExemptions(s, roundId, s.SpellCasts.Where(c => c.RoundId == roundId), cardOf, effectiveClr);
     }
 
     internal static List<RollExemption> RollExemptions(
@@ -149,9 +162,7 @@ public static class RoundQueries
             if (!participants.Contains(sc.CasterId) || seen.Contains(sc.CasterId)) continue;
             if (!sc.EffectParams.Flag("exempt_from_rolling") || sc.CastInputs.Has("is_copy")) continue;
             if (cardOfInstance(sc.CardInstanceId) is not { } card) continue;
-            var countered = clr.Any(r => r.VictimGroup == sc.CardInstanceId && r.CounterKind == "contested_negate"
-                && r.CounterSucceeded && !r.CounterNegated && !r.CounterBackfired);
-            if (countered) continue;
+            if (IsGroupCountered(clr, sc.CardInstanceId)) continue;
             seen.Add(sc.CasterId);
             result.Add(new RollExemption(sc.CasterId, sc.Id, card.Name));
         }
@@ -168,8 +179,7 @@ public static class RoundQueries
         var asOf = round.ClosedAt ?? s.DbNow;
         var roomIsTest = s.Rooms.FirstOrDefault(rm => rm.Id == round.RoomId)?.IsTest;
         var live = liveEffects ?? ActiveEffects.AsOf(s, round.RoomId, roundId);
-        var instances = s.DeckInstances.ToDictionary(d => d.Id);
-        var cards = s.SpellCards.ToDictionary(c => c.Id);
+        var cardOf = BuildCardLookup(s);
         var paid = s.Rounds
             .Where(r => r.BrewerSource == "brew_debt" && r.Id != roundId && r.BrewerSourceCastId is not null)
             .Select(r => r.BrewerSourceCastId!.Value)
@@ -184,7 +194,7 @@ public static class RoundQueries
             foreach (var c in s.SpellCasts.Where(c => c.CasterId == player))
             {
                 if (paid.Contains(c.Id)) continue;
-                if (!instances.TryGetValue(c.CardInstanceId, out var inst) || !cards.TryGetValue(inst.CardId, out var card)) continue;
+                if (cardOf(c.CardInstanceId) is not { } card) continue;
                 foreach (var iou in s.Rounds.Where(r => r.BrewerSource == "brew_iou" && r.BrewerSourceCastId == c.Id
                              && r.Id != roundId && r.Status == "resolved"
                              && r.ResolvedAt is not null && r.ResolvedAt < asOf))
@@ -222,28 +232,26 @@ public static class RoundQueries
     /// <summary>Default lowest-roller selection shared by Phase 5, Tie-Break Reroll layers, and Round Backfill.
     /// Natural 1s (not reduced by a dice tick) force selection among natural 1s by lowest modifier;
     /// all natural 20s go to lowest modifier; otherwise natural 20s are excluded and lowest total wins.</summary>
-    public static List<string> PickLowest(
-        IReadOnlyList<string> players, IReadOnlyList<int> rolls, IReadOnlyList<decimal> modifiers, IReadOnlyList<bool>? diceReduced = null)
+    public static List<string> PickLowest(IReadOnlyList<RollEntry> entries)
     {
-        bool Reduced(int i) => diceReduced is not null && i < diceReduced.Count && diceReduced[i];
-        var idx = Enumerable.Range(0, players.Count).ToList();
-        List<string> Named(IEnumerable<int> ix) => ix.Select(i => players[i]).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        if (entries.Count == 0) return [];
+        static List<string> Named(IEnumerable<RollEntry> rows) =>
+            rows.Select(e => e.PlayerId).OrderBy(p => p, StringComparer.Ordinal).ToList();
 
-        var nat1 = idx.Where(i => rolls[i] == 1 && !Reduced(i)).ToList();
+        var nat1 = entries.Where(e => e.Roll == 1 && !e.DiceReduced).ToList();
         if (nat1.Count > 0)
         {
-            var min = nat1.Min(i => modifiers[i]);
-            return Named(nat1.Where(i => modifiers[i] == min));
+            var min = nat1.Min(e => e.Modifier);
+            return Named(nat1.Where(e => e.Modifier == min));
         }
-        if (idx.All(i => rolls[i] == 20))
+        if (entries.All(e => e.Roll == 20))
         {
-            if (idx.Count == 0) return [];
-            var min = idx.Min(i => modifiers[i]);
-            return Named(idx.Where(i => modifiers[i] == min));
+            var min = entries.Min(e => e.Modifier);
+            return Named(entries.Where(e => e.Modifier == min));
         }
-        var rest = idx.Where(i => rolls[i] != 20).ToList();
-        var lowest = rest.Min(i => rolls[i] + modifiers[i]);
-        return Named(rest.Where(i => rolls[i] + modifiers[i] == lowest));
+        var rest = entries.Where(e => e.Roll != 20).ToList();
+        var lowest = rest.Min(e => e.Roll + e.Modifier);
+        return Named(rest.Where(e => e.Roll + e.Modifier == lowest));
     }
 
     /// <summary>Durable base modifier for <paramref name="playerId"/> in <paramref name="roomId"/>:

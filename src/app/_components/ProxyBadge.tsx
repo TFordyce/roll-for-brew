@@ -1,10 +1,18 @@
-export function ProxyBadge() {
+export function ProxyBadge({
+  label = "Proxy",
+  title = "Entered by an admin on this player's behalf",
+  className = "w-fit",
+}: {
+  label?: string;
+  title?: string;
+  className?: string;
+} = {}) {
   return (
     <span
-      className="w-fit rounded-sm border border-gilt-dark px-1 font-display text-[9px] uppercase tracking-widest text-parchment-dim"
-      title="Entered by an admin on this player's behalf"
+      className={`${className} rounded-sm border border-gilt-dark px-1 font-display text-[9px] uppercase tracking-widest text-parchment-dim`}
+      title={title}
     >
-      Proxy
+      {label}
     </span>
   );
 }

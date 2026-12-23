@@ -21,6 +21,7 @@ import {
   type RecapPhaseLabel,
   type ResolutionTraceStep,
   type RollRowTerm,
+  type StepCastPhaseLookup,
 } from "@/lib/game/traceStepKinds";
 
 export type { CastState, RecapPhaseLabel, RecapPhaseLabel as PhaseLabel, RollRowTerm };
@@ -90,6 +91,8 @@ export type RecapStep = {
   statusKind: CastState | "pending";
   pending: boolean;
 };
+
+type PhasedRecapStep = RecapStep & { phase: RecapPhaseLabel };
 
 export type PhaseGroup = {
   label: RecapPhaseLabel;
@@ -252,16 +255,125 @@ function resolvedCastState(
   return "no-op";
 }
 
+function compelledSuffix(compelledBy: string | undefined): string {
+  return compelledBy ? ` (compelled by ${compelledBy})` : "";
+}
+
+function buildCastStrip(
+  casts: RoundRecapCast[],
+  live: boolean,
+  trace: ResolutionTraceStep[],
+  advContext: AdvantageContext,
+  displayName: (playerId: string) => string,
+  compelledByOf: (castId: string | null) => string | undefined,
+): CastChip[] {
+  return casts.map((c) => {
+    const compelledBy = compelledByOf(c.castId);
+    return {
+      castId: c.castId,
+      cardName: c.cardName,
+      casterName: displayName(c.casterPlayerId),
+      state: live
+        ? c.onStack
+          ? "on-stack"
+          : "armed"
+        : resolvedCastState(c, trace, advContext),
+      ...(compelledBy ? { compelledBy } : {}),
+    };
+  });
+}
+
+function buildLiveSteps(
+  casts: RoundRecapCast[],
+  displayName: (playerId: string) => string,
+  compelledByOf: (castId: string | null) => string | undefined,
+): PhasedRecapStep[] {
+  return casts
+    .filter((c) => !c.targetPending)
+    .map((c) => {
+      const cName = displayName(c.casterPlayerId);
+      const t = c.targetPlayerId ? displayName(c.targetPlayerId) : "the table";
+      const compelledBy = compelledByOf(c.castId);
+      const sentence =
+        c.effectKind === "forfeit"
+          ? `${cName} forfeited ${c.cardName} to ${compelledBy ?? BREWMAGEDDON}`
+          : `${cName} played ${c.cardName}${c.targetPlayerId ? ` on ${t}` : ""}${compelledSuffix(compelledBy)}`;
+      return {
+        phase: c.phase === "reaction" ? "Reaction window" : "Before the roll",
+        displayIndex: "·",
+        castId: c.castId,
+        displayKind: c.effectKind ?? "spell",
+        sentence,
+        targetPlayer: c.targetPlayerId,
+        casterPlayerId: c.casterPlayerId,
+        beforeAfter: null,
+        statusLabel: "on stack",
+        statusKind: "pending",
+        pending: true,
+      };
+    });
+}
+
+function buildResolvedSteps(
+  trace: ResolutionTraceStep[],
+  displayName: (playerId: string) => string,
+  castPhase: StepCastPhaseLookup,
+  advContext: AdvantageContext,
+  compelledByOf: (castId: string | null) => string | undefined,
+): PhasedRecapStep[] {
+  return trace.map((step, i) => {
+    const target = step.targetPlayer ? displayName(step.targetPlayer) : "the table";
+    const caster = step.sourceCast.casterPlayerId ? displayName(step.sourceCast.casterPlayerId) : "";
+    const cardName = step.sourceCast.cardName ?? "";
+    const advantage = advantageResolutionFor(step, advContext);
+    const status = statusForStep(step, advantage);
+    const beforeAfter: BeforeAfter | null =
+      step.before.type === "status"
+        ? null
+        : {
+            label: pillLabel(step.before.type),
+            from: formatTraceValue(step.before.value),
+            to: formatTraceValue(step.after.value),
+            unchanged: step.before.value === step.after.value,
+          };
+    const compelledBy = compelledByOf(step.sourceCast.castId);
+    const sentence = sentenceForStep(
+      step,
+      {
+        target,
+        caster,
+        cardName,
+        compelledBy: compelledBy ?? BREWMAGEDDON,
+      },
+      displayName,
+      advantage,
+    );
+    return {
+      phase: recapPhaseForStep(step, castPhase),
+      displayIndex: String(i + 1),
+      castId: step.sourceCast.castId,
+      displayKind: step.displayKind,
+      sentence: omitsCompelledSuffix(step) ? sentence : sentence + compelledSuffix(compelledBy),
+      targetPlayer: step.targetPlayer,
+      casterPlayerId: step.sourceCast.casterPlayerId,
+      beforeAfter,
+      statusLabel: status.label,
+      statusKind: status.kind,
+      pending: false,
+    };
+  });
+}
+
 const SKIP_REASON_TEXT: Record<ReactionSkip["reason"], string> = {
   vote: "skipped by vote",
   timeout: "timed out after 5 minutes",
 };
 
 function insertReactionSkips(
-  steps: Array<RecapStep & { phase: RecapPhaseLabel }>,
+  steps: PhasedRecapStep[],
   skips: ReactionSkip[],
   displayName: (playerId: string) => string,
-): Array<RecapStep & { phase: RecapPhaseLabel }> {
+): PhasedRecapStep[] {
   if (skips.length === 0) return steps;
 
   const reasons = [...new Set(skips.map((s) => s.reason))];
@@ -271,7 +383,7 @@ function insertReactionSkips(
       return `${joinNames(names, "")}: ${SKIP_REASON_TEXT[reason]}`;
     })
     .join("; ");
-  const line: RecapStep & { phase: RecapPhaseLabel } = {
+  const line: PhasedRecapStep = {
     phase: "Reaction window",
     displayIndex: "",
     castId: null,
@@ -291,7 +403,7 @@ function insertReactionSkips(
   return [...steps.slice(0, at), line, ...steps.slice(at)];
 }
 
-function groupByPhase(steps: Array<RecapStep & { phase: RecapPhaseLabel }>): PhaseGroup[] {
+function groupByPhase(steps: PhasedRecapStep[]): PhaseGroup[] {
   const groups: PhaseGroup[] = [];
   for (const step of steps) {
     const last = groups[groups.length - 1];
@@ -334,101 +446,18 @@ export function buildRoundRecap({
   }
 
   const castById = new Map(casts.map((c) => [c.castId, c]));
-  const castPhase = (castId: string) => castById.get(castId)?.phase;
+  const castPhase: StepCastPhaseLookup = (castId) => castById.get(castId)?.phase;
   const advContext = buildAdvantageContext(data.trace, rollByPlayer);
-
   const compelledByOf = (castId: string | null): string | undefined => {
     const compelledByCastId = castId ? castById.get(castId)?.compelledByCastId : null;
     if (!compelledByCastId) return undefined;
     return castById.get(compelledByCastId)?.cardName ?? BREWMAGEDDON;
   };
-  const compelledSuffix = (compelledBy: string | undefined) =>
-    compelledBy ? ` (compelled by ${compelledBy})` : "";
 
-  const castStrip: CastChip[] = casts.map((c) => {
-    const compelledBy = compelledByOf(c.castId);
-    return {
-      castId: c.castId,
-      cardName: c.cardName,
-      casterName: displayName(c.casterPlayerId),
-      state: live
-        ? c.onStack
-          ? "on-stack"
-          : "armed"
-        : resolvedCastState(c, data.trace, advContext),
-      ...(compelledBy ? { compelledBy } : {}),
-    };
-  });
-
-  const ordered: Array<RecapStep & { phase: RecapPhaseLabel }> = live
-    ? casts
-        .filter((c) => !c.targetPending)
-        .map((c) => {
-          const cName = displayName(c.casterPlayerId);
-          const t = c.targetPlayerId ? displayName(c.targetPlayerId) : "the table";
-          const compelledBy = compelledByOf(c.castId);
-          const sentence =
-            c.effectKind === "forfeit"
-              ? `${cName} forfeited ${c.cardName} to ${compelledBy ?? BREWMAGEDDON}`
-              : `${cName} played ${c.cardName}${c.targetPlayerId ? ` on ${t}` : ""}${compelledSuffix(compelledBy)}`;
-          return {
-            phase: c.phase === "reaction" ? "Reaction window" : "Before the roll",
-            displayIndex: "·",
-            castId: c.castId,
-            displayKind: c.effectKind ?? "spell",
-            sentence,
-            targetPlayer: c.targetPlayerId,
-            casterPlayerId: c.casterPlayerId,
-            beforeAfter: null,
-            statusLabel: "on stack",
-            statusKind: "pending",
-            pending: true,
-          };
-        })
-    : data.trace.map((step, i) => {
-        const target = step.targetPlayer ? displayName(step.targetPlayer) : "the table";
-        const caster = step.sourceCast.casterPlayerId
-          ? displayName(step.sourceCast.casterPlayerId)
-          : "";
-        const cardName = step.sourceCast.cardName ?? "";
-        const advantage = advantageResolutionFor(step, advContext);
-        const status = statusForStep(step, advantage);
-        const beforeAfter: BeforeAfter | null =
-          step.before.type === "status"
-            ? null
-            : {
-                label: pillLabel(step.before.type),
-                from: formatTraceValue(step.before.value),
-                to: formatTraceValue(step.after.value),
-                unchanged: step.before.value === step.after.value,
-              };
-        const compelledBy = compelledByOf(step.sourceCast.castId);
-        const sentence = sentenceForStep(
-          step,
-          {
-            target,
-            caster,
-            cardName,
-            compelledBy: compelledBy ?? BREWMAGEDDON,
-          },
-          displayName,
-          advantage,
-        );
-        return {
-          phase: recapPhaseForStep(step, castPhase),
-          displayIndex: String(i + 1),
-          castId: step.sourceCast.castId,
-          displayKind: step.displayKind,
-          sentence: omitsCompelledSuffix(step) ? sentence : sentence + compelledSuffix(compelledBy),
-          targetPlayer: step.targetPlayer,
-          casterPlayerId: step.sourceCast.casterPlayerId,
-          beforeAfter,
-          statusLabel: status.label,
-          statusKind: status.kind,
-          pending: false,
-        };
-      });
-
+  const castStrip = buildCastStrip(casts, live, data.trace, advContext, displayName, compelledByOf);
+  const ordered = live
+    ? buildLiveSteps(casts, displayName, compelledByOf)
+    : buildResolvedSteps(data.trace, displayName, castPhase, advContext, compelledByOf);
   const withSkips = insertReactionSkips(ordered, data.reactionSkips, displayName);
 
   return {

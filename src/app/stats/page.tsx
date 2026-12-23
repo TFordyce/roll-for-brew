@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { createClient, googlePlayerId } from "@/lib/supabase/server";
 import { serverApi } from "@/lib/api/server";
 import {
@@ -14,12 +13,13 @@ import {
   getRoomRounds,
   getRoundsLostLeaderboard,
 } from "@/lib/api/reads";
-import { windowFromParam } from "@/lib/api/types";
+import { windowFromParam } from "@/lib/api/params";
 import { formatModifier } from "@/lib/game/rollCalculation";
 import { Nav } from "@/app/Nav";
 import { CardFrame } from "@/app/_components/CardFrame";
 import { CompletionGauge } from "@/app/_components/CompletionGauge";
 import { ParallaxBackdrop } from "@/app/_components/ParallaxBackdrop";
+import { ProxyBadge } from "@/app/_components/ProxyBadge";
 import { RankRow } from "@/app/_components/RankRow";
 import { WindowToggle } from "@/app/_components/WindowToggle";
 
@@ -27,15 +27,23 @@ function formatAdjustmentTime(createdAt: string): string {
   return new Date(createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function LeaderboardSection({
+type LeaderboardItem = {
+  playerId: string;
+  displayName: string | null;
+  email: string;
+};
+
+function LeaderboardSection<T extends LeaderboardItem>({
   title,
-  children,
-  isEmpty,
+  entries,
+  avatarsByPlayerId,
+  valueOf,
   first = false,
 }: {
   title: string;
-  children: ReactNode;
-  isEmpty: boolean;
+  entries: T[];
+  avatarsByPlayerId: Map<string, string | null>;
+  valueOf: (entry: T) => string | number;
   first?: boolean;
 }) {
   return (
@@ -44,10 +52,20 @@ function LeaderboardSection({
         {title}
       </h3>
       <div className="divide-y divide-gilt-dark/40">
-        {isEmpty ? (
+        {entries.length === 0 ? (
           <p className="py-2 text-sm text-parchment-dim">No rounds yet.</p>
         ) : (
-          children
+          entries.map((entry, i) => (
+            <RankRow
+              key={entry.playerId}
+              playerId={entry.playerId}
+              rank={i + 1}
+              displayName={entry.displayName}
+              email={entry.email}
+              avatarUrl={avatarsByPlayerId.get(entry.playerId) ?? null}
+              value={valueOf(entry)}
+            />
+          ))
         )}
       </div>
     </div>
@@ -90,7 +108,7 @@ export default async function StatsPage({
         getRoomRounds(api, selectedRoomId),
         getRoomAdjustments(api, selectedRoomId),
       ])
-    : [[], []] as const;
+    : ([[], []] as const);
 
   const avatarsByPlayerId = await getPlayerAvatars(api, [
     ...cupsMade.map((e) => e.playerId),
@@ -140,72 +158,29 @@ export default async function StatsPage({
         >
           <LeaderboardSection
             title="Most cups made"
-            isEmpty={cupsMade.length === 0}
+            entries={cupsMade}
+            avatarsByPlayerId={avatarsByPlayerId}
+            valueOf={(e) => e.cupsMade}
             first
-          >
-            {cupsMade.map((entry, i) => (
-              <RankRow
-                key={entry.playerId}
-                playerId={entry.playerId}
-                rank={i + 1}
-                displayName={entry.displayName}
-                email={entry.email}
-                avatarUrl={avatarsByPlayerId.get(entry.playerId) ?? null}
-                value={entry.cupsMade}
-              />
-            ))}
-          </LeaderboardSection>
-
+          />
           <LeaderboardSection
             title="Luckiest (fewest rounds lost)"
-            isEmpty={roundsLost.length === 0}
-          >
-            {roundsLost.map((entry, i) => (
-              <RankRow
-                key={entry.playerId}
-                playerId={entry.playerId}
-                rank={i + 1}
-                displayName={entry.displayName}
-                email={entry.email}
-                avatarUrl={avatarsByPlayerId.get(entry.playerId) ?? null}
-                value={entry.roundsLost}
-              />
-            ))}
-          </LeaderboardSection>
-
+            entries={roundsLost}
+            avatarsByPlayerId={avatarsByPlayerId}
+            valueOf={(e) => e.roundsLost}
+          />
           <LeaderboardSection
             title="Loss percentage"
-            isEmpty={lossPercentage.length === 0}
-          >
-            {lossPercentage.map((entry, i) => (
-              <RankRow
-                key={entry.playerId}
-                playerId={entry.playerId}
-                rank={i + 1}
-                displayName={entry.displayName}
-                email={entry.email}
-                avatarUrl={avatarsByPlayerId.get(entry.playerId) ?? null}
-                value={`${entry.lossPercentage}% (${entry.roundsLost}/${entry.roundsPlayed})`}
-              />
-            ))}
-          </LeaderboardSection>
-
+            entries={lossPercentage}
+            avatarsByPlayerId={avatarsByPlayerId}
+            valueOf={(e) => `${e.lossPercentage}% (${e.roundsLost}/${e.roundsPlayed})`}
+          />
           <LeaderboardSection
             title="Highest modifier ever reached"
-            isEmpty={modifierPeak.length === 0}
-          >
-            {modifierPeak.map((entry, i) => (
-              <RankRow
-                key={entry.playerId}
-                playerId={entry.playerId}
-                rank={i + 1}
-                displayName={entry.displayName}
-                email={entry.email}
-                avatarUrl={avatarsByPlayerId.get(entry.playerId) ?? null}
-                value={entry.peakModifier}
-              />
-            ))}
-          </LeaderboardSection>
+            entries={modifierPeak}
+            avatarsByPlayerId={avatarsByPlayerId}
+            valueOf={(e) => e.peakModifier}
+          />
         </CardFrame>
       </section>
 
@@ -247,19 +222,17 @@ export default async function StatsPage({
                   <p className="pl-10 text-xs text-parchment-dim">
                     Brewer: {round.brewerDisplayName ?? round.brewerEmail}
                     {round.backfilled ? (
-                      <span
-                        className="ml-2 rounded-sm border border-gilt-dark px-1 font-display text-[9px] uppercase tracking-widest text-parchment-dim"
+                      <ProxyBadge
+                        label="Backfilled"
                         title="This entire round was bulk-recorded after the fact by an admin"
-                      >
-                        Backfilled
-                      </span>
+                        className="ml-2"
+                      />
                     ) : round.hasProxyRoll ? (
-                      <span
-                        className="ml-2 rounded-sm border border-gilt-dark px-1 font-display text-[9px] uppercase tracking-widest text-parchment-dim"
+                      <ProxyBadge
+                        label="Proxy roll"
                         title="At least one roll in this round was entered by an admin on a player's behalf"
-                      >
-                        Proxy roll
-                      </span>
+                        className="ml-2"
+                      />
                     ) : null}
                   </p>
                 </div>

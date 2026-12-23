@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { serverApi } from "@/lib/api/server";
 import { whitelistFailureMessage } from "@/lib/api/refusals";
-import { splitEmails } from "@/lib/api/types";
+import { splitEmails } from "@/lib/api/params";
 
 export type AddToWhitelistState =
   | { status: "idle" }

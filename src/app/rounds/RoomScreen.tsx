@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useRoomRefresh, useRoomView } from "@/lib/room/RoomViewProvider";
-import { lastDripNotice } from "@/lib/game/lastDrip";
+import type { RoomViewResponse } from "@/lib/api/client";
+import { lastDripNotice, type LastDripPreview } from "@/lib/game/lastDrip";
 import { SKIP_VOTE_GRACE_MS } from "@/lib/game/skipVote";
 import type {
   CompelledCast,
@@ -13,7 +14,6 @@ import type {
   PendingCast,
   RollInputMode,
 } from "@/lib/api/types";
-import type { LastDripPreview } from "@/lib/game/lastDrip";
 import {
   closeRoundAction,
   declareInAction,
@@ -23,7 +23,7 @@ import {
 } from "@/app/rounds/actions";
 import { DeclarationForm } from "@/app/rounds/DeclarationForm";
 import { RoundReplayPrompt } from "@/app/rounds/RoundReplayPrompt";
-import { RoundReveal, type RoundRevealParticipant } from "@/app/rounds/RoundReveal";
+import { RoundReveal } from "@/app/rounds/RoundReveal";
 import { useRoundRevealTable } from "@/app/rounds/useRoundRevealTable";
 import { DiceTable } from "@/app/rounds/DiceTable";
 import { RollInputPicker } from "@/app/rounds/RollInputPicker";
@@ -37,9 +37,9 @@ import { PendingSpellDiePanel } from "@/app/rounds/PendingSpellDiePanel";
 import { ReactionBanner } from "@/app/rounds/ReactionBanner";
 import { CompelledCastPanel } from "@/app/rounds/CompelledCastPanel";
 import { TeaPartyRevoltPanel } from "@/app/rounds/TeaPartyRevoltPanel";
+import { RoomRosterGrid } from "@/app/rounds/RoomRosterGrid";
 import { RoundRecapHistory } from "@/app/_components/RoundRecapHistory";
 import { CardFrame } from "@/app/_components/CardFrame";
-import { PlayerTile } from "@/app/_components/PlayerTile";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { BrewRatingPanel } from "@/app/_components/BrewRatingPanel";
 import { LiveRollForOthers } from "@/app/admin/test-room/LiveRollForOthers";
@@ -48,10 +48,62 @@ import { LiveRollForOthers } from "@/app/admin/test-room/LiveRollForOthers";
 // below replaces that edge to make room for the dice table.
 const MAIN_PADDING_PX = 32;
 
+const BUTTON_BASE =
+  "w-full rounded-md border-2 px-4 py-2 font-display text-sm uppercase tracking-widest disabled:cursor-not-allowed";
 const PRIMARY_BUTTON =
-  "w-full rounded-md border-2 border-gilt bg-ember px-4 py-2 font-display text-sm uppercase tracking-widest text-parchment hover:bg-ember-bright disabled:cursor-not-allowed disabled:border-gilt-dark disabled:bg-tavern-panel-dark disabled:text-parchment-dim disabled:hover:bg-tavern-panel-dark";
+  `${BUTTON_BASE} border-gilt bg-ember text-parchment hover:bg-ember-bright disabled:border-gilt-dark disabled:bg-tavern-panel-dark disabled:text-parchment-dim disabled:hover:bg-tavern-panel-dark`;
 const SECONDARY_BUTTON =
-  "w-full rounded-md border-2 border-gilt-dark bg-transparent px-4 py-2 font-display text-sm uppercase tracking-widest text-parchment-dim hover:border-gilt hover:text-parchment disabled:cursor-not-allowed disabled:hover:border-gilt-dark disabled:hover:text-parchment-dim";
+  `${BUTTON_BASE} border-gilt-dark bg-transparent text-parchment-dim hover:border-gilt hover:text-parchment disabled:hover:border-gilt-dark disabled:hover:text-parchment-dim`;
+
+const VARIANT_CONFIG = {
+  home: {
+    showBrewRating: true,
+    showLiveRollForOthers: false,
+    showBottomOrderPicker: false,
+    orderCueDirection: "above",
+    idleRosterTitle: "The Room",
+    includeRoomIdOnStart: false,
+  },
+  testRoom: {
+    showBrewRating: false,
+    showLiveRollForOthers: true,
+    showBottomOrderPicker: true,
+    orderCueDirection: "below",
+    idleRosterTitle: "Test Roster",
+    includeRoomIdOnStart: true,
+  },
+} as const;
+
+type ReactionSkipVote = NonNullable<RoomViewResponse["viewer"]["reaction"]>["skipVote"];
+
+function toSkipVoteProps(skipVote: ReactionSkipVote) {
+  if (!skipVote) return null;
+  return {
+    votes: skipVote.votes,
+    threshold: skipVote.threshold,
+    hasVoted: skipVote.hasVoted,
+    canVote: skipVote.canVote,
+    waitedOn: skipVote.waitedOn,
+    graceEndsAt: new Date(Date.parse(skipVote.pollRoundStartedAt) + SKIP_VOTE_GRACE_MS),
+  };
+}
+
+function selectViewerData(viewer: RoomViewResponse["viewer"]) {
+  return {
+    heldCards: viewer.heldCards as HeldSpellCard[],
+    heldCard: viewer.heldCard as HeldSpellCard | null,
+    heldReactionCard: viewer.heldReactionCard as HeldSpellCard | null,
+    dispellableEffects: viewer.dispellableEffects as DispellableEffect[],
+    rollInputMode: viewer.rollInputMode as RollInputMode | null,
+    spellDieRollInputMode: viewer.spellDieRollInputMode as RollInputMode | null,
+    drinkDefault: viewer.defaultDrinkType as DrinkType | null,
+    lastDrip: viewer.lastDripPreview as LastDripPreview | null,
+    menu: viewer.menu as MenuEntry[],
+    pendingCasts: viewer.pendingCasts as PendingCast[],
+    compelledMine: (viewer.compelledCast?.mine ?? null) as CompelledCast | null,
+    pendingDrawTrigger: viewer.pendingSpellDraw?.trigger as "nat1" | "nat20" | undefined,
+  };
+}
 
 export function RoomScreen({
   variant,
@@ -74,6 +126,7 @@ export function RoomScreen({
   const roomId = room.roomId;
   const selfPlayerId = viewer.playerId;
   const active = room.activeRound;
+  const config = VARIANT_CONFIG[variant];
   const isTestRoom = variant === "testRoom";
 
   const roster = room.roster;
@@ -81,19 +134,14 @@ export function RoomScreen({
   const nameOf = (id: string, fallback = "Someone") => namesByPlayerId[id] ?? fallback;
 
   const participants = active?.participants ?? [];
-  const heldCards = viewer.heldCards as HeldSpellCard[];
-  const heldCard = viewer.heldCard as HeldSpellCard | null;
-  const dispellableEffects = viewer.dispellableEffects as DispellableEffect[];
   const currentLayer = active?.currentLayer ?? 0;
-  const rollInputMode = viewer.rollInputMode as RollInputMode | null;
-  const drinkDefault = viewer.defaultDrinkType as DrinkType | null;
-  const lastDrip = viewer.lastDripPreview as LastDripPreview | null;
-  const castNotice = lastDripNotice(lastDrip, (id) => nameOf(id, "A player"));
-
   const showClosed = active?.status === "closed";
   const tiedParticipants = active?.tiedParticipants ?? [];
   const compelled = viewer.compelledCast;
   const reaction = viewer.reaction;
+  const selected = selectViewerData(viewer);
+  const castNotice = lastDripNotice(selected.lastDrip, (id) => nameOf(id, "A player"));
+
   const {
     heldReveal,
     holdReveal,
@@ -137,21 +185,18 @@ export function RoomScreen({
         />
       ) : null}
 
-      {!isTestRoom ? (
+      {config.showBrewRating ? (
         <BrewRatingPanel round={viewer.rateableRound} raterInitials={raterInitials} />
       ) : null}
 
       {viewer.panels.menu ? (
-        <RoundMenu
-          entries={viewer.menu as MenuEntry[]}
-          participants={viewer.menuParticipants}
-        />
+        <RoundMenu entries={selected.menu} participants={viewer.menuParticipants} />
       ) : null}
 
-      {viewer.pendingSpellDraw ? (
+      {viewer.pendingSpellDraw && selected.pendingDrawTrigger ? (
         <SpellDrawChoicePanel
           roundId={viewer.pendingSpellDraw.roundId}
-          trigger={viewer.pendingSpellDraw.trigger as "nat1" | "nat20"}
+          trigger={selected.pendingDrawTrigger}
           catalogNames={viewer.pendingSpellDraw.catalogNames}
           otherCount={viewer.pendingSpellDraw.otherCount}
         />
@@ -165,11 +210,11 @@ export function RoomScreen({
         />
       ) : null}
 
-      {active && viewer.panels.pendingSpellDie && viewer.spellDieRollInputMode ? (
+      {active && viewer.panels.pendingSpellDie && selected.spellDieRollInputMode ? (
         <PendingSpellDiePanel
           roundId={active.roundId}
           pendingDice={viewer.pendingSpellDice}
-          rollInputMode={viewer.spellDieRollInputMode as RollInputMode}
+          rollInputMode={selected.spellDieRollInputMode}
         />
       ) : null}
 
@@ -178,15 +223,15 @@ export function RoomScreen({
       {active && viewer.panels.compelledCast ? (
         <CompelledCastPanel
           roundId={active.roundId}
-          compelled={(compelled?.mine ?? null) as CompelledCast | null}
-          held={heldCard}
-          brewmageddonCasterName={compelled?.mine ? nameOf(compelled.mine.brewmageddonCasterId) : ""}
+          compelled={selected.compelledMine}
+          held={selected.heldCard}
+          brewmageddonCasterName={selected.compelledMine ? nameOf(selected.compelledMine.brewmageddonCasterId) : ""}
           waitingOnNames={(compelled?.waitingOnOthers ?? [])
             .filter((id) => id !== selfPlayerId)
             .map((id) => namesByPlayerId[id] ?? id)}
           participants={participants}
           selfPlayerId={selfPlayerId}
-          dispellableEffects={dispellableEffects}
+          dispellableEffects={selected.dispellableEffects}
           heistTargetIds={viewer.heistTargetIds}
           castNotice={castNotice}
         />
@@ -203,9 +248,9 @@ export function RoomScreen({
       ) : null}
 
       <SpellCardPanel
-        heldCards={heldCards}
-        held={heldCard}
-        pendingCasts={viewer.pendingCasts as PendingCast[]}
+        heldCards={selected.heldCards}
+        held={selected.heldCard}
+        pendingCasts={selected.pendingCasts}
         roundId={active?.roundId ?? null}
         roundIsClosed={showClosed}
         participants={participants}
@@ -213,8 +258,8 @@ export function RoomScreen({
         roomId={roomId}
       />
       <HeldCardThumbnail
-        held={heldCard}
-        dispellableEffects={dispellableEffects}
+        held={selected.heldCard}
+        dispellableEffects={selected.dispellableEffects}
         roundId={active?.roundId ?? null}
         roundIsOpen={active?.status === "open"}
         participants={participants}
@@ -234,7 +279,7 @@ export function RoomScreen({
                   selfPlayerId={selfPlayerId}
                   ownRoll={viewer.ownRoll}
                   tiedParticipants={tiedParticipants}
-                  rollInputMode={rollInputMode}
+                  rollInputMode={selected.rollInputMode}
                 />
               ) : null}
 
@@ -273,34 +318,21 @@ export function RoomScreen({
           ) : active ? (
             <div>
               <CardFrame title="Who's In?">
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(96px,1fr))] gap-3">
-                  {roster.map((entry) => (
-                    <PlayerTile
-                      key={entry.playerId}
-                      displayName={entry.displayName}
-                      email={entry.email}
-                      avatarUrl={entry.avatarUrl}
-                      modifier={entry.modifier}
-                      joined={entry.joined}
-                      isStarter={entry.playerId === active.startedBy}
-                      effectBadges={entry.effectBadges}
-                      {...(isTestRoom
-                        ? {}
-                        : {
-                            playerId: entry.playerId,
-                            roomId,
-                            selfPlayerId,
-                            orderRoundId: viewer.orderRoundId ?? undefined,
-                            orderInitialDrinkType: drinkDefault,
-                            orderPlaced: Boolean(viewer.myOrderForRound),
-                          })}
-                    />
-                  ))}
-                </div>
+                <RoomRosterGrid
+                  roster={roster}
+                  mode="open"
+                  isTestRoom={isTestRoom}
+                  roomId={roomId}
+                  selfPlayerId={selfPlayerId}
+                  startedBy={active.startedBy}
+                  orderRoundId={viewer.orderRoundId ?? undefined}
+                  orderInitialDrinkType={selected.drinkDefault}
+                  orderPlaced={Boolean(viewer.myOrderForRound)}
+                />
 
                 {viewer.orderCue ? (
                   <p className="mt-4 text-xs text-gilt-bright">
-                    🫖 Don&rsquo;t forget to set your Order {isTestRoom ? "below" : "above"}.
+                    🫖 Don&rsquo;t forget to set your Order {config.orderCueDirection}.
                   </p>
                 ) : null}
 
@@ -338,24 +370,24 @@ export function RoomScreen({
             </div>
           ) : null}
 
-          {active && viewer.panels.rollInput && rollInputMode ? (
+          {active && viewer.panels.rollInput && selected.rollInputMode ? (
             <RollInputPicker
-              mode={rollInputMode}
+              mode={selected.rollInputMode}
               roundId={active.roundId}
               onRollSubmitted={die.rollSubmitted}
             />
           ) : null}
 
-          {isTestRoom && active ? <LiveRollForOthers view={view} /> : null}
+          {config.showLiveRollForOthers && active ? <LiveRollForOthers view={view} /> : null}
         </section>
       ) : null}
 
-      {isTestRoom && viewer.orderRoundId ? (
+      {config.showBottomOrderPicker && viewer.orderRoundId ? (
         <section className="w-full max-w-md">
           <OrderPicker
             key={viewer.orderRoundId}
             roundId={viewer.orderRoundId}
-            initialDrinkType={drinkDefault}
+            initialDrinkType={selected.drinkDefault}
             orderPlaced={Boolean(viewer.myOrderForRound)}
           />
         </section>
@@ -369,22 +401,11 @@ export function RoomScreen({
           selfPlayerId={selfPlayerId}
           eligible={reaction.eligible}
           alreadyPassed={reaction.alreadyPassed}
-          heldReactionCard={viewer.heldReactionCard as HeldSpellCard | null}
+          heldReactionCard={selected.heldReactionCard}
           stack={reaction.stackInResolutionOrder}
           participants={participants}
           pendingPlayers={reaction.pendingPlayers}
-          skipVote={
-            reaction.skipVote
-              ? {
-                  votes: reaction.skipVote.votes,
-                  threshold: reaction.skipVote.threshold,
-                  hasVoted: reaction.skipVote.hasVoted,
-                  canVote: reaction.skipVote.canVote,
-                  waitedOn: reaction.skipVote.waitedOn,
-                  graceEndsAt: new Date(Date.parse(reaction.skipVote.pollRoundStartedAt) + SKIP_VOTE_GRACE_MS),
-                }
-              : null
-          }
+          skipVote={toSkipVoteProps(reaction.skipVote)}
           compelled={reaction.compelled}
           courageTokens={reaction.courageTokens}
           selfModifier={roster.find((r) => r.playerId === selfPlayerId)?.modifier ?? 0}
@@ -394,32 +415,20 @@ export function RoomScreen({
       {!active && !heldReveal ? (
         <section className="w-full max-w-md">
           <div>
-            <CardFrame title={isTestRoom ? "Test Roster" : "The Room"}>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(96px,1fr))] gap-3">
-                {roster.map((entry) => (
-                  <PlayerTile
-                    key={entry.playerId}
-                    displayName={entry.displayName}
-                    email={entry.email}
-                    avatarUrl={entry.avatarUrl}
-                    modifier={entry.modifier}
-                    effectBadges={entry.effectBadges}
-                    {...(isTestRoom
-                      ? { isTest: entry.isTest }
-                      : {
-                          playerId: entry.playerId,
-                          roomId,
-                          selfPlayerId,
-                          orderRoundId: viewer.orderRoundId ?? undefined,
-                          orderInitialDrinkType: drinkDefault,
-                        })}
-                  />
-                ))}
-              </div>
+            <CardFrame title={config.idleRosterTitle}>
+              <RoomRosterGrid
+                roster={roster}
+                mode="idle"
+                isTestRoom={isTestRoom}
+                roomId={roomId}
+                selfPlayerId={selfPlayerId}
+                orderRoundId={viewer.orderRoundId ?? undefined}
+                orderInitialDrinkType={selected.drinkDefault}
+              />
 
               {viewer.canStartRound ? (
                 <form action={startRoundAction} className="mt-4">
-                  {isTestRoom ? <input type="hidden" name="roomId" value={roomId} /> : null}
+                  {config.includeRoomIdOnStart ? <input type="hidden" name="roomId" value={roomId} /> : null}
                   <SubmitButton className={PRIMARY_BUTTON}>Start Round</SubmitButton>
                 </form>
               ) : null}

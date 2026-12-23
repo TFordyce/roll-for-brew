@@ -70,8 +70,8 @@ public static class Evaluator
         var rolls = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == layer).OrderBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
         if (rolls.Count < expected) throw Refusals.ResolveRoundNotAllRolled.Exception("resolve_round: not all participants have rolled yet");
 
-        var tied = RoundQueries.PickLowest(rolls.Select(r => r.PlayerId).ToList(), rolls.Select(r => r.Value).ToList(),
-            rolls.Select(r => (decimal)r.ModifierSnapshot).ToList(), null);
+        var tied = RoundQueries.PickLowest(
+            rolls.Select(r => new RollEntry(r.PlayerId, r.Value, r.ModifierSnapshot)).ToList());
         var one = tied.Count == 1;
         var outcome = one ? "brewer" : "tie";
         var supersededEarls = SupersededEarlEffectIds(ctx.S, ctx.Round, outcome, [], null);

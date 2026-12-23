@@ -55,9 +55,7 @@ public static class RoundBackfillRules
             {
                 var rolls = await InsertLayer(s, roundId, i, layers[i], expected, modifiers, ct);
                 var lowest = RoundQueries.PickLowest(
-                    rolls.Select(r => r.PlayerId).ToList(),
-                    rolls.Select(r => r.Value).ToList(),
-                    rolls.Select(r => (decimal)r.Modifier).ToList());
+                    rolls.Select(r => new RollEntry(r.PlayerId, r.Value, r.Modifier)).ToList());
 
                 if (lowest.Count == 1)
                 {

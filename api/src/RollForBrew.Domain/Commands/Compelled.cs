@@ -32,8 +32,7 @@ public static class Compelled
         var result = new List<OutstandingCompulsion>();
         foreach (var bm in roundCasts.Where(c => c.EffectKind == EffectKind.CompelCast.ToWire()))
         {
-            var negated = bm.Negated || resolvedClr.Any(r => r.VictimGroup == bm.CardInstanceId
-                && r.CounterKind == EffectKind.ContestedNegate.ToWire() && r.CounterSucceeded && !r.CounterNegated && !r.CounterBackfired);
+            var negated = bm.Negated || RoundQueries.IsGroupCountered(resolvedClr, bm.CardInstanceId);
             if (negated) continue;
 
             foreach (var entry in bm.CastInputs.Read<CompelledSetPayload>()?.Compelled ?? [])
@@ -159,7 +158,7 @@ public static class Compelled
             if (card.Target == "CARD")
                 // Another player's cast to answer. A Courage Token spend (issue #439) isn't a card, so it isn't one.
                 return s.SpellCasts.Any(c => c.RoundId == roundId && c.CasterId != player && c.EffectKind != "forfeit"
-                    && !((JsonElement?)c.CastInputs).Has("courage_token_cast_id"));
+                    && CastEffectHelpers.IsTargetableCast(c));
             if (card.Target == "OPPONENT") return others >= 1;
             return card.Target is "SELF" or "PLAYER" or "TABLE";
         }
@@ -168,11 +167,9 @@ public static class Compelled
         var dispel = s.SpellCardEffects.Where(e => e.CardId == card.Id && e.EffectKind == "dispel").OrderBy(e => e.Ordinal).FirstOrDefault();
         if (dispel is not null)
         {
-            var tiers = ((JsonElement?)dispel.EffectParams).Get("tiers").Items()
-                .Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()).ToHashSet();
+            var tiers = CastEffectHelpers.DispelTiers(dispel.EffectParams);
             var cards = s.SpellCards.ToDictionary(c => c.Id);
-            return ActiveEffects.AsOf(s, round.RoomId, roundId)
-                .Any(e => !e.IsUndispellable && cards.TryGetValue(e.CardId, out var c) && tiers.Contains(c.Tier));
+            return CastEffectHelpers.DispellableEffects(ActiveEffects.AsOf(s, round.RoomId, roundId), cards, tiers).Any();
         }
 
         if (CardCapabilities.RequiresTwoOtherParticipants(card.Name)) return others >= 2;

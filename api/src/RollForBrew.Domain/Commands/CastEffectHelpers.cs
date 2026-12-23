@@ -16,6 +16,48 @@ internal static class CastEffectHelpers
     public static bool IsTableRole(string? targetRole) =>
         targetRole is "TABLE" or "ALL_OTHER_PLAYERS";
 
+    /// <summary>A card with exactly one effect row reports it; any other has none.</summary>
+    public static SpellCardEffectRow? SoleEffect(RoundSnapshot s, Guid cardId)
+    {
+        SpellCardEffectRow? sole = null;
+        foreach (var e in s.SpellCardEffects)
+        {
+            if (e.CardId != cardId) continue;
+            if (sole is not null) return null;
+            sole = e;
+        }
+        return sole;
+    }
+
+    /// <summary>Whether a cast is awaiting an explicit player target (deferred target, not a table/all-other-players fan-out).</summary>
+    public static bool IsAwaitingExplicitTarget(SpellCastRow cast) =>
+        cast.TargetPending && !IsTableRole(cast.TargetRole);
+
+    /// <summary>Parses the <c>tiers</c> array from a dispel effect's <c>effect_params</c>.</summary>
+    public static HashSet<string> DispelTiers(JsonElement? effectParams) =>
+        effectParams.Get("tiers").Items()
+            .Where(t => t.ValueKind == JsonValueKind.String)
+            .Select(t => t.GetString()!)
+            .ToHashSet();
+
+    /// <summary>Live active effects that can be dispelled by a dispel covering <paramref name="tiers"/>.</summary>
+    public static IEnumerable<(ActiveEffectRow Effect, SpellCardRow Card)> DispellableEffects(
+        IEnumerable<ActiveEffectRow> live,
+        IReadOnlyDictionary<Guid, SpellCardRow> cardsById,
+        IReadOnlySet<string> tiers)
+    {
+        foreach (var e in live)
+        {
+            if (e.IsUndispellable) continue;
+            if (cardsById.TryGetValue(e.CardId, out var card) && tiers.Contains(card.Tier))
+                yield return (e, card);
+        }
+    }
+
+    /// <summary>Whether a cast row represents a targetable spell card (excluding Courage Token spends, #439).</summary>
+    public static bool IsTargetableCast(SpellCastRow cast) =>
+        !cast.CastInputs.Has("courage_token_cast_id");
+
     public static IReadOnlyList<string> OrderedParticipants(RoundSnapshot s, Guid roundId) =>
         [.. s.RoundParticipants
             .Where(p => p.RoundId == roundId)
