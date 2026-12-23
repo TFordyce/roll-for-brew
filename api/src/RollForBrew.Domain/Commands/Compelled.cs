@@ -72,18 +72,21 @@ public static class Compelled
     /// (<see cref="ActiveEffectPersistence.FanOut"/>), then every row of the cast is stamped <c>compelled_by</c>.
     /// <paramref name="writes"/> are the cast's writes so far: the outstanding set is judged with its new rows in place.</summary>
     public static IReadOnlyList<Write> FinishCompelledCast(
-        RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance, IDieRoller dice)
+        RoundSnapshot s, IEnumerable<Write> writes, Guid roundId, string player, Guid instance, IDieRoller dice) =>
+        FinishCompelledCast(SnapshotPatcher.Begin(s).Apply(writes), roundId, player, instance, dice);
+
+    /// <summary>Incremental overload operating on an already-patched <see cref="SnapshotPatchState"/>
+    /// (avoids re-applying prior writes when the caller already maintains patch state).</summary>
+    public static IReadOnlyList<Write> FinishCompelledCast(
+        SnapshotPatchState state, Guid roundId, string player, Guid instance, IDieRoller dice)
     {
-        var writeList = writes.ToList();
-        var after = SnapshotPatcher.Apply(s, writeList);
-        if (OutstandingCompulsions(after, roundId).FirstOrDefault(o => o.Player == player && o.Instance == instance) is not { } owed)
+        if (OutstandingCompulsions(state.Current, roundId).FirstOrDefault(o => o.Player == player && o.Instance == instance) is not { } owed)
             return [];
-        return
-        [
-            .. ActiveEffectPersistence.FanOut(s, writeList, roundId, instance, dice),
-            new MergeCastInputs(roundId, instance, player,
-                new JsonObject { ["compelled_by"] = owed.CompelledBy.ToString() }.ToJsonString()),
-        ];
+        var fannedOut = ActiveEffectPersistence.FanOut(state, roundId, instance, dice);
+        var stamp = new MergeCastInputs(roundId, instance, player,
+            new JsonObject { ["compelled_by"] = owed.CompelledBy.ToString() }.ToJsonString());
+        state.Apply(stamp);
+        return [.. fannedOut, stamp];
     }
 
     /// <summary>Run once the round closes: every unnegated Brewmageddon records each non-excluded
@@ -104,11 +107,11 @@ public static class Compelled
 
         var setWrite = new SetCompelledSet(roundId, patch);
         var writes = new List<Write> { setWrite };
-        var sim = SnapshotPatcher.Apply(s, setWrite);
+        var sim = SnapshotPatcher.Begin(s).Apply(setWrite);
         var mint = newId ?? Guid.NewGuid;
-        foreach (var owed in OutstandingCompulsions(sim, roundId).Where(o => o.CastingTime == "A").ToList())
-            if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, sim.InDeck.ToHashSet()))
-                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target", mint);
+        foreach (var owed in OutstandingCompulsions(sim.Current, roundId).Where(o => o.CastingTime == "A").ToList())
+            if (!HasLegalTarget(sim.Current, roundId, owed.Player, owed.Instance, sim.Current.InDeck.ToHashSet()))
+                ApplyForfeit(sim, writes, roundId, owed.Player, "no_legal_target", mint);
         return writes;
     }
 
@@ -116,12 +119,12 @@ public static class Compelled
     public static IReadOnlyList<Write> ForfeitUntargetableReactions(RoundSnapshot s, Guid roundId, Func<Guid>? newId = null)
     {
         var writes = new List<Write>();
-        var sim = s;
+        var sim = SnapshotPatcher.Begin(s);
         var inDeck = new HashSet<Guid>();
         var mint = newId ?? Guid.NewGuid;
         foreach (var owed in OutstandingCompulsions(s, roundId).Where(o => o.CastingTime == "R").ToList())
-            if (!HasLegalTarget(sim, roundId, owed.Player, owed.Instance, inDeck))
-                ApplyForfeit(ref sim, writes, roundId, owed.Player, "no_legal_target", mint);
+            if (!HasLegalTarget(sim.Current, roundId, owed.Player, owed.Instance, inDeck))
+                ApplyForfeit(sim, writes, roundId, owed.Player, "no_legal_target", mint);
         return writes;
     }
 
@@ -129,18 +132,17 @@ public static class Compelled
     public static IReadOnlyList<Write> Forfeit(RoundSnapshot s, Guid roundId, string player, string reason, Func<Guid>? newId = null)
     {
         var writes = new List<Write>();
-        var sim = s;
-        ApplyForfeit(ref sim, writes, roundId, player, reason, newId ?? Guid.NewGuid);
+        ApplyForfeit(SnapshotPatcher.Begin(s), writes, roundId, player, reason, newId ?? Guid.NewGuid);
         return writes;
     }
 
-    private static void ApplyForfeit(ref RoundSnapshot s, List<Write> writes, Guid roundId, string player, string reason, Func<Guid> newId)
+    private static void ApplyForfeit(SnapshotPatchState state, List<Write> writes, Guid roundId, string player, string reason, Func<Guid> newId)
     {
-        if (OutstandingCompulsions(s, roundId).FirstOrDefault(o => o.Player == player) is not { } owed) return;
+        if (OutstandingCompulsions(state.Current, roundId).FirstOrDefault(o => o.Player == player) is not { } owed) return;
         var instance = owed.Instance ?? throw new InvalidOperationException($"_forfeit_compelled_card: {player} owes no card instance");
         var write = new ForfeitCompelledCard(newId(), roundId, player, instance, owed.CastingTime, owed.CompelledBy, reason);
         writes.Add(write);
-        s = SnapshotPatcher.Apply(s, write);
+        state.Apply(write);
     }
 
     /// <summary>Whether <paramref name="player"/>'s owed card could be legally cast now.</summary>

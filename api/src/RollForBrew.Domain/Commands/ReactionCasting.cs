@@ -109,9 +109,11 @@ public static class ReactionCasting
         }
 
         // _rr_reopen_or_close_reaction_poll, judged with the card spent and the cast in place.
-        var after = SnapshotPatcher.Apply(s, writes);
-        writes.AddRange(ReactionWindows.ReopenOrClosePoll(after, roundId, window.Id));
-        writes.AddRange(Compelled.FinishCompelledCast(s, writes, roundId, player, held.InstanceId, dice));
+        var state = SnapshotPatcher.Begin(s).Apply(writes);
+        var pollWrites = ReactionWindows.ReopenOrClosePoll(state.Current, roundId, window.Id);
+        writes.AddRange(pollWrites);
+        state.Apply(pollWrites);
+        writes.AddRange(Compelled.FinishCompelledCast(state, roundId, player, held.InstanceId, dice));
         return new Decision<Guid?>(writes, Changed, castId);
     }
 
