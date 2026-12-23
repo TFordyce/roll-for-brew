@@ -50,19 +50,11 @@ export async function getIsAdmin(
 }
 
 export async function getRealPlayers(api: Pick<ApiClient, "listPlayers">): Promise<RealPlayer[]> {
-  return (await api.listPlayers({ isTest: false })).map((row) => ({
-    id: row.id,
-    displayName: row.displayName,
-    email: row.email,
-  }));
+  return api.listPlayers({ isTest: false });
 }
 
 export async function getTestPlayers(api: Pick<ApiClient, "listPlayers">): Promise<RealPlayer[]> {
-  return (await api.listPlayers({ isTest: true })).map((row) => ({
-    id: row.id,
-    displayName: row.displayName,
-    email: row.email,
-  }));
+  return api.listPlayers({ isTest: true });
 }
 
 export async function getRoomRoster(
@@ -86,16 +78,7 @@ export async function getActiveRound(
   roomId: string,
 ): Promise<ActiveRound | null> {
   const { round } = await api.getActiveRound(roomId);
-  if (!round) return null;
-  return {
-    id: round.id,
-    roomId: round.roomId,
-    startedBy: round.startedBy,
-    status: round.status as RoundStatus,
-    startedAt: round.startedAt,
-    closedAt: round.closedAt,
-    currentLayer: round.currentLayer,
-  };
+  return round ? { ...round, status: round.status as RoundStatus } : null;
 }
 
 export async function getRollInputMode(api: Pick<ApiClient, "getMySettings">): Promise<RollInputMode> {
@@ -186,31 +169,14 @@ export async function getInDeckSpellCards(
   api: Pick<ApiClient, "getInDeckSpellCards">,
   roomId: string,
 ): Promise<InDeckSpellCard[]> {
-  return (await api.getInDeckSpellCards(roomId)).map((row) => ({
-    cardId: row.cardId,
-    name: row.name,
-    tier: row.tier as InDeckSpellCard["tier"],
-    target: row.target as InDeckSpellCard["target"],
-    castingTime: row.castingTime as InDeckSpellCard["castingTime"],
-    edition: row.edition as InDeckSpellCard["edition"],
-  }));
+  return (await api.getInDeckSpellCards(roomId)) as InDeckSpellCard[];
 }
 
 export async function getPlayerSpellCollection(
   api: Pick<ApiClient, "getPlayerSpellCollection">,
   playerId: string,
 ): Promise<SpellCollectionCard[]> {
-  return (await api.getPlayerSpellCollection(playerId)).map((row) => ({
-    cardId: row.cardId,
-    name: row.name,
-    castingTime: row.castingTime as SpellCollectionCard["castingTime"],
-    target: row.target as SpellCollectionCard["target"],
-    tier: row.tier as SpellCollectionCard["tier"],
-    effectText: row.effectText,
-    drawCount: row.drawCount,
-    myRating: row.myRating,
-    isCastEligible: row.isCastEligible,
-  }));
+  return (await api.getPlayerSpellCollection(playerId)) as SpellCollectionCard[];
 }
 
 export async function getCupsMadeLeaderboard(
@@ -273,48 +239,21 @@ export async function getPlayerStatsSnapshot(
 export async function getRoomHistory(
   api: Pick<ApiClient, "getRoomHistory">,
 ): Promise<RoomHistoryEntry[]> {
-  return (await api.getRoomHistory()).map((row) => ({
-    roomId: row.roomId,
-    date: row.date ?? "",
-    resolvedRoundCount: row.resolvedRoundCount,
-  }));
+  return (await api.getRoomHistory()).map((row) => ({ ...row, date: row.date ?? "" }));
 }
 
 export async function getRoomRounds(
   api: Pick<ApiClient, "getRoomRounds">,
   roomId: string,
 ): Promise<RoomRoundEntry[]> {
-  return (await api.getRoomRounds(roomId)).map((row) => ({
-    roundId: row.roundId,
-    resolvedAt: row.resolvedAt ?? "",
-    cupsMade: row.cupsMade,
-    starterId: row.starterId,
-    starterDisplayName: row.starterDisplayName,
-    starterEmail: row.starterEmail,
-    brewerId: row.brewerId,
-    brewerDisplayName: row.brewerDisplayName,
-    brewerEmail: row.brewerEmail,
-    hasProxyRoll: row.hasProxyRoll,
-    backfilled: row.backfilled,
-  }));
+  return (await api.getRoomRounds(roomId)).map((row) => ({ ...row, resolvedAt: row.resolvedAt ?? "" }));
 }
 
 export async function getRoomAdjustments(
   api: Pick<ApiClient, "getRoomAdjustments">,
   roomId: string,
 ): Promise<RoomAdjustmentEntry[]> {
-  return (await api.getRoomAdjustments(roomId)).map((row) => ({
-    adjustmentId: row.adjustmentId,
-    createdAt: row.createdAt ?? "",
-    delta: row.delta,
-    reason: row.reason,
-    actorId: row.actorId,
-    actorDisplayName: row.actorDisplayName,
-    actorEmail: row.actorEmail,
-    targetId: row.targetId,
-    targetDisplayName: row.targetDisplayName,
-    targetEmail: row.targetEmail,
-  }));
+  return (await api.getRoomAdjustments(roomId)).map((row) => ({ ...row, createdAt: row.createdAt ?? "" }));
 }
 
 export async function getBrewRatingAverage(

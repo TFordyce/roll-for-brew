@@ -207,14 +207,14 @@ public class DomainQueriesTests
     [Fact]
     public void PickLowest_handles_nat1_reduced_nat1_all_nat20_and_ordinal_ties()
     {
-        Assert.Equal(["p-a"], RoundQueries.PickLowest(["p-b", "p-a"], [12, 5], [0m, 0m]));
-        Assert.Equal(["p-a", "p-b"], RoundQueries.PickLowest(["p-b", "p-a"], [6, 6], [0m, 0m]));
-        Assert.Equal(["p-b"], RoundQueries.PickLowest(["p-a", "p-b"], [1, 1], [3m, 1m]));
+        Assert.Equal(["p-a"], RoundQueries.PickLowest([new("p-b", 12, 0m), new("p-a", 5, 0m)]));
+        Assert.Equal(["p-a", "p-b"], RoundQueries.PickLowest([new("p-b", 6, 0m), new("p-a", 6, 0m)]));
+        Assert.Equal(["p-b"], RoundQueries.PickLowest([new("p-a", 1, 3m), new("p-b", 1, 1m)]));
         // Dice-reduced 1 is not a natural 1.
-        Assert.Equal(["p-b"], RoundQueries.PickLowest(["p-a", "p-b"], [1, 2], [5m, 0m], [true, false]));
+        Assert.Equal(["p-b"], RoundQueries.PickLowest([new("p-a", 1, 5m, DiceReduced: true), new("p-b", 2, 0m)]));
         // All natural 20s fall to lowest modifier.
-        Assert.Equal(["p-b"], RoundQueries.PickLowest(["p-a", "p-b"], [20, 20], [4m, 1m]));
-        Assert.Empty(RoundQueries.PickLowest([], [], []));
+        Assert.Equal(["p-b"], RoundQueries.PickLowest([new("p-a", 20, 4m), new("p-b", 20, 1m)]));
+        Assert.Empty(RoundQueries.PickLowest([]));
     }
 
     [Fact]

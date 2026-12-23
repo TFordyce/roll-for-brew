@@ -21,7 +21,7 @@ import {
   spellCastFailureMessage,
   whitelistFailureMessage,
 } from "./refusals";
-import { splitEmails } from "./types";
+import { splitEmails } from "./params";
 
 describe("whitelistFailureMessage & splitEmails", () => {
   it("splits a pasted list on commas, semicolons and whitespace", () => {

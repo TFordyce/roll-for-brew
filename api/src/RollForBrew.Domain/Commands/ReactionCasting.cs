@@ -51,7 +51,7 @@ public static class ReactionCasting
             case "CARD":
                 if (req.TargetCastId is null) throw Target($"{fn}: this card requires a target cast");
                 // #439: a Courage Token spend isn't a card, so it reads as not found.
-                var tc = s.SpellCasts.FirstOrDefault(c => c.Id == req.TargetCastId && c.RoundId == roundId && !c.CastInputs.Has("courage_token_cast_id"));
+                var tc = s.SpellCasts.FirstOrDefault(c => c.Id == req.TargetCastId && c.RoundId == roundId && CastEffectHelpers.IsTargetableCast(c));
                 var tcCard = tc is null ? null : CardOf(s, tc.CardInstanceId);
                 if (tc is null || tcCard is null)
                     throw Refusals.TargetCastNotFound.Exception($"{fn}: target cast not found in this round");

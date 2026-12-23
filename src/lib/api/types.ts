@@ -1,3 +1,18 @@
+import type {
+  AddToWhitelistResponse,
+  CupsMadeEntryResponse,
+  LossPercentageEntryResponse,
+  ModifierBreakdownResponse,
+  ModifierPeakEntryResponse,
+  PlayerResponse,
+  RecentModifierAdjustmentRow,
+  RoomModifierAdjustmentRow,
+  RosterEntryResponse,
+  RoundsLostEntryResponse,
+  StatsWindowParam,
+  WhitelistEntryResponse,
+} from "./client";
+
 export type DrinkType = "tea" | "coffee";
 export const DRINK_TYPES: DrinkType[] = ["tea", "coffee"];
 
@@ -155,57 +170,12 @@ export type RateableRound = {
   myScore: number | null;
 };
 
-export type PlayerProfile = {
-  id: string;
-  displayName: string | null;
-  email: string;
-  avatarUrl: string | null;
-  isAdmin: boolean;
-  isTest: boolean;
-};
-
-export type RealPlayer = { id: string; displayName: string | null; email: string };
-
-export type RosterEntry = {
-  playerId: string;
-  displayName: string | null;
-  email: string;
-  avatarUrl: string | null;
-  modifier: number;
-  isTest: boolean;
-};
-
-export type ModifierAdjustment = {
-  id: string;
-  targetPlayerId: string;
-  targetDisplayName: string | null;
-  targetEmail: string;
-  actorPlayerId: string;
-  actorDisplayName: string | null;
-  actorEmail: string;
-  delta: number;
-  reason: string;
-  createdAt: string;
-};
-
-export type AdminModifierAdjustmentListing = {
-  id: string;
-  roomId: string;
-  roomDate: string;
-  targetDisplayName: string | null;
-  targetEmail: string;
-  actorDisplayName: string | null;
-  actorEmail: string;
-  delta: number;
-  reason: string;
-  createdAt: string;
-};
-
-export type ModifierBreakdown = {
-  cupsMade: number;
-  adjustments: number;
-  spellEffects: number;
-};
+export type PlayerProfile = PlayerResponse;
+export type RealPlayer = Pick<PlayerResponse, "id" | "displayName" | "email">;
+export type RosterEntry = RosterEntryResponse;
+export type ModifierAdjustment = RoomModifierAdjustmentRow;
+export type AdminModifierAdjustmentListing = RecentModifierAdjustmentRow;
+export type ModifierBreakdown = ModifierBreakdownResponse;
 
 export type CardAssignment = {
   cardId: string;
@@ -243,37 +213,18 @@ export type AdminRoundListing = {
   cupsMade: number | null;
 };
 
-export type WhitelistEntry = { email: string; createdAt: string };
-export type AddToWhitelistResult = { added: string[]; alreadyWhitelisted: string[] };
-
-/** Splits a pasted list on commas, semicolons and whitespace (newlines included). */
-export function splitEmails(raw: string): string[] {
-  return raw.split(/[\s,;]+/).filter((e) => e.length > 0);
-}
+export type WhitelistEntry = WhitelistEntryResponse;
+export type AddToWhitelistResult = AddToWhitelistResponse;
 
 export type BackfillRollEntry = { playerId: string; value: number };
 export type BackfillLayer = BackfillRollEntry[];
 
-export type StatsWindow = "all_time" | "last_30_days";
+export type StatsWindow = StatsWindowParam;
 
-export function windowFromParam(value: string | undefined): StatsWindow {
-  return value === "last_30_days" ? "last_30_days" : "all_time";
-}
-
-type LeaderboardPlayer = {
-  playerId: string;
-  displayName: string | null;
-  email: string;
-};
-
-export type CupsMadeEntry = LeaderboardPlayer & { cupsMade: number };
-export type RoundsLostEntry = LeaderboardPlayer & { roundsLost: number };
-export type LossPercentageEntry = LeaderboardPlayer & {
-  roundsPlayed: number;
-  roundsLost: number;
-  lossPercentage: number;
-};
-export type ModifierPeakEntry = LeaderboardPlayer & { peakModifier: number };
+export type CupsMadeEntry = CupsMadeEntryResponse;
+export type RoundsLostEntry = RoundsLostEntryResponse;
+export type LossPercentageEntry = LossPercentageEntryResponse;
+export type ModifierPeakEntry = ModifierPeakEntryResponse;
 
 export type PlayerStatsSnapshot = {
   cupsMade: number;

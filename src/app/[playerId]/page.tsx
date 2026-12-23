@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient, googlePlayerId } from "@/lib/supabase/server";
 import { serverApi } from "@/lib/api/server";
 import { getBrewRatingAverage, getPlayer, getPlayerStatsSnapshot, getUsualDrinks } from "@/lib/api/reads";
-import { windowFromParam } from "@/lib/api/types";
+import { windowFromParam } from "@/lib/api/params";
 import { ProfilePage } from "@/app/_components/ProfilePage";
 
 export default async function PlayerProfilePage({

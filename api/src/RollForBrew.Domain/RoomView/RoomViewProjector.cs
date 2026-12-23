@@ -16,305 +16,442 @@ public static class RoomViewProjector
 {
     public static RoomViewResponse Project(RoundSnapshot snapshot, long version, string viewerId, ViewExtras extras)
     {
-        var s = snapshot;
-        var me = viewerId;
-        var x = extras;
-        var room = s.Rooms.Single(rm => rm.Id == s.RoomId);
+        var room = snapshot.Rooms.Single(rm => rm.Id == snapshot.RoomId);
 
         // Only a room member, or an Admin in the Test Room, may read the room view.
-        if (!(x.ViewerIsAdmin && room.IsTest) && !s.RoomPlayers.Any(rp => rp.RoomId == s.RoomId && rp.PlayerId == me))
+        if (!(extras.ViewerIsAdmin && room.IsTest) && !snapshot.RoomPlayers.Any(rp => rp.RoomId == snapshot.RoomId && rp.PlayerId == viewerId))
             throw Refusals.NotRoomMember.Exception("get_room_active_effects: caller is not a member of this room");
 
-        var players = x.Players.ToDictionary(p => p.Id);
-        PlayerInfo? P(string id) => players.GetValueOrDefault(id);
-        string NameOf(string id) => P(id) is { } p ? p.DisplayName ?? p.Email ?? "" : "";
-        var modifiers = s.RoomPlayers.Where(rp => rp.RoomId == s.RoomId).ToDictionary(rp => rp.PlayerId, rp => rp.Modifier);
-        int Mod(string id) => modifiers.GetValueOrDefault(id);
-
-        var cardsById = s.SpellCards.ToDictionary(c => c.Id);
-        var instancesById = s.DeckInstances.ToDictionary(i => i.Id);
-        SpellCardRow? CardOfInstance(Guid instanceId) =>
-            instancesById.TryGetValue(instanceId, out var inst) && cardsById.TryGetValue(inst.CardId, out var card) ? card : null;
-
-        var active = s.Rounds.SingleOrDefault(rd => rd.RoomId == s.RoomId && rd.Status is "open" or "closed");
-        var isOpen = active?.Status == "open";
-        var isClosed = active?.Status == "closed";
-        var layer = active?.CurrentLayer ?? 0;
-        var isTiePhase = isClosed && layer > 0;
-        var joinedIds = active is null
-            ? []
-            : s.RoundParticipants.Where(p => p.RoundId == active.Id).Select(p => p.PlayerId).ToHashSet();
-
-        // Active effect badges as of the room's latest round.
-        var latestRound = s.Rounds.Where(rd => rd.RoomId == s.RoomId)
-            .OrderByDescending(rd => rd.StartedAt).ThenBy(rd => rd.Id, DomainJson.UuidOrder).FirstOrDefault();
-        IReadOnlyList<ActiveEffectRow> latestLive = latestRound is null ? [] : ActiveEffects.AsOf(s, s.RoomId, latestRound.Id);
-        var badges = latestLive
-            .Select(e => (Effect: e, Card: cardsById.GetValueOrDefault(e.CardId)))
-            .Where(t => t.Card?.Polarity is not null)
-            .GroupBy(t => t.Effect.TargetPlayerId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<EffectBadge>)g
-                .Select(t => new EffectBadge(t.Effect.Id, t.Card!.Name, t.Card.Tier, t.Card.Polarity!, t.Effect.RoundsRemaining)).ToList());
-
-        // Live effects as of the active round (reuses latestLive whenever active IS the latest round).
-        IReadOnlyList<ActiveEffectRow>? activeLiveCache = active is not null && latestRound?.Id == active.Id ? latestLive : null;
-        IReadOnlyList<ActiveEffectRow> ActiveLive() =>
-            active is null ? [] : activeLiveCache ??= ActiveEffects.AsOf(s, s.RoomId, active.Id);
-
-        var roster = s.RoomPlayers.Where(rp => rp.RoomId == s.RoomId)
-            .OrderByDescending(rp => rp.Modifier).ThenBy(rp => rp.PlayerId, StringComparer.Ordinal)
-            .Select(rp => new RosterEntry(rp.PlayerId, P(rp.PlayerId)?.DisplayName, P(rp.PlayerId)?.Email,
-                P(rp.PlayerId)?.AvatarUrl, rp.Modifier, P(rp.PlayerId)?.IsTest ?? false,
-                badges.GetValueOrDefault(rp.PlayerId) ?? [], joinedIds.Contains(rp.PlayerId)))
-            .ToList();
-
-        var rolls = active is null
-            ? new List<RollRow>()
-            : s.Rolls.Where(ro => ro.RoundId == active.Id && ro.Generation == active.ReplayGeneration).ToList();
-        var namesByPlayerId = roster.Select(e => (e.PlayerId, Name: e.DisplayName ?? e.Email))
+        var ctx = new ProjectContext(snapshot, room, viewerId, extras);
+        var roster = BuildRoster(ctx);
+        var namesByPlayerId = roster
+            .Select(e => (e.PlayerId, Name: e.DisplayName ?? e.Email))
             .Where(t => t.Name is not null)
             .ToDictionary(t => t.PlayerId, t => t.Name!);
-        var rolledThisLayer = rolls.Where(ro => ro.Layer == layer).Select(ro => ro.PlayerId).ToHashSet();
-        IReadOnlyList<ParticipantView> ParticipantsOf(Guid roundId) =>
-            s.RoundParticipants.Where(p => p.RoundId == roundId).OrderBy(p => p.DeclaredAt).ThenBy(p => p.PlayerId, StringComparer.Ordinal)
-                .Select(p => new ParticipantView(p.PlayerId, P(p.PlayerId)?.DisplayName, P(p.PlayerId)?.Email,
-                    P(p.PlayerId)?.AvatarUrl, Mod(p.PlayerId), p.DeclaredAt, p.ExcludedAt,
-                    active?.Id == roundId && rolledThisLayer.Contains(p.PlayerId)))
+
+        var round = BuildRoundState(ctx);
+        var compelled = BuildCompelledState(ctx, round);
+        var rollState = BuildRollState(ctx, round, compelled);
+        var menu = BuildMenuState(ctx, round.Participants);
+        var hand = BuildHandAndPickers(ctx, compelled);
+
+        var reaction = ctx.IsClosed && ReactionWindows.NewestOpen(ctx.S, ctx.Active!.Id) is { } openWindow
+            ? BuildReactionView(ctx, ctx.Active.Id, openWindow, compelled.MyCompelled?.CastingTime == "R")
+            : null;
+
+        var pendingReplay = ctx.S.PendingReplays.Where(pr => pr.RoomId == ctx.S.RoomId).OrderBy(pr => pr.CreatedAt).FirstOrDefault();
+        var replay = pendingReplay is { } pr
+            ? new PendingReplayView(pr.RoundId, pr.CasterId, ctx.Player(pr.CasterId)?.DisplayName, pr.CasterId == ctx.Me, pr.CreatedAt)
+            : null;
+
+        var rateable = ctx.Extras.Rateable is { } rt
+            ? new RateableRoundView(rt.RoundId, rt.BrewerDisplayName, rt.BrewerEmail, rt.ResolvedAt, rt.MyScore)
+            : null;
+
+        var history = BuildHistory(ctx);
+        var deadline = BuildDeadline(ctx, compelled, reaction, pendingReplay?.CreatedAt);
+
+        var panels = new Panels(
+            BrewRating: rateable is not null,
+            Menu: menu.OrderRoundId is not null,
+            SpellDrawChoice: hand.PendingDraw is not null,
+            RoundReplayPrompt: replay is not null,
+            PendingSpellDie: ctx.Active is not null && hand.SpellDieMode is not null,
+            CompelledCast: compelled.CompelledRound is not null,
+            TeaPartyRevolt: ctx.Active is not null && compelled.RevoltPicker is not null,
+            SpellCards: true,
+            TieBanner: ctx.IsTiePhase && round.Tied.Count > 0,
+            RoundReveal: ctx.IsClosed,
+            LateDeclare: round.CanDeclareLate,
+            WhosIn: ctx.IsOpen,
+            RollInput: rollState.NeedsRollInput && rollState.RollInputMode is not null,
+            ReactionBanner: ctx.Active is not null && reaction is not null,
+            IdleRoom: ctx.Active is null);
+
+        var activeView = ctx.Active is null
+            ? null
+            : new ActiveRoundView(
+                ctx.Active.Id, ctx.Active.StartedBy, ctx.Active.Status, ctx.Active.StartedAt,
+                ctx.Active.ClosedAt, ctx.Layer, ctx.IsTiePhase, round.Participants, round.Tied,
+                round.RolledThisLayer.OrderBy(i => i, StringComparer.Ordinal).ToList(), compelled.ExpectedRollerIds);
+
+        return new RoomViewResponse(
+            version,
+            new RoomPart(ctx.S.RoomId, ctx.Room.IsTest, roster, activeView, history, deadline, ctx.S.DbNow, namesByPlayerId),
+            new ViewerPart(
+                ctx.Me, round.HasDeclared, round.IsStarter,
+                CanDeclare: ctx.IsOpen && !round.HasDeclared,
+                CanWithdraw: ctx.IsOpen && round.HasDeclared && !round.IsStarter,
+                CanClose: round.CanClose,
+                NeedMoreToClose: ctx.IsOpen && round.IsStarter ? Math.Max(0, 2 - round.Participants.Count) : 0,
+                CanDeclareLate: round.CanDeclareLate,
+                CanStartRound: ctx.Active is null,
+                IsTied: round.IsTied,
+                OwnRoll: rollState.OwnRoll,
+                LayerZeroOwnRoll: rollState.LayerZeroOwnRoll,
+                LayerZeroOwnDiscardedRoll: rollState.LayerZeroOwnDiscardedRoll,
+                IsExpectedToRoll: rollState.IsExpectedToRoll,
+                IsPlayersTurnToRoll: rollState.IsPlayersTurn,
+                NeedsRollInput: rollState.NeedsRollInput,
+                RollInputMode: rollState.RollInputMode,
+                OrderRoundId: menu.OrderRoundId,
+                MyOrderForRound: menu.MyOrderForRound,
+                MyMostRecentOrder: menu.MyMostRecent,
+                DefaultDrinkType: menu.DefaultDrink,
+                OrderCue: menu.OrderRoundId is not null && menu.MyOrderForRound is null,
+                Menu: menu.Entries,
+                MenuParticipants: menu.Participants,
+                RateableRound: rateable,
+                HeldCards: hand.Held,
+                HeldCard: hand.HeldCard,
+                HeldReactionCard: hand.HeldReaction,
+                PendingSpellDraw: hand.PendingDraw,
+                PendingCasts: hand.PendingCasts,
+                PendingSpellDice: hand.PendingDice,
+                SpellDieRollInputMode: hand.SpellDieMode,
+                CompelledCast: compelled.View,
+                TeaPartyRevoltPickerId: compelled.RevoltPicker,
+                DispellableEffects: hand.Dispellable,
+                HeistTargetIds: hand.HeistTargets,
+                LastDripPreview: hand.LastDrip,
+                Reaction: reaction,
+                PendingRoundReplay: replay,
+                Panels: panels));
+    }
+
+    private sealed class ProjectContext
+    {
+        public RoundSnapshot S { get; }
+        public RoomRow Room { get; }
+        public string Me { get; }
+        public ViewExtras Extras { get; }
+        public Dictionary<string, PlayerInfo> Players { get; }
+        public Dictionary<string, int> Modifiers { get; }
+        public Dictionary<Guid, SpellCardRow> CardsById { get; }
+        public Dictionary<Guid, DeckInstanceRow> InstancesById { get; }
+        public RoundRow? Active { get; }
+        public bool IsOpen { get; }
+        public bool IsClosed { get; }
+        public int Layer { get; }
+        public bool IsTiePhase { get; }
+        public HashSet<string> JoinedIds { get; }
+        public RoundRow? LatestRound { get; }
+        public IReadOnlyList<ActiveEffectRow> LatestLive { get; }
+
+        private IReadOnlyList<ActiveEffectRow>? _activeLiveCache;
+
+        public ProjectContext(RoundSnapshot s, RoomRow room, string me, ViewExtras extras)
+        {
+            S = s;
+            Room = room;
+            Me = me;
+            Extras = extras;
+            Players = extras.Players.ToDictionary(p => p.Id);
+            Modifiers = s.RoomPlayers.Where(rp => rp.RoomId == s.RoomId).ToDictionary(rp => rp.PlayerId, rp => rp.Modifier);
+            CardsById = s.SpellCards.ToDictionary(c => c.Id);
+            InstancesById = s.DeckInstances.ToDictionary(i => i.Id);
+
+            Active = s.Rounds.SingleOrDefault(rd => rd.RoomId == s.RoomId && rd.Status is "open" or "closed");
+            IsOpen = Active?.Status == "open";
+            IsClosed = Active?.Status == "closed";
+            Layer = Active?.CurrentLayer ?? 0;
+            IsTiePhase = IsClosed && Layer > 0;
+            JoinedIds = Active is null
+                ? []
+                : s.RoundParticipants.Where(p => p.RoundId == Active.Id).Select(p => p.PlayerId).ToHashSet();
+
+            LatestRound = s.Rounds.Where(rd => rd.RoomId == s.RoomId)
+                .OrderByDescending(rd => rd.StartedAt).ThenBy(rd => rd.Id, DomainJson.UuidOrder).FirstOrDefault();
+            LatestLive = LatestRound is null ? [] : ActiveEffects.AsOf(s, s.RoomId, LatestRound.Id);
+            if (Active is not null && LatestRound?.Id == Active.Id)
+                _activeLiveCache = LatestLive;
+        }
+
+        public PlayerInfo? Player(string id) => Players.GetValueOrDefault(id);
+        public string NameOf(string id) => Player(id) is { } p ? p.DisplayName ?? p.Email ?? "" : "";
+        public int Mod(string id) => Modifiers.GetValueOrDefault(id);
+
+        public SpellCardRow? CardOfInstance(Guid instanceId) =>
+            InstancesById.TryGetValue(instanceId, out var inst) && CardsById.TryGetValue(inst.CardId, out var card) ? card : null;
+
+        public IReadOnlyList<ActiveEffectRow> ActiveLive() =>
+            Active is null ? [] : _activeLiveCache ??= ActiveEffects.AsOf(S, S.RoomId, Active.Id);
+
+        public IReadOnlyList<ParticipantView> ParticipantsOf(Guid roundId, HashSet<string>? rolledThisLayer = null) =>
+            S.RoundParticipants.Where(p => p.RoundId == roundId)
+                .OrderBy(p => p.DeclaredAt).ThenBy(p => p.PlayerId, StringComparer.Ordinal)
+                .Select(p => new ParticipantView(
+                    p.PlayerId, Player(p.PlayerId)?.DisplayName, Player(p.PlayerId)?.Email,
+                    Player(p.PlayerId)?.AvatarUrl, Mod(p.PlayerId), p.DeclaredAt, p.ExcludedAt,
+                    rolledThisLayer is not null && Active?.Id == roundId && rolledThisLayer.Contains(p.PlayerId)))
                 .ToList();
-        IReadOnlyList<ParticipantView> participants = active is null ? [] : ParticipantsOf(active.Id);
-        var hasDeclared = participants.Any(p => p.PlayerId == me);
-        var isStarter = active?.StartedBy == me;
-        IReadOnlyList<TiedParticipantView> tied = active is not null && isTiePhase
-            ? s.RoundLayerParticipants.Where(p => p.RoundId == active.Id && p.Layer == layer)
+    }
+
+    private sealed record RoundState(
+        List<RollRow> Rolls,
+        HashSet<string> RolledThisLayer,
+        IReadOnlyList<ParticipantView> Participants,
+        IReadOnlyList<TiedParticipantView> Tied,
+        bool HasDeclared,
+        bool IsStarter,
+        bool IsTied,
+        bool CanClose,
+        bool CanDeclareLate);
+
+    private sealed record CompelledState(
+        RoundRow? CompelledRound,
+        CompelledCastRow? MyCompelled,
+        IReadOnlyList<string> StepWaiting,
+        DateTimeOffset? StepEndedAt,
+        DateTimeOffset? LayerZeroWindowClosedAt,
+        IReadOnlyList<string> ExpectedRollerIds,
+        string? RevoltPicker,
+        CompelledCastView? View);
+
+    private sealed record RollState(
+        int? OwnRoll,
+        int? LayerZeroOwnRoll,
+        int? LayerZeroOwnDiscardedRoll,
+        bool IsExpectedToRoll,
+        bool IsPlayersTurn,
+        string? RollInputMode,
+        bool NeedsRollInput);
+
+    private sealed record MenuState(
+        Guid? OrderRoundId,
+        IReadOnlyList<MenuEntryView> Entries,
+        IReadOnlyList<ParticipantView> Participants,
+        string? MyOrderForRound,
+        string? MyMostRecent,
+        string? DefaultDrink);
+
+    private sealed record HandState(
+        IReadOnlyList<HeldCard> Held,
+        HeldCard? HeldCard,
+        HeldCard? HeldReaction,
+        PendingSpellDrawView? PendingDraw,
+        IReadOnlyList<PendingCastRow> PendingCasts,
+        IReadOnlyList<PendingDieRow> PendingDice,
+        string? SpellDieMode,
+        IReadOnlyList<DispellableRow> Dispellable,
+        IReadOnlyList<string> HeistTargets,
+        LastDripPreviewRow? LastDrip);
+
+    private static List<RosterEntry> BuildRoster(ProjectContext ctx)
+    {
+        var badges = ctx.LatestLive
+            .Select(e => (Effect: e, Card: ctx.CardsById.GetValueOrDefault(e.CardId)))
+            .Where(t => t.Card?.Polarity is not null)
+            .GroupBy(t => t.Effect.TargetPlayerId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<EffectBadge>)g
+                    .Select(t => new EffectBadge(t.Effect.Id, t.Card!.Name, t.Card.Tier, t.Card.Polarity!, t.Effect.RoundsRemaining))
+                    .ToList());
+
+        return ctx.S.RoomPlayers.Where(rp => rp.RoomId == ctx.S.RoomId)
+            .OrderByDescending(rp => rp.Modifier).ThenBy(rp => rp.PlayerId, StringComparer.Ordinal)
+            .Select(rp => new RosterEntry(
+                rp.PlayerId, ctx.Player(rp.PlayerId)?.DisplayName, ctx.Player(rp.PlayerId)?.Email,
+                ctx.Player(rp.PlayerId)?.AvatarUrl, rp.Modifier, ctx.Player(rp.PlayerId)?.IsTest ?? false,
+                badges.GetValueOrDefault(rp.PlayerId) ?? [], ctx.JoinedIds.Contains(rp.PlayerId)))
+            .ToList();
+    }
+
+    private static RoundState BuildRoundState(ProjectContext ctx)
+    {
+        var rolls = ctx.Active is null
+            ? new List<RollRow>()
+            : ctx.S.Rolls.Where(ro => ro.RoundId == ctx.Active.Id && ro.Generation == ctx.Active.ReplayGeneration).ToList();
+        var rolledThisLayer = rolls.Where(ro => ro.Layer == ctx.Layer).Select(ro => ro.PlayerId).ToHashSet();
+        IReadOnlyList<ParticipantView> participants = ctx.Active is null ? [] : ctx.ParticipantsOf(ctx.Active.Id, rolledThisLayer);
+        var hasDeclared = participants.Any(p => p.PlayerId == ctx.Me);
+        var isStarter = ctx.Active?.StartedBy == ctx.Me;
+        IReadOnlyList<TiedParticipantView> tied = ctx.Active is not null && ctx.IsTiePhase
+            ? ctx.S.RoundLayerParticipants.Where(p => p.RoundId == ctx.Active.Id && p.Layer == ctx.Layer)
                 .OrderBy(p => p.EnteredAt).ThenBy(p => p.PlayerId, StringComparer.Ordinal)
-                .Select(p => new TiedParticipantView(p.PlayerId, P(p.PlayerId)?.DisplayName, P(p.PlayerId)?.Email,
-                    P(p.PlayerId)?.AvatarUrl, Mod(p.PlayerId), p.ExcludedAt, rolledThisLayer.Contains(p.PlayerId)))
+                .Select(p => new TiedParticipantView(
+                    p.PlayerId, ctx.Player(p.PlayerId)?.DisplayName, ctx.Player(p.PlayerId)?.Email,
+                    ctx.Player(p.PlayerId)?.AvatarUrl, ctx.Mod(p.PlayerId), p.ExcludedAt, rolledThisLayer.Contains(p.PlayerId)))
                 .ToList()
             : [];
-        var isTied = tied.Any(t => t.PlayerId == me);
+        var isTied = tied.Any(t => t.PlayerId == ctx.Me);
+        var canClose = ctx.IsOpen && isStarter && participants.Count >= 2;
+        var canDeclareLate = ctx.IsClosed && !hasDeclared && rolls.Count == 0;
+        return new RoundState(rolls, rolledThisLayer, participants, tied, hasDeclared, isStarter, isTied, canClose, canDeclareLate);
+    }
 
-        var canClose = isOpen && isStarter && participants.Count >= 2;
-        var canDeclareLate = isClosed && !hasDeclared && rolls.Count == 0;
-
-        int? OwnRollAt(int l) => rolls.Where(ro => ro.PlayerId == me && ro.Layer == l).Select(ro => (int?)ro.Value).FirstOrDefault();
-        int? OwnDiscardedAt(int l) => rolls.Where(ro => ro.PlayerId == me && ro.Layer == l).Select(ro => ro.DiscardedValue).FirstOrDefault();
-        int? ownRoll = active is null ? null
-            : isTiePhase ? (isTied ? OwnRollAt(layer) : null)
-            : isClosed && hasDeclared ? OwnRollAt(0) : null;
-        int? layerZeroOwnRoll = !isTiePhase ? ownRoll : isClosed && hasDeclared ? OwnRollAt(0) : null;
-        int? layerZeroOwnDiscardedRoll = active is not null && isClosed && hasDeclared ? OwnDiscardedAt(0) : null;
-
-        // Closed Layer-0 state: Brewmageddon Compelled Cast step, expected rollers, Revolt Pick, closed window timestamp.
-        var compelledRound = isClosed && layer == 0 ? active : null;
+    private static CompelledState BuildCompelledState(ProjectContext ctx, RoundState round)
+    {
+        var compelledRound = ctx.IsClosed && ctx.Layer == 0 ? ctx.Active : null;
         CompelledCastRow? myCompelled = null;
         IReadOnlyList<string> stepWaiting = [];
         DateTimeOffset? stepEndedAt = null;
         DateTimeOffset? layerZeroWindowClosedAt = null;
         if (compelledRound is not null)
         {
-            var outstanding = Compelled.OutstandingCompulsions(s, compelledRound.Id);
+            var outstanding = Compelled.OutstandingCompulsions(ctx.S, compelledRound.Id);
             stepWaiting = [.. outstanding.Where(o => o.CastingTime == "A").Select(o => o.Player).Order(StringComparer.Ordinal)];
-            stepEndedAt = StallCheck.CompelledStepEndedAt(s, compelledRound.Id);
-            foreach (var o in outstanding.Where(o => o.Player == me))
+            stepEndedAt = StallCheck.CompelledStepEndedAt(ctx.S, compelledRound.Id);
+            foreach (var o in outstanding.Where(o => o.Player == ctx.Me))
             {
-                if (o.Instance is not { } instance || CardOfInstance(instance) is not { } card) continue;
-                if (s.SpellCasts.FirstOrDefault(c => c.Id == o.CompelledBy) is not { } bm) continue;
+                if (o.Instance is not { } instance || ctx.CardOfInstance(instance) is not { } card) continue;
+                if (ctx.S.SpellCasts.FirstOrDefault(c => c.Id == o.CompelledBy) is not { } bm) continue;
                 myCompelled = new CompelledCastRow(o.CastingTime!, card.Name, bm.CasterId);
                 break;
             }
-            layerZeroWindowClosedAt = StallCheck.LayerZeroWindowClosedAt(s, compelledRound.Id);
+            layerZeroWindowClosedAt = StallCheck.LayerZeroWindowClosedAt(ctx.S, compelledRound.Id);
         }
 
-        IReadOnlyList<string> expectedRollerIds = isClosed && !(layer == 0 && stepWaiting.Count > 0)
-            ? [.. LayerReadiness.Of(s, active!.Id, layer).ExpectedRollerIds.OrderBy(i => i, StringComparer.Ordinal)]
+        IReadOnlyList<string> expectedRollerIds = ctx.IsClosed && !(ctx.Layer == 0 && stepWaiting.Count > 0)
+            ? [.. LayerReadiness.Of(ctx.S, ctx.Active!.Id, ctx.Layer).ExpectedRollerIds.OrderBy(i => i, StringComparer.Ordinal)]
             : [];
-        var revoltPicker = compelledRound is not null && RoundQueries.OutstandingRevoltCasts(s, compelledRound.Id).Count > 0
-            ? RoundQueries.RevoltPicker(s, compelledRound.Id, stepWaiting.Count == 0 ? expectedRollerIds.Count : null)
+        var revoltPicker = compelledRound is not null && RoundQueries.OutstandingRevoltCasts(ctx.S, compelledRound.Id).Count > 0
+            ? RoundQueries.RevoltPicker(ctx.S, compelledRound.Id, stepWaiting.Count == 0 ? expectedRollerIds.Count : null)
             : null;
 
-        var isExpectedToRoll = expectedRollerIds.Contains(me);
-        var isPlayersTurn = isExpectedToRoll && ownRoll is null;
-        var rollInputMode = isPlayersTurn ? x.RollInputMode ?? "in_app_only" : null;
-        var needsRollInput = isPlayersTurn && !isTiePhase;
+        var view = compelledRound is null
+            ? null
+            : new CompelledCastView(myCompelled, compelledRound.Id, stepWaiting.Where(id => id != ctx.Me).ToList(), stepEndedAt);
 
-        var orderRound = active ?? s.Rounds.Where(rd => rd.RoomId == s.RoomId && rd.Status == "resolved")
+        return new CompelledState(
+            compelledRound, myCompelled, stepWaiting, stepEndedAt, layerZeroWindowClosedAt,
+            expectedRollerIds, revoltPicker, view);
+    }
+
+    private static RollState BuildRollState(ProjectContext ctx, RoundState round, CompelledState compelled)
+    {
+        int? OwnRollAt(int l) => round.Rolls.Where(ro => ro.PlayerId == ctx.Me && ro.Layer == l).Select(ro => (int?)ro.Value).FirstOrDefault();
+        int? OwnDiscardedAt(int l) => round.Rolls.Where(ro => ro.PlayerId == ctx.Me && ro.Layer == l).Select(ro => ro.DiscardedValue).FirstOrDefault();
+
+        int? ownRoll = ctx.Active is null ? null
+            : ctx.IsTiePhase ? (round.IsTied ? OwnRollAt(ctx.Layer) : null)
+            : ctx.IsClosed && round.HasDeclared ? OwnRollAt(0) : null;
+        int? layerZeroOwnRoll = !ctx.IsTiePhase ? ownRoll : ctx.IsClosed && round.HasDeclared ? OwnRollAt(0) : null;
+        int? layerZeroOwnDiscardedRoll = ctx.Active is not null && ctx.IsClosed && round.HasDeclared ? OwnDiscardedAt(0) : null;
+
+        var isExpectedToRoll = compelled.ExpectedRollerIds.Contains(ctx.Me);
+        var isPlayersTurn = isExpectedToRoll && ownRoll is null;
+        var rollInputMode = isPlayersTurn ? ctx.Extras.RollInputMode ?? "in_app_only" : null;
+        var needsRollInput = isPlayersTurn && !ctx.IsTiePhase;
+
+        return new RollState(ownRoll, layerZeroOwnRoll, layerZeroOwnDiscardedRoll, isExpectedToRoll, isPlayersTurn, rollInputMode, needsRollInput);
+    }
+
+    private static MenuState BuildMenuState(ProjectContext ctx, IReadOnlyList<ParticipantView> activeParticipants)
+    {
+        var orderRound = ctx.Active ?? ctx.S.Rounds.Where(rd => rd.RoomId == ctx.S.RoomId && rd.Status == "resolved")
             .OrderByDescending(rd => rd.ResolvedAt).FirstOrDefault();
         var orderRoundId = orderRound?.Id;
         IReadOnlyList<MenuEntryView> menu = orderRoundId is null
             ? []
-            : x.Menu.Select(m => new MenuEntryView(m.PlayerId, m.DrinkType, m.Milk, m.Sugar, m.Decaf, m.NoPreferenceSet)).ToList();
-        IReadOnlyList<ParticipantView> menuParticipants = active is not null ? participants
-            : orderRoundId is { } oid ? ParticipantsOf(oid) : [];
-        var myOrderForRound = orderRoundId is null ? null : x.MyOrderForRound;
-        var myMostRecent = orderRoundId is not null && myOrderForRound is null ? x.MyMostRecentOrder : null;
-        var defaultDrink = myOrderForRound ?? myMostRecent;
+            : ctx.Extras.Menu.Select(m => new MenuEntryView(m.PlayerId, m.DrinkType, m.Milk, m.Sugar, m.Decaf, m.NoPreferenceSet)).ToList();
+        IReadOnlyList<ParticipantView> menuParticipants = ctx.Active is not null ? activeParticipants
+            : orderRoundId is { } oid ? ctx.ParticipantsOf(oid) : [];
+        var myOrderForRound = orderRoundId is null ? null : ctx.Extras.MyOrderForRound;
+        var myMostRecent = orderRoundId is not null && myOrderForRound is null ? ctx.Extras.MyMostRecentOrder : null;
+        return new MenuState(orderRoundId, menu, menuParticipants, myOrderForRound, myMostRecent, myOrderForRound ?? myMostRecent);
+    }
 
-        // Viewer's hand (held first, then pending_swap).
-        var held = BuildHeldCards(s, me);
+    private static HandState BuildHandAndPickers(ProjectContext ctx, CompelledState compelled)
+    {
+        var held = BuildHeldCards(ctx);
         bool Holds(string name) => held.Any(c => c.Location == "held" && c.CardName == name);
         var heldCard = held.FirstOrDefault(c => c.Location == "held");
         var heldReaction = held.FirstOrDefault(c => c.Location == "held" && c.CastingTime == "R");
-        var castWindowOpenForAction = active is not null && (isOpen || myCompelled?.CastingTime == "A");
+        var castWindowOpenForAction = ctx.Active is not null && (ctx.IsOpen || compelled.MyCompelled?.CastingTime == "A");
 
-        var pendingDraw = x.MyPendingSpellDraw is { } d
-            ? new PendingSpellDrawView(d.RoundId, d.Trigger, d.OtherCount, s.SpellCards
+        var pendingDraw = ctx.Extras.MyPendingSpellDraw is { } d
+            ? new PendingSpellDrawView(d.RoundId, d.Trigger, d.OtherCount, ctx.S.SpellCards
                 .OrderBy(c => c.Tier, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(c => c.Name).ToList())
             : null;
 
-        IReadOnlyList<PendingCastRow> pendingCasts = isClosed ? BuildPendingCasts(s, active!.Id, me, CardOfInstance) : [];
-        IReadOnlyList<PendingDieRow> pendingDice = active is null ? [] : BuildPendingDice(s, active.Id, me, CardOfInstance);
-        var spellDieMode = pendingDice.Count > 0 ? x.RollInputMode ?? "in_app_only" : null;
+        IReadOnlyList<PendingCastRow> pendingCasts = ctx.IsClosed ? BuildPendingCasts(ctx, ctx.Active!.Id) : [];
+        IReadOnlyList<PendingDieRow> pendingDice = ctx.Active is null ? [] : BuildPendingDice(ctx, ctx.Active.Id);
+        var spellDieMode = pendingDice.Count > 0 ? ctx.Extras.RollInputMode ?? "in_app_only" : null;
 
-        // Action-card pickers: only computed when the Action cast window is open and the viewer holds the relevant card.
-        IReadOnlyList<DispellableRow> dispellable = castWindowOpenForAction
-            ? BuildDispellable(s, ActiveLive(), cardsById, me, NameOf)
-            : [];
+        IReadOnlyList<DispellableRow> dispellable = castWindowOpenForAction ? BuildDispellable(ctx) : [];
         IReadOnlyList<string> heist = castWindowOpenForAction && Holds("Tea Heist")
-            ? BuildHeistTargets(s, active!.Id, me)
+            ? BuildHeistTargets(ctx.S, ctx.Active!.Id, ctx.Me)
             : [];
         LastDripPreviewRow? lastDrip = castWindowOpenForAction && Holds("Last Drip")
-            ? BuildLastDripPreview(s, active!.Id)
+            ? BuildLastDripPreview(ctx.S, ctx.Active!.Id)
             : null;
 
-        // Open Reaction Window: only computed when the round is closed and a window is open.
-        ReactionView? reaction = null;
-        if (isClosed && ReactionWindows.NewestOpen(s, active!.Id) is { } openWindow)
-        {
-            reaction = BuildReactionView(
-                s, active.Id, openWindow, me, players, NameOf, CardOfInstance, ActiveLive, myCompelled?.CastingTime == "R");
-        }
+        return new HandState(held, heldCard, heldReaction, pendingDraw, pendingCasts, pendingDice, spellDieMode, dispellable, heist, lastDrip);
+    }
 
-        var compelledView = compelledRound is null ? null : new CompelledCastView(myCompelled, compelledRound.Id,
-            stepWaiting.Where(id => id != me).ToList(), stepEndedAt);
-
-        // Pending Round Replay comes directly from RoundSnapshot.PendingReplays (no duplicate loader query).
-        var pendingReplay = s.PendingReplays.Where(pr => pr.RoomId == s.RoomId).OrderBy(pr => pr.CreatedAt).FirstOrDefault();
-        var replay = pendingReplay is { } pr
-            ? new PendingReplayView(pr.RoundId, pr.CasterId, P(pr.CasterId)?.DisplayName, pr.CasterId == me, pr.CreatedAt)
-            : null;
-
-        var rateable = x.Rateable is { } rt
-            ? new RateableRoundView(rt.RoundId, rt.BrewerDisplayName, rt.BrewerEmail, rt.ResolvedAt, rt.MyScore)
-            : null;
-
-        IReadOnlyList<HistoryEntry> history = room.IsTest
+    private static IReadOnlyList<HistoryEntry> BuildHistory(ProjectContext ctx) =>
+        ctx.Room.IsTest
             ? []
-            : s.Rounds.Where(rd => rd.RoomId == s.RoomId && rd.Status == "resolved" && rd.BrewerId is not null)
+            : ctx.S.Rounds.Where(rd => rd.RoomId == ctx.S.RoomId && rd.Status == "resolved" && rd.BrewerId is not null)
                 .OrderByDescending(rd => rd.ResolvedAt)
-                .Select(rd => new HistoryEntry(rd.Id, rd.ResolvedAt, rd.CupsMade, rd.BrewerId,
-                    P(rd.BrewerId!)?.DisplayName ?? P(rd.BrewerId!)?.Email))
+                .Select(rd => new HistoryEntry(
+                    rd.Id, rd.ResolvedAt, rd.CupsMade, rd.BrewerId,
+                    ctx.Player(rd.BrewerId!)?.DisplayName ?? ctx.Player(rd.BrewerId!)?.Email))
                 .ToList();
 
-        var layerEntered = active is not null && layer > 0
-            ? s.RoundLayerParticipants.Where(p => p.RoundId == active.Id && p.Layer == layer).Select(p => (DateTimeOffset?)p.EnteredAt).Min()
-            : null;
-        var deadline = StallDeadline.Next(new StallClockInput(
-            s.DbNow, active?.Status, active?.StartedAt, active?.ClosedAt, layer, layerEntered,
-            layer == 0 && stepWaiting.Count > 0, stepEndedAt, layerZeroWindowClosedAt,
-            reaction?.SkipVote?.PollRoundStartedAt, pendingReplay?.CreatedAt));
-
-        var panels = new Panels(
-            BrewRating: rateable is not null,
-            Menu: orderRoundId is not null,
-            SpellDrawChoice: pendingDraw is not null,
-            RoundReplayPrompt: replay is not null,
-            PendingSpellDie: active is not null && spellDieMode is not null,
-            CompelledCast: compelledRound is not null,
-            TeaPartyRevolt: active is not null && revoltPicker is not null,
-            SpellCards: true,
-            TieBanner: isTiePhase && tied.Count > 0,
-            RoundReveal: isClosed,
-            LateDeclare: canDeclareLate,
-            WhosIn: isOpen,
-            RollInput: needsRollInput && rollInputMode is not null,
-            ReactionBanner: active is not null && reaction is not null,
-            IdleRoom: active is null);
-
-        var activeView = active is null ? null : new ActiveRoundView(active.Id, active.StartedBy, active.Status, active.StartedAt,
-            active.ClosedAt, layer, isTiePhase, participants, tied,
-            rolledThisLayer.OrderBy(i => i, StringComparer.Ordinal).ToList(), expectedRollerIds);
-
-        return new RoomViewResponse(
-            version,
-            new RoomPart(s.RoomId, room.IsTest, roster, activeView, history, deadline, s.DbNow, namesByPlayerId),
-            new ViewerPart(
-                me, hasDeclared, isStarter,
-                CanDeclare: isOpen && !hasDeclared,
-                CanWithdraw: isOpen && hasDeclared && !isStarter,
-                CanClose: canClose,
-                NeedMoreToClose: isOpen && isStarter ? Math.Max(0, 2 - participants.Count) : 0,
-                CanDeclareLate: canDeclareLate,
-                CanStartRound: active is null,
-                IsTied: isTied, OwnRoll: ownRoll, LayerZeroOwnRoll: layerZeroOwnRoll, LayerZeroOwnDiscardedRoll: layerZeroOwnDiscardedRoll,
-                IsExpectedToRoll: isExpectedToRoll, IsPlayersTurnToRoll: isPlayersTurn, NeedsRollInput: needsRollInput,
-                RollInputMode: rollInputMode,
-                OrderRoundId: orderRoundId, MyOrderForRound: myOrderForRound, MyMostRecentOrder: myMostRecent,
-                DefaultDrinkType: defaultDrink, OrderCue: orderRoundId is not null && myOrderForRound is null,
-                Menu: menu, MenuParticipants: menuParticipants, RateableRound: rateable,
-                HeldCards: held, HeldCard: heldCard, HeldReactionCard: heldReaction, PendingSpellDraw: pendingDraw,
-                PendingCasts: pendingCasts, PendingSpellDice: pendingDice, SpellDieRollInputMode: spellDieMode,
-                CompelledCast: compelledView, TeaPartyRevoltPickerId: revoltPicker,
-                DispellableEffects: dispellable, HeistTargetIds: heist, LastDripPreview: lastDrip,
-                Reaction: reaction, PendingRoundReplay: replay, Panels: panels));
-    }
-
-    /// <summary>A card with exactly one effect row reports its kind; any other has none.</summary>
-    private static SpellCardEffectRow? SoleEffect(RoundSnapshot s, Guid cardId)
+    private static DateTimeOffset? BuildDeadline(
+        ProjectContext ctx, CompelledState compelled, ReactionView? reaction, DateTimeOffset? pendingReplayCreatedAt)
     {
-        var effects = s.SpellCardEffects.Where(e => e.CardId == cardId).Take(2).ToList();
-        return effects.Count == 1 ? effects[0] : null;
+        var layerEntered = ctx.Active is not null && ctx.Layer > 0
+            ? ctx.S.RoundLayerParticipants.Where(p => p.RoundId == ctx.Active.Id && p.Layer == ctx.Layer).Select(p => (DateTimeOffset?)p.EnteredAt).Min()
+            : null;
+        return StallDeadline.Next(new StallClockInput(
+            ctx.S.DbNow, ctx.Active?.Status, ctx.Active?.StartedAt, ctx.Active?.ClosedAt, ctx.Layer, layerEntered,
+            ctx.Layer == 0 && compelled.StepWaiting.Count > 0, compelled.StepEndedAt, compelled.LayerZeroWindowClosedAt,
+            reaction?.SkipVote?.PollRoundStartedAt, pendingReplayCreatedAt));
     }
 
-    private static IReadOnlyList<HeldCard> BuildHeldCards(RoundSnapshot s, string viewer) =>
-        [.. from i in s.DeckInstances
-            where i.HeldByPlayer == viewer && i.Location is "held" or "pending_swap"
-            join c in s.SpellCards on i.CardId equals c.Id
-            orderby i.Location == "held" ? 0 : 1, i.Id
-            select new HeldCard(i.Id, i.Location, c.Name, c.CastingTime, c.Target, c.Tier, c.EffectText,
-                SoleEffect(s, c.Id)?.EffectKind, c.Edition!)];
+    private static IReadOnlyList<HeldCard> BuildHeldCards(ProjectContext ctx) =>
+        [.. ctx.S.DeckInstances
+            .Where(i => i.HeldByPlayer == ctx.Me && i.Location is "held" or "pending_swap")
+            .OrderBy(i => i.Location == "held" ? 0 : 1)
+            .ThenBy(i => i.Id)
+            .Select(i => (Instance: i, Card: ctx.CardsById.GetValueOrDefault(i.CardId)))
+            .Where(t => t.Card is not null)
+            .Select(t => new HeldCard(
+                t.Instance.Id, t.Instance.Location, t.Card!.Name, t.Card.CastingTime, t.Card.Target,
+                t.Card.Tier, t.Card.EffectText, CastEffectHelpers.SoleEffect(ctx.S, t.Card.Id)?.EffectKind, t.Card.Edition!))];
 
-    private static IReadOnlyList<PendingCastRow> BuildPendingCasts(
-        RoundSnapshot s, Guid roundId, string viewer, Func<Guid, SpellCardRow?> cardOf) =>
-        [.. s.SpellCasts
-            .Where(c => c.RoundId == roundId && c.CasterId == viewer && c.TargetPending
-                && c.TargetRole is not ("TABLE" or "ALL_OTHER_PLAYERS"))
+    private static IReadOnlyList<PendingCastRow> BuildPendingCasts(ProjectContext ctx, Guid roundId) =>
+        [.. ctx.S.SpellCasts
+            .Where(c => c.RoundId == roundId && c.CasterId == ctx.Me && CastEffectHelpers.IsAwaitingExplicitTarget(c))
             .OrderBy(c => c.Seq)
-            .Select(c => (Cast: c, Card: cardOf(c.CardInstanceId)))
+            .Select(c => (Cast: c, Card: ctx.CardOfInstance(c.CardInstanceId)))
             .Where(t => t.Card is not null)
             .Select(t => new PendingCastRow(t.Cast.Id, t.Card!.Name, t.Card.Target))];
 
-    private static IReadOnlyList<PendingDieRow> BuildPendingDice(
-        RoundSnapshot s, Guid roundId, string viewer, Func<Guid, SpellCardRow?> cardOf) =>
-        [.. s.SpellCasts
-            .Where(c => c.RoundId == roundId && c.TargetPlayerId == viewer && c.EffectKind == "dice_modifier"
+    private static IReadOnlyList<PendingDieRow> BuildPendingDice(ProjectContext ctx, Guid roundId) =>
+        [.. ctx.S.SpellCasts
+            .Where(c => c.RoundId == roundId && c.TargetPlayerId == ctx.Me && c.EffectKind == "dice_modifier"
                 && !c.CastInputs.Has("dice_roll"))
             .OrderBy(c => c.CastAt).ThenBy(c => c.Seq)
-            .Select(c => (Cast: c, Card: cardOf(c.CardInstanceId)))
+            .Select(c => (Cast: c, Card: ctx.CardOfInstance(c.CardInstanceId)))
             .Where(t => t.Card is not null)
             .Select(t => new PendingDieRow(t.Cast.Id, t.Card!.Name, t.Cast.EffectParams.Text("dice")!))];
 
-    private static IReadOnlyList<DispellableRow> BuildDispellable(
-        RoundSnapshot s, IReadOnlyList<ActiveEffectRow> live, Dictionary<Guid, SpellCardRow> cardsById,
-        string viewer, Func<string, string> nameOf)
+    private static IReadOnlyList<DispellableRow> BuildDispellable(ProjectContext ctx)
     {
-        var held = s.DeckInstances.FirstOrDefault(i => i.HeldByPlayer == viewer && i.Location == "held");
-        if (held is null || SoleEffect(s, held.CardId) is not { EffectKind: "dispel" } effect) return [];
-        var tiers = ((JsonElement?)effect.EffectParams).Get("tiers").Items()
-            .Select(t => t.ValueKind == JsonValueKind.String ? t.GetString() : t.GetRawText()).ToHashSet();
-
-        return [.. live
-            .Where(e => !e.IsUndispellable)
-            .Select(e => (Effect: e, Card: cardsById.GetValueOrDefault(e.CardId)))
-            .Where(t => t.Card is not null && tiers.Contains(t.Card.Tier))
-            .Select(t => new DispellableRow(t.Effect.Id, t.Effect.TargetPlayerId, nameOf(t.Effect.TargetPlayerId), t.Card!.Name, t.Card.Tier))];
+        var held = ctx.S.DeckInstances.FirstOrDefault(i => i.HeldByPlayer == ctx.Me && i.Location == "held");
+        if (held is null || CastEffectHelpers.SoleEffect(ctx.S, held.CardId) is not { EffectKind: "dispel" } effect) return [];
+        var tiers = CastEffectHelpers.DispelTiers(effect.EffectParams);
+        return [.. CastEffectHelpers.DispellableEffects(ctx.ActiveLive(), ctx.CardsById, tiers)
+            .Select(t => new DispellableRow(t.Effect.Id, t.Effect.TargetPlayerId, ctx.NameOf(t.Effect.TargetPlayerId), t.Card.Name, t.Card.Tier))];
     }
 
-    private static IReadOnlyList<string> BuildHeistTargets(RoundSnapshot s, Guid roundId, string viewer) =>
-        [.. s.RoundParticipants
-            .Where(p => p.RoundId == roundId && p.PlayerId != viewer
-                && s.DeckInstances.Any(i => i.HeldByPlayer == p.PlayerId && i.Location == "held"))
-            .Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
+    private static IReadOnlyList<string> BuildHeistTargets(RoundSnapshot s, Guid roundId, string viewer)
+    {
+        var holders = s.DeckInstances
+            .Where(i => i.Location == "held" && i.HeldByPlayer is not null)
+            .Select(i => i.HeldByPlayer!)
+            .ToHashSet(StringComparer.Ordinal);
+        return [.. s.RoundParticipants
+            .Where(p => p.RoundId == roundId && p.PlayerId != viewer && holders.Contains(p.PlayerId))
+            .Select(p => p.PlayerId)
+            .Order(StringComparer.Ordinal)];
+    }
 
     private static LastDripPreviewRow BuildLastDripPreview(RoundSnapshot s, Guid roundId)
     {
@@ -323,44 +460,41 @@ public static class RoomViewProjector
             [.. drip.PassedOver.Select(p => new PassedOverRow(p.PlayerId, p.Reason))]);
     }
 
-    private static ReactionView BuildReactionView(
-        RoundSnapshot s, Guid roundId, ReactionWindowRow w, string viewer,
-        Dictionary<string, PlayerInfo> playersById, Func<string, string> nameOf,
-        Func<Guid, SpellCardRow?> cardOf, Func<IReadOnlyList<ActiveEffectRow>> activeLive, bool compelled)
+    private static ReactionView BuildReactionView(ProjectContext ctx, Guid roundId, ReactionWindowRow w, bool compelled)
     {
-        var waiting = ReactionWindows.WaitingOn(s, roundId, w);
+        var waiting = ReactionWindows.WaitingOn(ctx.S, roundId, w);
         var pending = waiting
-            .Select(id => new PendingPlayerRow(id, playersById.TryGetValue(id, out var p) ? p.DisplayName ?? p.Email ?? id : id))
+            .Select(id => new PendingPlayerRow(id, ctx.Players.TryGetValue(id, out var p) ? p.DisplayName ?? p.Email ?? id : id))
             .OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.PlayerId, StringComparer.Ordinal)
             .ToList();
 
-        var votes = s.SkipVotes.Where(v => v.WindowId == w.Id && v.PollRound == w.PollRound).ToList();
-        var waitedOn = waiting.Contains(viewer);
-        var isActive = s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == viewer && p.ExcludedAt is null);
-        var skip = new SkipVoteRow(w.PollRoundStartedAt, votes.Count, ReactionWindows.SkipThreshold(s, roundId),
-            votes.Any(v => v.PlayerId == viewer), isActive && !waitedOn, waitedOn);
+        var votes = ctx.S.SkipVotes.Where(v => v.WindowId == w.Id && v.PollRound == w.PollRound).ToList();
+        var waitedOn = waiting.Contains(ctx.Me);
+        var isActive = ctx.S.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == ctx.Me && p.ExcludedAt is null);
+        var skip = new SkipVoteRow(w.PollRoundStartedAt, votes.Count, ReactionWindows.SkipThreshold(ctx.S, roundId),
+            votes.Any(v => v.PlayerId == ctx.Me), isActive && !waitedOn, waitedOn);
 
-        var openWindows = s.Windows.Where(win => win.RoundId == roundId && win.Status == "open").Select(win => win.Id).ToHashSet();
-        IReadOnlyList<ReactionStackRow> stack = [.. s.SpellCasts
-            .Where(c => (c.ReactionWindowId is { } wid && openWindows.Contains(wid) && !c.CastInputs.Has("courage_token_cast_id"))
+        var openWindows = ctx.S.Windows.Where(win => win.RoundId == roundId && win.Status == "open").Select(win => win.Id).ToHashSet();
+        IReadOnlyList<ReactionStackRow> stack = [.. ctx.S.SpellCasts
+            .Where(c => (c.ReactionWindowId is { } wid && openWindows.Contains(wid) && CastEffectHelpers.IsTargetableCast(c))
                 || (c.RoundId == roundId && c.EffectKind == "compel_cast" && openWindows.Count > 0))
             .OrderBy(c => c.Seq)
-            .Select(c => (Cast: c, Card: cardOf(c.CardInstanceId)))
+            .Select(c => (Cast: c, Card: ctx.CardOfInstance(c.CardInstanceId)))
             .Where(t => t.Card is not null)
-            .Select(t => new ReactionStackRow(t.Cast.Id, t.Card!.Name, t.Cast.CasterId, nameOf(t.Cast.CasterId),
+            .Select(t => new ReactionStackRow(t.Cast.Id, t.Card!.Name, t.Cast.CasterId, ctx.NameOf(t.Cast.CasterId),
                 t.Card.Target, t.Cast.Negated, t.Cast.ParentCastId, t.Cast.Seq))];
 
         IReadOnlyList<CourageTokenRow> tokens = w.Layer == 0
-            ? [.. activeLive().Where(e => e.EffectKind == "courage_token" && e.TargetPlayerId == viewer)
-                .Select(e => new CourageTokenRow(e.Id, e.CasterId, nameOf(e.CasterId),
+            ? [.. ctx.ActiveLive().Where(e => e.EffectKind == "courage_token" && e.TargetPlayerId == ctx.Me)
+                .Select(e => new CourageTokenRow(e.Id, e.CasterId, ctx.NameOf(e.CasterId),
                     ((JsonElement?)e.EffectParams).Text("dice") ?? "1d6"))]
             : [];
 
         return new ReactionView(
             w.Id, w.Layer, w.PollRound,
-            ReactionWindows.IsReactionSource(s, roundId, viewer),
-            ReactionWindows.HasPassed(s, w.Id, w.PollRound, viewer),
+            ReactionWindows.IsReactionSource(ctx.S, roundId, ctx.Me),
+            ReactionWindows.HasPassed(ctx.S, w.Id, w.PollRound, ctx.Me),
             stack, pending, skip, tokens, compelled,
-            [.. stack.OrderByDescending(e => e.Seq)]);
+            [.. stack.Reverse()]);
     }
 }

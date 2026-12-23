@@ -106,7 +106,7 @@ public static class SpellCasting
             ?? throw Refusals.CastNotFound.Exception("set_spell_cast_target: cast not found");
         if (cast.CasterId != player)
             throw Refusals.NotCastCaster.Exception("set_spell_cast_target: only the caster can set this cast's target");
-        if (!cast.TargetPending || CastEffectHelpers.IsTableRole(cast.TargetRole))
+        if (!CastEffectHelpers.IsAwaitingExplicitTarget(cast))
             throw Refusals.CastNotAwaitingTarget.Exception("set_spell_cast_target: this cast is not awaiting a target");
         var round = s!.Rounds.First(r => r.Id == roundId);
         if (round.Status != "closed")
@@ -151,16 +151,14 @@ public static class SpellCasting
 
         // get_held_card_effect: a card with exactly one effect row reports it; any other has none.
         var card = s!.SpellCards.First(sc => sc.Id == held.CardId);
-        var rows = s.SpellCardEffects.Where(e => e.CardId == held.CardId).ToList();
-        var effectRow = rows.Count == 1 ? rows[0] : null;
+        var effectRow = CastEffectHelpers.SoleEffect(s, held.CardId);
         // SQL compared a null kind with <> and so let it through, to fail on its tier below.
         if (effectRow is not null && effectRow.EffectKind != EffectKind.Dispel.ToWire())
             throw Refusals.HeldCardCannotDispel.Exception("end_active_effect: held card cannot end active effects");
         if (card.CastingTime != "A")
             throw Refusals.NotAnActionCard.Exception("end_active_effect: only Action cards can be cast pre-roll");
 
-        JsonElement? ep = effectRow?.EffectParams;
-        var tiers = ep.Get("tiers").Items().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).ToHashSet();
+        var tiers = CastEffectHelpers.DispelTiers(effectRow?.EffectParams);
 
         if (effect is null)
             throw Refusals.ActiveEffectNotFound.Exception("end_active_effect: active effect not found");

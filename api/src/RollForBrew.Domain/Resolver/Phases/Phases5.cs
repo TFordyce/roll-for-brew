@@ -327,10 +327,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
     private static List<string> PickLowest(IReadOnlyList<RollerState> rollers) =>
         RoundQueries.PickLowest(
-            rollers.Select(r => r.PlayerId).ToList(),
-            rollers.Select(r => r.Roll).ToList(),
-            rollers.Select(r => r.ComposedModifier).ToList(),
-            rollers.Select(r => r.DiceReduced).ToList());
+            rollers.Select(r => new RollEntry(r.PlayerId, r.Roll, r.ComposedModifier, r.DiceReduced)).ToList());
 
     private static Dictionary<string, ImmuneEntry> ImmunityMap(EvalContext ctx)
     {
