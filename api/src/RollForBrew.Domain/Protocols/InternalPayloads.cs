@@ -70,6 +70,114 @@ public sealed record CompelledEntry(
 public sealed record CompelledSetPayload(
     IReadOnlyList<CompelledEntry> Compelled);
 
+public sealed record CompelledByInputs(Guid CompelledBy);
+
+// ---- Casting effect_params payloads (SpellCasting / ReactionCasting / SpellDice)
+
+public sealed record PairTransformParams(string Op);
+
+public sealed record SetModifierParams(int Value);
+
+public sealed record DeltaModifierParams(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? Delta);
+
+public sealed record PerRoundTransferParams(int PerRoundDelta, string Direction);
+
+public sealed record DeclaredNumberParams(int Number);
+
+public sealed record TeaMakerOverrideParams(string Mode);
+
+public sealed record WildDispatchParams(
+    int? Branch = null,
+    int? Delta = null,
+    string? SwappedWith = null,
+    IReadOnlyList<string>? Swapped = null);
+
+public sealed record DispelEffectParams(Guid EndedEffectId);
+
+public sealed record DiceSpecParams(string Dice);
+
+// ---- Casting cast_inputs payloads (SpellCasting / ReactionCasting / ActiveEffectPersistence / SpellDice)
+
+public sealed record PairTransformInputs(IReadOnlyList<string> Pair);
+
+public sealed record SourceModifierInputs(
+    int SourceModifier,
+    Guid? WardBlockedBy = null,
+    string? WardCardName = null,
+    string? WardTarget = null,
+    decimal? WouldBeBefore = null,
+    decimal? WouldBeAfter = null)
+{
+    public SourceModifierInputs WithWardBlock(WardBlockMarker? marker) => marker is null ? this : this with
+    {
+        WardBlockedBy = marker.WardBlockedBy,
+        WardCardName = marker.WardCardName,
+        WardTarget = marker.WardTarget,
+        WouldBeBefore = marker.WouldBeBefore,
+        WouldBeAfter = marker.WouldBeAfter,
+    };
+}
+
+public sealed record StolenModifierInputs(
+    int StolenAmount,
+    Guid? WardBlockedBy = null,
+    string? WardCardName = null,
+    string? WardTarget = null,
+    decimal? WouldBeBefore = null,
+    decimal? WouldBeAfter = null)
+{
+    public StolenModifierInputs WithWardBlock(WardBlockMarker? marker) => marker is null ? this : this with
+    {
+        WardBlockedBy = marker.WardBlockedBy,
+        WardCardName = marker.WardCardName,
+        WardTarget = marker.WardTarget,
+        WouldBeBefore = marker.WouldBeBefore,
+        WouldBeAfter = marker.WouldBeAfter,
+    };
+}
+
+public sealed record ModifierSwapInputs(
+    int CasterModifier,
+    int TargetModifier,
+    Guid? WardBlockedBy = null,
+    string? WardCardName = null,
+    string? WardTarget = null,
+    decimal? WouldBeBefore = null,
+    decimal? WouldBeAfter = null)
+{
+    public ModifierSwapInputs WithWardBlock(WardBlockMarker? marker) => marker is null ? this : this with
+    {
+        WardBlockedBy = marker.WardBlockedBy,
+        WardCardName = marker.WardCardName,
+        WardTarget = marker.WardTarget,
+        WouldBeBefore = marker.WouldBeBefore,
+        WouldBeAfter = marker.WouldBeAfter,
+    };
+}
+
+public sealed record WildSwapPairInputs(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? P1Modifier,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? P2Modifier);
+
+public sealed record CardHeistInputs(Guid StolenInstanceId);
+
+public sealed record WildDispatchInputs(int Branch);
+
+public sealed record DiceRollInputs(int DiceRoll);
+
+public sealed record InvokedCardInputs(string InvokedCard);
+
+public sealed record SeizeCastInputs(Guid SeizedCastId);
+
+public sealed record CopyInvocationInputs(Guid CopiedCastId, CopyInputsPayload CopyInputs);
+
+public sealed record SpendModifierInputs(int SpendAmount);
+
+public sealed record ContestedNegateInputs(int DcD20, int Dc, BackfirePayload? Backfire = null);
+
+public sealed record CourageTokenSpendInputs(Guid CourageTokenCastId);
+
 public sealed record WardSpec(
     [property: JsonConverter(typeof(StringOrListConverter))] IReadOnlyList<string>? Domain = null,
     [property: JsonConverter(typeof(StringOrListConverter))] IReadOnlyList<string>? Polarity = null,
@@ -143,6 +251,9 @@ internal static class DomainJson
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
     };
+
+    public static readonly JsonElement EmptyObject =
+        JsonSerializer.SerializeToElement(new JsonObject(), Snake);
 
     public static JsonElement ToElement<T>(T value) =>
         JsonSerializer.SerializeToElement(value, Snake);
