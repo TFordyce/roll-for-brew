@@ -209,7 +209,7 @@ public static class WritePersister
         ForfeitCompelledCard w => Run(s, """
             with back as (
               update public.spell_deck_instances
-                 set location = 'in_deck', held_by_player = null
+                 set location = case when is_test_copy then 'test_spent' else 'in_deck' end, held_by_player = null
                where id = @instance and held_by_player = @player and location = 'held'
             )
             insert into public.spell_casts (
