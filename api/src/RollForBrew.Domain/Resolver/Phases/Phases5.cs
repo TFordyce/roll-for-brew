@@ -323,11 +323,13 @@ internal sealed class Phase5TeaMaker : EvalPhase
         }
     }
 
+    /// <summary>The highest total (d20 plus modifier), except that a natural 20 beats any other roll.</summary>
     private static List<string> HighestRollers(EvalContext ctx)
     {
-        static decimal Total(RollerState r) => r.Roll + r.ComposedModifier;
-        var top = ctx.Rollers.Select(r => (decimal?)Total(r)).Max();
-        return [.. ctx.Rollers.Where(r => Total(r) == top).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
+        var pool = ctx.Rollers.Where(r => r.Roll == 20).ToList();
+        if (pool.Count == 0) pool = [.. ctx.Rollers];
+        var top = pool.Select(r => (decimal?)(r.Roll + r.ComposedModifier)).Max();
+        return [.. pool.Where(r => r.Roll + r.ComposedModifier == top).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
     }
 
     private static List<string> HighestModifiers(EvalContext ctx)
