@@ -115,7 +115,7 @@ public class SwapRolloffTests
     [Fact]
     public void The_roll_off_compares_the_bare_dice_not_the_modifiers()
     {
-        var (s, _) = Advance(Snapshot([1, 17, 17], modifiers: [0, 10, 0]));
+        var (s, _) = Advance(Snapshot([1, 9, 17], modifiers: [0, 8, 0]));
         (_, var d) = Roll(s, ("p-b", 5), ("p-c", 6));
 
         Assert.Equal("p-b", d.Result.BrewerId);

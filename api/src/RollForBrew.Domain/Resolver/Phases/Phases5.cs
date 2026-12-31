@@ -123,16 +123,16 @@ internal sealed class Phase5TeaMaker : EvalPhase
                     var condition = ep.Text("condition");
                     if (condition != "target_below_caster")
                         throw new InvalidOperationException($"resolve_round: unsupported conditional_chosen condition {condition}");
-                    var targetRoll = ctx.FindRoller(chosen)?.Roll;
-                    var casterRoll = ctx.FindRoller(c.CasterId)?.Roll;
+                    var targetRoller = ctx.FindRoller(chosen);
+                    var casterRoller = ctx.FindRoller(c.CasterId);
                     target = chosen;
-                    if (!(targetRoll < casterRoll))
+                    if (targetRoller is null || casterRoller is null || !RollRanking.IsLower(Entry(targetRoller), Entry(casterRoller)))
                     {
                         inertAfter = "condition not met";
                         inertExtra = JsonSerializer.SerializeToElement(new Dictionary<string, object?>
                         {
                             ["outcome"] = "no-op", ["override_reason"] = "condition_not_met",
-                            ["override_condition"] = condition, ["target_roll"] = targetRoll, ["caster_roll"] = casterRoll,
+                            ["override_condition"] = condition, ["target_roll"] = Counted(targetRoller), ["caster_roll"] = Counted(casterRoller),
                         });
                     }
                 }
@@ -336,7 +336,13 @@ internal sealed class Phase5TeaMaker : EvalPhase
     }
 
     private static List<RollEntry> Entries(IEnumerable<RollerState> rollers) =>
-        [.. rollers.Select(r => new RollEntry(r.PlayerId, r.Roll, r.ComposedModifier, r.DiceReduced))];
+        [.. rollers.Select(Entry)];
+
+    private static RollEntry Entry(RollerState r) => new(r.PlayerId, r.Roll, r.ComposedModifier, r.DiceReduced);
+
+    /// <summary>The number a roll was compared on: its total, or the die itself for a natural.</summary>
+    private static decimal? Counted(RollerState? r) =>
+        r is null ? null : r.Roll == 20 || (r.Roll == 1 && !r.DiceReduced) ? r.Roll : r.Roll + r.ComposedModifier;
 
     private static Dictionary<string, ImmuneEntry> ImmunityMap(EvalContext ctx)
     {

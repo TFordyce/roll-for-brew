@@ -15,6 +15,9 @@ public static class RollRanking
     public static List<string> SecondLowest(IReadOnlyList<RollEntry> entries) =>
         entries.Count < 2 ? [] : At(entries, entries.Select(Rank).Order().ElementAt(1));
 
+    /// <summary>Whether <paramref name="a"/> rolled lower than <paramref name="b"/>. False when they match.</summary>
+    public static bool IsLower(RollEntry a, RollEntry b) => Rank(a).CompareTo(Rank(b)) < 0;
+
     private static List<string> At(IReadOnlyList<RollEntry> entries, (int, decimal) rank) =>
         [.. entries.Where(e => Rank(e) == rank).Select(e => e.PlayerId).Order(StringComparer.Ordinal)];
 

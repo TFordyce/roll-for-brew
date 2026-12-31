@@ -109,19 +109,18 @@ internal sealed class RollShim
     private IReadOnlyList<string>? SwapOrRollOff(IReadOnlyList<SwapRolloffLayer> rolloffs, int nextLayer)
     {
         if (_rolls.Count == 0) return null;
-        var top = _rolls.Values.Max();
-        var bottom = _rolls.Values.Min();
-        if (top == bottom) return null;
+        // The highest and lowest rollers go by total, but only their d20s swap (ADR 0014).
+        var modifiers = RoundModifiers.When(_s, CastsOf(EffectKind.RollSwap).MinBy(c => c.Seq)!);
+        RollEntry[] entries = [.. _rolls.Select(r => new RollEntry(r.Key, r.Value, modifiers.GetValueOrDefault(r.Key)))];
+        var top = RollRanking.Highest(entries);
+        if (top.Count == entries.Length) return null;
 
-        IReadOnlyList<string> Contenders(SwapEnd end, int value) => SwapRolloffs.Contenders(
-            _s, _roundId, end, [.. _rolls.Where(r => r.Value == value).Select(r => r.Key).Order(StringComparer.Ordinal)], rolloffs);
-
-        var highest = Contenders(SwapEnd.High, top);
+        var highest = SwapRolloffs.Contenders(_s, _roundId, SwapEnd.High, top, rolloffs);
         if (highest.Count > 1) return RollOff(SwapEnd.High, highest, rolloffs, nextLayer);
-        var lowest = Contenders(SwapEnd.Low, bottom);
+        var lowest = SwapRolloffs.Contenders(_s, _roundId, SwapEnd.Low, RollRanking.Lowest(entries), rolloffs);
         if (lowest.Count > 1) return RollOff(SwapEnd.Low, lowest, rolloffs, nextLayer);
 
-        Swap((highest[0], top), (lowest[0], bottom));
+        Swap((highest[0], _rolls[highest[0]]), (lowest[0], _rolls[lowest[0]]));
         return null;
     }
 
@@ -140,7 +139,7 @@ internal sealed class RollShim
         var casts = CastsOf(EffectKind.RollSwap);
         var before = MinSeq(casts);
         // A swap can't conserve values with one end warded, so a ward on either cancels it.
-        var ward = Ward(high.Key, "negative", before) ?? Ward(low.Key, "positive", before);
+        var ward = Ward(high.Key, Polarity(high.Value, low.Value), before) ?? Ward(low.Key, Polarity(low.Value, high.Value), before);
         if (ward is { } w)
         {
             Record(casts, EffectKind.RollSwap, [Warded(high.Key, high.Value, low.Value, w), Warded(low.Key, low.Value, high.Value, w)]);

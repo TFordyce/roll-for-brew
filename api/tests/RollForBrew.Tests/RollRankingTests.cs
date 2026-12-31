@@ -25,6 +25,15 @@ public class RollRankingTests
     }
 
     [Theory]
+    [InlineData(5, 0, 4, 2, true)]
+    [InlineData(4, 2, 5, 0, false)]
+    [InlineData(5, 1, 6, 0, false)] // Level isn't lower.
+    [InlineData(1, 15, 2, 0, true)]
+    [InlineData(19, 9, 20, -9, true)]
+    public void Lower_compares_totals_unless_a_natural_decides_it(int a, int aModifier, int b, int bModifier, bool lower) =>
+        Assert.Equal(lower, RollRanking.IsLower(new RollEntry("p-a", a, aModifier), new RollEntry("p-b", b, bModifier)));
+
+    [Theory]
     [InlineData(new[] { 4, 9, 11 }, new[] { 0, 6, 0 }, new[] { "p-c" })] // 11 beats 9 +6 to second-lowest.
     [InlineData(new[] { 4, 9, 11 }, new[] { 0, 2, 0 }, new[] { "p-b", "p-c" })]
     [InlineData(new[] { 1, 1, 9 }, new[] { 0, 5, 0 }, new[] { "p-a", "p-b" })]

@@ -167,7 +167,8 @@ internal sealed class Phase3RollInputs : EvalPhase
     private static (string, object?)[] SwapRolloffExtras(EvalContext ctx, Row row)
     {
         if (row.Cast.EffectKind != EffectKind.RollSwap.ToWire()) return [];
-        var end = (row.Player.WouldBeAfter ?? row.Player.After) < row.Player.Before ? SwapEnd.High : SwapEnd.Low;
+        // A swap records the highest roller first.
+        var end = row.Transform.Players?.FirstOrDefault() == row.Player ? SwapEnd.High : SwapEnd.Low;
         var held = SwapRolloffs.Of(ctx.S, ctx.RoundId).Where(r => r.End == end)
             .Select(r => new SwapRolloffTrace(r.End, r.Layer, Rules.RolloffRolls(ctx, r.Layer)))
             .ToList();
