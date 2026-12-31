@@ -2858,6 +2858,16 @@
                 "$ref": "#/components/schemas/SwapRolloffView"
               }
             ]
+          },
+          "teaMakerRolloff": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TeaMakerRolloffView"
+              }
+            ]
           }
         }
       },
@@ -4089,6 +4099,12 @@
           null
         ]
       },
+      "OverridePick": {
+        "enum": [
+          "roll",
+          "modifier"
+        ]
+      },
       "Panels": {
         "required": [
           "brewRating",
@@ -4787,7 +4803,8 @@
           "summary",
           "layers",
           "layerParticipants",
-          "swapRolloffs"
+          "swapRolloffs",
+          "teaMakerRolloffLayers"
         ],
         "type": "object",
         "properties": {
@@ -4852,6 +4869,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RecapSwapRolloff"
+            }
+          },
+          "teaMakerRolloffLayers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         }
@@ -5622,7 +5646,8 @@
           "layers",
           "layerParticipants",
           "reactionSkips",
-          "swapRolloffs"
+          "swapRolloffs",
+          "teaMakerRolloffLayers"
         ],
         "type": "object",
         "properties": {
@@ -5691,6 +5716,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RecapSwapRolloff"
+            }
+          },
+          "teaMakerRolloffLayers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         }
@@ -5976,6 +6008,21 @@
         "properties": {
           "end": {
             "$ref": "#/components/schemas/SwapEnd"
+          },
+          "cardName": {
+            "type": "string"
+          }
+        }
+      },
+      "TeaMakerRolloffView": {
+        "required": [
+          "pick",
+          "cardName"
+        ],
+        "type": "object",
+        "properties": {
+          "pick": {
+            "$ref": "#/components/schemas/OverridePick"
           },
           "cardName": {
             "type": "string"

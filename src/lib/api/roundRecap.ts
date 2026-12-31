@@ -28,6 +28,7 @@ export type ScrappedGeneration = {
   layers: CompletedLayer[];
   layerParticipants: LayerParticipant[];
   swapRolloffs: SwapRolloff[];
+  teaMakerRolloffLayers: number[];
 };
 
 export type LayerParticipant = { layer: number; playerId: string };
@@ -57,6 +58,7 @@ export type RoundRecapData = {
   layerParticipants: LayerParticipant[];
   reactionSkips: ReactionSkip[];
   swapRolloffs: SwapRolloff[];
+  teaMakerRolloffLayers: number[];
 };
 
 export type ReactionSkip = { playerId: string; reason: "vote" | "timeout" };
@@ -121,11 +123,13 @@ function parseRoundRecap(raw: RoundRecapResponse): RoundRecapData {
       layers: groupRollsByLayer(g.layers),
       layerParticipants: g.layerParticipants,
       swapRolloffs: g.swapRolloffs,
+      teaMakerRolloffLayers: g.teaMakerRolloffLayers,
     })),
     layers: groupRollsByLayer(raw.layers),
     layerParticipants: raw.layerParticipants,
     reactionSkips: raw.reactionSkips,
     swapRolloffs: raw.swapRolloffs,
+    teaMakerRolloffLayers: raw.teaMakerRolloffLayers,
     casts: raw.casts,
   };
 }

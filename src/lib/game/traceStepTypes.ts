@@ -45,7 +45,17 @@ export type FailedOverrideCondition = {
 
 export type RollPairOp = "swap" | "min" | "max";
 
-export type SwapRolloffRolls = { end: "high" | "low"; rolls: { playerId: string; value: number }[] };
+export type RolloffRoll = { playerId: string; value: number };
+
+export type TeaMakerRolloffRolls = { pick: "roll" | "modifier"; rolls: RolloffRoll[] };
+
+export type SwapRolloffRolls = { end: "high" | "low"; rolls: RolloffRoll[] };
+
+export type RawTeaMakerRolloff = {
+  pick: "roll" | "modifier";
+  layer: number;
+  rolls: { player_id: string; value: number }[];
+};
 
 export type RawSwapRolloff = {
   end: "high" | "low";
@@ -103,6 +113,7 @@ export type TraceStepDetail =
       failedOverrideCondition: FailedOverrideCondition | null;
       pickedBy: string | null;
       passedOver: LastDripPassedOver[];
+      rolloffs: TeaMakerRolloffRolls[];
     }
   | { kind: "compel_cast"; compelledPlayerIds: string[] }
   | { kind: "forfeit"; compelledByCastId: string | null; reason: ForfeitReason | null }
@@ -185,6 +196,7 @@ export type RawTraceStep = {
   passed_over?: RawLastDripPassedOver[] | null;
   courage_token?: boolean;
   swap_rolloffs?: RawSwapRolloff[] | null;
+  tea_maker_rolloffs?: RawTeaMakerRolloff[] | null;
 };
 
 export type ApiRecapTraceStep = {

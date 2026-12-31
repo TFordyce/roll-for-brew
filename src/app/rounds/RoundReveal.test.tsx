@@ -125,6 +125,7 @@ function makeRecap(overrides: Partial<RoundRecapData> = {}): RoundRecapData {
     ],
     reactionSkips: [],
     swapRolloffs: [],
+    teaMakerRolloffLayers: [],
     ...overrides,
   };
 }
@@ -421,6 +422,7 @@ describe("RoundReveal", () => {
         { layer: 0, playerId: "p2" },
       ],
       swapRolloffs: [],
+      teaMakerRolloffLayers: [],
     };
 
     const fetchView = vi.fn<() => Promise<RoomView>>()

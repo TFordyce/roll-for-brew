@@ -213,6 +213,7 @@ describe("Game & UI bug-fix property tests", () => {
             layers: [{ layer: 0, rolls: [{ playerId: "p0", value: 10, modifierSnapshot: 0, discardedValue: null, enteredByAdmin: false }] }],
             reactionSkips: [],
             swapRolloffs: [],
+            teaMakerRolloffLayers: [],
             scrappedGenerations: [],
           };
 

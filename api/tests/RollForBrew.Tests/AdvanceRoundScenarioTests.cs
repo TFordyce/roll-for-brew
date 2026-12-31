@@ -118,6 +118,27 @@ public partial class AdvanceRoundScenarioTests
         Assert.True(await db.Scalar<bool>($"select resolution_trace is not null from public.rounds where id = '{Round}'"));
     }
 
+    [Fact]
+    public async Task Topsy_Tea_with_two_tied_for_highest_rolls_off_on_its_own_layer_then_names_the_brewer()
+    {
+        var db = await Run(async db =>
+        {
+            await SeedThree(db, a: 17, b: 1, c: 17);
+            await SeedShimCast(db, "tea_maker_override", "Topsy-Tea", caster: "p-b", effectParams: """{"mode": "highest_roll"}""");
+        }, Round, AdvanceRound.Entry.Finalize, p => Assert.Equal(["p-a", "p-c"], p.TiedPlayerIds));
+        Assert.True(await db.Scalar<bool>($"select current_layer = 1 and resolution_trace is null from public.rounds where id = '{Round}'"));
+
+        await db.Execute($"""
+            insert into public.rolls (round_id, player_id, layer, value, input_mode, modifier_snapshot) values
+              ('{Round}', 'p-a', 1, 14, 'in_app', 0), ('{Round}', 'p-c', 1, 8, 'in_app', 0);
+            """);
+        var (payload, _) = await RunCSharp(db, Round, AdvanceRound.Entry.Advance, new NoDiceRoller());
+
+        Assert.Equal("p-c", payload.BrewerId);
+        Assert.Equal("""[{"pick": "roll", "layer": 1}]""", await db.Scalar<string>("select (cast_inputs -> 'tea_maker_rolloffs')::text from public.spell_casts where effect_kind = 'tea_maker_override'"));
+        Assert.True(await db.Scalar<bool>($"select resolution_trace is not null from public.rounds where id = '{Round}'"));
+    }
+
     [Theory]
     [InlineData("swap", 12)]
     [InlineData("min", 12)]

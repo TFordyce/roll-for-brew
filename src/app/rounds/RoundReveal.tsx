@@ -227,7 +227,13 @@ export function RoundReveal({
             const enteredByAdmin = enteredByAdminByPlayerId.get(p.playerId) ?? false;
             const isBrewer = effectiveBrewerId === p.playerId && !provisional;
             const rerollChain = recap
-              ? buildRerollChain(p.playerId, recap.layers, recap.layerParticipants, recap.swapRolloffs)
+              ? buildRerollChain(
+                  p.playerId,
+                  recap.layers,
+                  recap.layerParticipants,
+                  recap.swapRolloffs,
+                  recap.teaMakerRolloffLayers,
+                )
               : [];
             const resolverRow = recapModel?.rows.find((r) => r.playerId === p.playerId) ?? null;
             const shownBadge = resolverRow ? (resolverRow.badgeValue ?? "—") : "?";

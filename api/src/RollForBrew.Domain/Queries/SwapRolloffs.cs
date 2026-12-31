@@ -1,5 +1,4 @@
 using RollForBrew.Domain.Protocols;
-using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Queries;
@@ -18,22 +17,10 @@ public static class SwapRolloffs
     public static SwapRolloffLayer? At(RoundSnapshot s, Guid roundId, int layer) =>
         Of(s, roundId).FirstOrDefault(r => r.Layer == layer);
 
-    public static SpellCastRow? Cast(RoundSnapshot s, Guid roundId) =>
-        s.SpellCasts.Where(c => c.RoundId == roundId && c.EffectKind == EffectKind.RollSwap.ToWire() && c.CastInputs.Has(InputsKey))
-            .OrderBy(c => c.Seq).FirstOrDefault();
+    public static SpellCastRow? Cast(RoundSnapshot s, Guid roundId) => CardRolloffs.MarkedCast(s, roundId, InputsKey);
 
     /// <summary>Who of <paramref name="tied"/> the roll-offs so far leave to be swapped. One name settles it.</summary>
     public static IReadOnlyList<string> Contenders(
-        RoundSnapshot s, Guid roundId, SwapEnd end, IReadOnlyList<string> tied, IReadOnlyList<SwapRolloffLayer> rolloffs)
-    {
-        var left = tied;
-        foreach (var rolloff in rolloffs.Where(r => r.End == end))
-        {
-            var rolls = s.Rolls.Where(r => r.RoundId == roundId && r.Layer == rolloff.Layer && left.Contains(r.PlayerId)).ToList();
-            if (rolls.Count == 0) continue; // everyone in it was excluded
-            var deciding = end == SwapEnd.High ? rolls.Min(r => r.Value) : rolls.Max(r => r.Value);
-            left = [.. rolls.Where(r => r.Value == deciding).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
-        }
-        return left;
-    }
+        RoundSnapshot s, Guid roundId, SwapEnd end, IReadOnlyList<string> tied, IReadOnlyList<SwapRolloffLayer> rolloffs) =>
+        CardRolloffs.Narrow(s, roundId, tied, rolloffs.Where(r => r.End == end).Select(r => r.Layer), lowestDecides: end == SwapEnd.High);
 }

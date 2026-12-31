@@ -119,7 +119,7 @@ public static class Evaluator
 
         return new Resolution(
             ctx.Outcome, 0, ctx.BrewerId, ctx.BrewerSource, ctx.TiedPlayers, ctx.ParticipantCount, ctx.ModifierGain,
-            ctx.ModifierGain == 0, ctx.EarlTransfer, ctx.BrewerRecord, ctx.Trace, ctx.Summary, derived);
+            ctx.ModifierGain == 0, ctx.EarlTransfer, ctx.BrewerRecord, ctx.Trace, ctx.Summary, derived, ctx.PendingRolloff);
     }
 
     /// <summary>One Earl (_rr_apply_earl_title): the open title rows older than the Earl this

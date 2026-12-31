@@ -108,6 +108,11 @@ internal static class Rules
         return set ?? baseValue * mult + flat;
     }
 
+    /// <summary>A roll-off Layer's rolls, as a Trace step reports them.</summary>
+    public static IReadOnlyList<CardRolloffRoll> RolloffRolls(EvalContext ctx, int layer) =>
+        [.. ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == layer)
+            .OrderBy(r => r.PlayerId, StringComparer.Ordinal).Select(r => new CardRolloffRoll(r.PlayerId, r.Value))];
+
     public static void EmitTargetingSkip(EvalContext ctx, string player)
     {
         var (aeId, caster) = ctx.SkipMap[player];

@@ -188,6 +188,7 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
       },
       pickedBy: "ada",
       passedOver: [{ playerId: "dev", reason: "absent" }],
+      rolloffs: [],
     });
   });
 
@@ -207,6 +208,22 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
       kind: "roll_swap",
       rolloffs: [{ end: "high", rolls: [{ playerId: "ada", value: 8 }] }],
     });
+  });
+
+  it("parses the Tea-Maker Roll-offs a tea_maker_override step carries", () => {
+    const [step] = parseResolutionTrace([
+      {
+        index: 1,
+        display_kind: "tea_maker_override",
+        source_cast: { cast_id: null, active_effect_id: null, card_name: null, caster_player_id: null },
+        target_player: "ada",
+        before: { type: "status", value: "pending" },
+        after: { type: "status", value: "brewer" },
+        outcome: "applied",
+        tea_maker_rolloffs: [{ pick: "roll", layer: 1, rolls: [{ player_id: "ada", value: 3 }] }],
+      },
+    ]);
+    expect(step!.detail).toMatchObject({ rolloffs: [{ pick: "roll", rolls: [{ playerId: "ada", value: 3 }] }] });
   });
 
   it("parses all payload-less emitted display_kinds into their matching detail variants", () => {

@@ -32,6 +32,9 @@ public sealed record TiedParticipantView(
 /// <summary>Set while the current Layer is a Swap Roll-off (#707).</summary>
 public sealed record SwapRolloffView(SwapEnd End, string CardName);
 
+/// <summary>Set while the current Layer is a Tea-Maker Roll-off (#709).</summary>
+public sealed record TeaMakerRolloffView(OverridePick Pick, string CardName);
+
 public sealed record ActiveRoundView(
     Guid RoundId, string StartedBy, string Status, DateTimeOffset StartedAt, DateTimeOffset? ClosedAt,
     int CurrentLayer, bool IsTiePhase,
@@ -39,7 +42,8 @@ public sealed record ActiveRoundView(
     IReadOnlyList<TiedParticipantView> TiedParticipants,
     IReadOnlyList<string> RolledPlayerIds,
     IReadOnlyList<string> ExpectedRollerIds,
-    SwapRolloffView? SwapRolloff = null);
+    SwapRolloffView? SwapRolloff = null,
+    TeaMakerRolloffView? TeaMakerRolloff = null);
 
 public sealed record HistoryEntry(
     Guid RoundId, DateTimeOffset? ResolvedAt, int? CupsMade, string? BrewerId, string? BrewerName);

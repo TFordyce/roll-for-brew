@@ -12,13 +12,13 @@ public sealed record StallClockInput(
     DateTimeOffset? LayerZeroWindowClosedAt,
     DateTimeOffset? SkipVotePollStartedAt,
     DateTimeOffset? PendingReplayCreatedAt,
-    bool IsSwapRolloff = false);
+    bool IsCardRolloff = false);
 
 public static class StallDeadline
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
 
-    public static readonly TimeSpan SwapRolloffTimeout = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan CardRolloffTimeout = TimeSpan.FromMinutes(3);
 
     public static DateTimeOffset? Next(StallClockInput i)
     {
@@ -31,7 +31,7 @@ public static class StallDeadline
                 break;
             case "closed":
                 var layerStart = LayerStart(i);
-                if (layerStart is { } ls) candidates.Add(ls + (i.IsSwapRolloff ? SwapRolloffTimeout : Timeout));
+                if (layerStart is { } ls) candidates.Add(ls + (i.IsCardRolloff ? CardRolloffTimeout : Timeout));
                 if (i.CurrentLayer == 0 && i.SkipVotePollStartedAt is { } poll) candidates.Add(poll + Timeout);
                 break;
         }

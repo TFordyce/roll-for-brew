@@ -80,6 +80,7 @@ function data(over: Partial<RoundRecapData> = {}): RoundRecapData {
     layerParticipants: [],
     reactionSkips: [],
     swapRolloffs: [],
+    teaMakerRolloffLayers: [],
     summary: null,
     provisional: false,
     ...over,
@@ -169,7 +170,7 @@ describe("buildRoundRecap", () => {
       step({ sourceCast: { castId: "C2", activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "cass", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: -3 } }),
       step({ detail: { kind: "lowest_gains_highest_modifier" }, sourceCast: { castId: "C6", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" }, targetPlayer: "ben", before: { type: "modifier", value: 2 }, after: { type: "modifier", value: 6 } }),
       step({ sourceCast: { castId: "C7", activeEffectId: null, cardName: "Second Wind", casterPlayerId: "cass" }, targetPlayer: "cass", before: { type: "modifier", value: -3 }, after: { type: "modifier", value: -1 } }),
-      step({ detail: { kind: "tea_maker_override", overrideReason: null, failedOverrideCondition: null, pickedBy: null, passedOver: [] }, sourceCast: { castId: null, activeEffectId: null, cardName: "Barista's Call", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "pending" }, after: { type: "status", value: "brewer" } }),
+      step({ detail: { kind: "tea_maker_override", overrideReason: null, failedOverrideCondition: null, pickedBy: null, passedOver: [], rolloffs: [] }, sourceCast: { castId: null, activeEffectId: null, cardName: "Barista's Call", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "pending" }, after: { type: "status", value: "brewer" } }),
     ];
 
     const model = buildRoundRecap({ data: data({ casts, trace }), displayName });
@@ -826,6 +827,7 @@ describe("buildRoundRecap", () => {
       failedOverrideCondition: null,
       pickedBy: null,
       passedOver: [],
+      rolloffs: [],
       ...over,
     });
 
@@ -927,6 +929,7 @@ describe("buildRoundRecap", () => {
         failedOverrideCondition: null,
         pickedBy: null,
         passedOver: [{ playerId: "cass", reason: "roll_exempt" }],
+        rolloffs: [],
       });
       expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
         kind: "flat_modifier",
@@ -960,6 +963,7 @@ describe("buildRoundRecap", () => {
         failedOverrideCondition: null,
         pickedBy: null,
         passedOver: [],
+        rolloffs: [],
       });
       expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
         kind: "flat_modifier",
@@ -981,6 +985,7 @@ describe("buildRoundRecap", () => {
                 failedOverrideCondition: null,
                 pickedBy: null,
                 passedOver: [],
+                rolloffs: [],
               },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "PG Tipped", casterPlayerId: "ada" },
               targetPlayer: "ben",
@@ -1002,6 +1007,7 @@ describe("buildRoundRecap", () => {
         failedOverrideCondition: { condition: "target_below_caster", targetRoll, casterRoll },
         pickedBy: null,
         passedOver: [],
+        rolloffs: [],
       },
     });
 
@@ -1053,6 +1059,7 @@ describe("buildRoundRecap", () => {
         },
         pickedBy: null,
         passedOver: [],
+        rolloffs: [],
       });
       expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
         kind: "flat_modifier",
@@ -1074,6 +1081,7 @@ describe("buildRoundRecap", () => {
                 failedOverrideCondition: null,
                 pickedBy: null,
                 passedOver: [],
+                rolloffs: [],
               },
               sourceCast: { castId: "C1", activeEffectId: null, cardName: "Tea Party Revolt", casterPlayerId: "ada" },
               targetPlayer: "ben",
@@ -1098,6 +1106,7 @@ describe("buildRoundRecap", () => {
             failedOverrideCondition: null,
             pickedBy: "cass",
             passedOver: [],
+            rolloffs: [],
           },
         }),
       );
@@ -1115,6 +1124,7 @@ describe("buildRoundRecap", () => {
             failedOverrideCondition: null,
             pickedBy: null,
             passedOver: [],
+            rolloffs: [],
           },
         }),
       );
@@ -1132,6 +1142,7 @@ describe("buildRoundRecap", () => {
             failedOverrideCondition: null,
             pickedBy: null,
             passedOver: [],
+            rolloffs: [],
           },
         }),
       );
@@ -1157,6 +1168,7 @@ describe("buildRoundRecap", () => {
         failedOverrideCondition: null,
         pickedBy: "cass",
         passedOver: [],
+        rolloffs: [],
       });
       expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
         kind: "flat_modifier",
@@ -1320,6 +1332,7 @@ function scrappedGen(over: Partial<ScrappedGeneration> = {}): ScrappedGeneration
       { layer: 0, playerId: "ben" },
     ],
     swapRolloffs: [],
+    teaMakerRolloffLayers: [],
     ...over,
   };
 }
@@ -1685,6 +1698,7 @@ describe("buildRoundRecap rows", () => {
               failedOverrideCondition: null,
               pickedBy: null,
               passedOver: [],
+              rolloffs: [],
             },
             targetPlayer: "ada",
             before: { type: "status", value: "pending" },
@@ -1789,6 +1803,49 @@ describe("buildRerollChain", () => {
   });
 });
 
+describe("Tea-Maker Roll-offs (issue #709)", () => {
+  const sentence = (pick: "roll" | "modifier", after: string) =>
+    buildRoundRecap({
+      data: data({
+        casts: [cast({ castId: "T", cardName: "Drip Tray", casterPlayerId: "cass", phase: "reaction" })],
+        trace: [
+          step({
+            displayKind: "tea_maker_override",
+            detail: {
+              kind: "tea_maker_override",
+              overrideReason: null,
+              failedOverrideCondition: null,
+              pickedBy: null,
+              passedOver: [],
+              rolloffs: [{ pick, rolls: [{ playerId: "ada", value: 3 }, { playerId: "ben", value: 14 }] }],
+            },
+            sourceCast: { castId: "T", activeEffectId: null, cardName: "Drip Tray", casterPlayerId: "cass" },
+            targetPlayer: "ada",
+            before: { type: "status", value: "pending" },
+            after: { type: "status", value: after },
+          }),
+        ],
+      }),
+      displayName,
+    }).phases.flatMap((p) => p.steps)[0]!.sentence;
+
+  it("the override step says who tied, for what, and what they rolled", () => {
+    expect(sentence("modifier", "brewer (no modifier gain)")).toBe(
+      "Cass played Drip Tray — tied for highest modifier, Ada (3) and Ben (14) rolled off; Ada brews (no modifier gain)",
+    );
+    expect(sentence("roll", "brewer")).toContain("tied for highest, Ada (3) and Ben (14) rolled off; Ada brews");
+  });
+
+  it("the reroll chain marks the roll-off, and it doesn't count as a tie-break", () => {
+    const layers = [layer({ layer: 0 }), { layer: 1, rolls: [lr("ada", 3, 4), lr("ben", 14)] }];
+    expect(buildRerollChain("ada", layers, parts(1, "ada", "ben"), [], [1])).toEqual([
+      { layer: 1, roll: 3, modifier: 0, nat: null, badgeValue: 3, tied: false, rolloff: "teaMaker" },
+    ]);
+    const recap = buildScrappedGenerationRecap(scrappedGen({ layers, teaMakerRolloffLayers: [1] }), displayName);
+    expect(recap.wentToTieBreak).toBe(false);
+  });
+});
+
 describe("Swap Roll-offs (issue #707)", () => {
   const swapTrace = (rolloffs: { end: "high" | "low"; rolls: { playerId: string; value: number }[] }[]) =>
     data({
@@ -1831,7 +1888,7 @@ describe("Swap Roll-offs (issue #707)", () => {
     const lp = [...parts(1, "ben", "cass"), ...parts(2, "ada", "cass")];
     const swaps = [{ layer: 1, end: "low" as const }];
     expect(buildRerollChain("cass", layers, lp, swaps)).toEqual([
-      { layer: 1, roll: 8, modifier: 0, nat: null, badgeValue: 8, tied: false, swapRolloff: true },
+      { layer: 1, roll: 8, modifier: 0, nat: null, badgeValue: 8, tied: false, rolloff: "swap" },
       { layer: 2, roll: 3, modifier: 5, nat: null, badgeValue: 8, tied: false },
     ]);
     expect(buildRerollChain("ada", layers, lp, swaps).map((l) => l.layer)).toEqual([2]);
@@ -1884,6 +1941,7 @@ describe("buildRoundRecap: the reaction window's not-heard-from line (issue #411
               failedOverrideCondition: null,
               pickedBy: null,
               passedOver: [],
+              rolloffs: [],
             },
             sourceCast: { castId: null, activeEffectId: null, cardName: null, casterPlayerId: null },
             before: { type: "status", value: null },
@@ -2438,6 +2496,7 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
               failedOverrideCondition: { condition: "target_below_caster", targetRoll: 15, casterRoll: 9 },
               pickedBy: null,
               passedOver: [],
+              rolloffs: [],
             },
             sourceCast: { castId: "C2", activeEffectId: null, cardName: "PG Tipped", casterPlayerId: "ben" },
             targetPlayer: "ada",
