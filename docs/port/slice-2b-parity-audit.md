@@ -739,7 +739,7 @@ Every test below read or wrote `public` through PostgREST. The ones that read as
 
 | TS file | Test | C# equivalent |
 |---|---|---|
-| `bench-nonworking-spell-cards.test.ts` | benches only cards from the documented non-working list | `SeededCatalogAndConstraintTests.The_catalog_is_71_cards_in_the_documented_tier_split_with_one_deck_instance_each_and_none_benched` |
+| `bench-nonworking-spell-cards.test.ts` | benches only cards from the documented non-working list | `SeededCatalogAndConstraintTests.The_catalog_is_71_cards_in_the_documented_tier_split_with_one_deck_instance_each`, `Yorkshire_Terror_is_the_only_benched_card` |
 | `bench-nonworking-spell-cards.test.ts` | leaves the deck + bench partitioning all 71 instances | the same |
 | `bench-nonworking-spell-cards.test.ts` | keeps all 71 cards visible in the catalog | the same, and `SpellCardReadsHttpTests.Catalog_is_every_card_by_tier_then_name` |
 | `bench-nonworking-spell-cards.test.ts` | rejects an unknown location value now that the check constraint is rewritten | `SeededCatalogAndConstraintTests.A_deck_instance_location_outside_the_set_is_a_check_violation` |
@@ -749,10 +749,10 @@ Every test below read or wrote `public` through PostgREST. The ones that read as
 | `brew-iou.test.ts` | is un-benched, with a `chosen` override row flagged as creating a Brew Debt | `SeededCatalogAndConstraintTests.The_card_carries_exactly_its_catalog_effect_rows("Brew IOU")`, none benched as above |
 | `last-drip.test.ts` | is un-benched: the card is in the deck and carries a prev_round_highest override with no gain | `The_card_carries_exactly_its_catalog_effect_rows("Last Drip")` |
 | `loaf-of-lipton.test.ts` | is un-benched, with one `chosen` self-override row: double gain, exempt from rolling | `The_card_carries_exactly_its_catalog_effect_rows("Loaf of Lipton")` |
-| `loose-leaf.test.ts` | is un-benched: no Loose Leaf instance is left on the bench | `The_catalog_is_71_cards_…` (none benched) |
+| `loose-leaf.test.ts` | is un-benched: no Loose Leaf instance is left on the bench | `The_catalog_is_71_cards_…` (at the time, none benched) |
 | `pg-tipped.test.ts` | is un-benched with a conditional_chosen effect row | `The_card_carries_exactly_its_catalog_effect_rows("PG Tipped")` |
 | `tea-cosy.test.ts` | is un-benched, with one CASTER brewer_immunity row (tea_cosy, exempt from rolling) lasting one round | `The_card_carries_exactly_its_catalog_effect_rows("Tea Cosy")`, `The_card_lasts_its_catalog_duration("Tea Cosy", 1)` |
-| `tea-party-revolt.test.ts` | is live: no longer benched, and casting it needs no target | `The_catalog_is_71_cards_…` (none benched); the target comes from the Revolt Pick, not the cast: `SpellDiceTests.The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt` |
+| `tea-party-revolt.test.ts` | is live: no longer benched, and casting it needs no target | `The_catalog_is_71_cards_…` (at the time, none benched); the target comes from the Revolt Pick, not the cast: `SpellDiceTests.The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt` |
 | `targeting-skip.test.ts` | the Cloud of Cream catalog row maps to one CASTER targeting_skip effect with duration 2 | `The_card_carries_exactly_its_catalog_effect_rows("Cloud of Cream")`, `The_card_lasts_its_catalog_duration("Cloud of Cream", 2)` |
 | `ward-phase.test.ts` | the four ward cards map to their spec §7 effect_params | `SeededCatalogAndConstraintTests.The_ward_card_carries_its_polarity_and_domain`, `The_card_lasts_its_catalog_duration` |
 | `resolve-round.test.ts` | Saving Steep is a live catalog card with a contested_negate {dc:10, backfire} effect and a deck instance | `SeededCatalogAndConstraintTests.Saving_Steep_is_one_contested_negate_with_a_backfire` |
