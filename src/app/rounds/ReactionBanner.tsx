@@ -36,6 +36,7 @@ export function ReactionBanner({
   compelled = false,
   courageTokens = [],
   selfModifier = 0,
+  castBlocked = null,
 }: {
   roundId: string;
   selfPlayerId: string;
@@ -50,6 +51,8 @@ export function ReactionBanner({
   courageTokens?: CourageToken[];
   /** The viewer's room modifier — the most Tea-tally Spent can spend. */
   selfModifier?: number;
+  /** Why the held card can't be played right now, or null when it can. */
+  castBlocked?: string | null;
 }) {
   const [castState, castFormAction] = useActionState(castReactionSpellCardAction, initialCastState);
   const [spendState, spendFormAction] = useActionState(spendCourageTokenAction, initialCastState);
@@ -77,6 +80,10 @@ export function ReactionBanner({
       {eligible && heldReactionCard && !alreadyPassed && noLegalTarget ? (
         <p className="mb-2 font-body text-sm text-parchment-dim">
           No legal target for {heldReactionCard.cardName} — pass instead.
+        </p>
+      ) : eligible && heldReactionCard && !alreadyPassed && castBlocked ? (
+        <p className="mb-2 font-body text-sm text-parchment-dim">
+          {heldReactionCard.cardName}: {castBlocked} Pass instead.
         </p>
       ) : eligible && heldReactionCard && !alreadyPassed && nothingToSpend ? (
         <p className="mb-2 font-body text-sm text-parchment-dim">

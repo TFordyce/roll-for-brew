@@ -43,6 +43,10 @@ public static class ReactionCasting
         if (card.CastingTime != "R")
             throw Refusals.NotAReactionCard.Exception($"{fn}: only Reaction cards can be cast into a reaction window");
 
+        if (!Compelled.OutstandingCompulsions(s, roundId).Any(o => o.Player == player)
+            && CardPlayability.BlockedBy(s, roundId, card, player) is { } blocked)
+            throw blocked.Exception();
+
         var finalTarget = req.TargetPlayerId;
         string? targetTier = null;
         Guid? targetGroup = null;
@@ -73,6 +77,11 @@ public static class ReactionCasting
             default:
                 throw Refusals.TargetNotCastableAsReaction.Exception($"{fn}: {card.Target} -targeted cards cannot be cast as a reaction yet");
         }
+
+        if (finalTarget is not null)
+            foreach (var e in s.SpellCardEffects.Where(e => e.CardId == card.Id && e.TargetRole == "TARGET"))
+                if (CardPlayability.RefusesTarget(s, roundId, player, card.Target, e.EffectKind, e.EffectParams, finalTarget) is { } refused)
+                    throw refused.Exception();
 
         var writes = new List<Write> { new ReturnCardToDeck(held.InstanceId) };
         var writer = new CastWriter(writes, roundId, player, held.InstanceId, s.DbNow, window.Id, newId);

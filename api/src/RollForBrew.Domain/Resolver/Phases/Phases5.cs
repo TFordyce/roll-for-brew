@@ -9,6 +9,9 @@ internal sealed record ImmuneEntry(Guid AeId, string CasterId, string CardName, 
 
 internal sealed class Phase5TeaMaker : EvalPhase
 {
+    /// <summary>A round of two has no second-lowest roller for Loose Leaf (#431).</summary>
+    internal const int LooseLeafNeeds = 3;
+
     public override string Id => "5";
 
     public override void Run(EvalContext ctx)
@@ -276,16 +279,17 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 .FirstOrDefault(c => ctx.CardOfCast(c) is not null);
             if (rolloff is { } rolloffCast && ctx.CardOfCast(rolloffCast) is { } rolloffCard)
             {
-                var lineup = ctx.Rollers.Where(r => r.PlayerId == brewer || Candidate(r.PlayerId)).ToList();
-                var minLineup = ctx.HasRoller(brewer) ? 3 : 2;
-                List<string>? opponents = lineup.Count < minLineup ? null
-                    : [.. RollRanking.SecondLowest(Entries(lineup)).Where(p => p != brewer)];
+                // The Earl can be rolled off against, passing the title on if they lose. Anyone else who can't make tea can't be (#727).
+                var lineup = Entries(ctx.Rollers.Where(r => r.PlayerId == brewer || Candidate(r.PlayerId) || immune[r.PlayerId].Mode == "earl"));
+                List<string>? opponents = ctx.S.RoundParticipants.Count(p => p.RoundId == ctx.RoundId && p.ExcludedAt is null) < LooseLeafNeeds ? null
+                    : [.. (lineup is [var only] ? [only.PlayerId] : RollRanking.SecondLowest(lineup)).Where(p => p != brewer)];
                 if (opponents is []) opponents = null;
+                var earl = opponents?.FirstOrDefault(p => !Candidate(p));
 
                 ctx.Emit("named_tea_maker_rolloff", new SourceCast(rolloffCast.Id, null, rolloffCard.Name, rolloffCast.CasterId), brewer,
                     TraceValue.Status("brewer"), TraceValue.Status(opponents is not null ? "rolloff" : "no effect"),
                     opponents is not null
-                        ? [("rolloff_opponent_ids", JsonSerializer.SerializeToElement(opponents))]
+                        ? [("rolloff_opponent_ids", JsonSerializer.SerializeToElement(opponents)), .. (earl is null ? [] : new (string, object?)[] { ("earl_opponent_id", earl) })]
                         : [("outcome", "no-op"), ("rolloff_reason", "no_second_lowest")]);
 
                 if (opponents is not null)
@@ -339,7 +343,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
         return given.Kind is null ? ctx.S.Rolls.First(r => r.RoundId == ctx.RoundId && r.Layer == 0 && r.PlayerId == player).Value : (int?)given.Before;
     }
 
-    private static List<string> HighestModifiers(EvalContext ctx, IReadOnlyDictionary<string, decimal> modifiers)
+    internal static List<string> HighestModifiers(EvalContext ctx, IReadOnlyDictionary<string, decimal> modifiers)
     {
         var raw = ctx.Rollers.OrderByDescending(r => modifiers[r.PlayerId]).ThenBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
         var pool = raw.Where(r => !ctx.SkipMap.ContainsKey(r.PlayerId)).ToList();

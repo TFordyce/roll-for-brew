@@ -105,7 +105,7 @@ export type TraceStepDetail =
   | { kind: "targeting_skip" }
   | { kind: "brewer_immunity"; tier: ImmunityTier | null; skippedCardName: string | null }
   | { kind: "earl_transfer"; newEarlPlayerId: string | null; forcingCardName: string | null }
-  | { kind: "named_tea_maker_rolloff"; rolloffOpponents: string[] }
+  | { kind: "named_tea_maker_rolloff"; rolloffOpponents: string[]; earlOpponent: string | null }
   | { kind: "brew_debt" }
   | { kind: "declared_number_tea_maker"; rolloffs: TeaMakerRolloffRolls[] }
   | {
@@ -194,6 +194,7 @@ export type RawTraceStep = {
   new_earl_player_id?: string | null;
   forcing_card_name?: string | null;
   rolloff_opponent_ids?: string[] | null;
+  earl_opponent_id?: string | null;
   passed_over?: RawLastDripPassedOver[] | null;
   courage_token?: boolean;
   swap_rolloffs?: RawSwapRolloff[] | null;

@@ -177,6 +177,14 @@ describe("ReactionBanner with no legal target (issue #591)", () => {
     seq: 1,
   };
 
+  it("says why a card can't be played, and offers Pass (#727)", () => {
+    const html = renderToStaticMarkup(
+      <ReactionBanner {...base} eligible alreadyPassed={false} heldReactionCard={card("CARD")} stack={[stackEntry]} castBlocked="Nobody to pick." />,
+    );
+    expect(html).toContain("Mug Mirror: Nobody to pick. Pass instead.");
+    expect(html).not.toContain("React with");
+  });
+
   it("a CARD reaction with nothing to negate shows the notice, not a dead cast form", () => {
     const html = renderToStaticMarkup(<ReactionBanner {...base} eligible alreadyPassed={false} heldReactionCard={card("CARD")} />);
     expect(html).toContain("No legal target for Mug Mirror");

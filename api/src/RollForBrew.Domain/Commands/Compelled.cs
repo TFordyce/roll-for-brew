@@ -153,6 +153,8 @@ public static class Compelled
 
         var others = s.RoundParticipants.Count(p => p.RoundId == roundId && p.PlayerId != player && p.ExcludedAt is null);
 
+        if (CardPlayability.BlockedBy(s, roundId, card, player) is not null) return false;
+
         if (card.CastingTime == "R")
         {
             if (card.Target == "CARD")
@@ -180,9 +182,7 @@ public static class Compelled
                 && s.DeckInstances.Any(i => i.HeldByPlayer == p.PlayerId && i.Location == "held"));
 
         if (CardCapabilities.IsGenie(card.Name))
-            return s.SpellCards.Any(c => RoundQueries.IsGenieInvokable(s, c, inDeckCardIds) && CardPlayability.BlockedBy(s, roundId, c) is null);
-        if (CardPlayability.BlockedBy(s, roundId, card) is not null) return false;
-
+            return s.SpellCards.Any(c => RoundQueries.IsGenieInvokable(s, c, inDeckCardIds) && CardPlayability.BlockedBy(s, roundId, c, player) is null);
         if (card.Target == "OPPONENT") return others >= 1;
         return card.Target is "SELF" or "PLAYER" or "CHOSEN_PLAYERS" or "TABLE" or "WILD";
     }

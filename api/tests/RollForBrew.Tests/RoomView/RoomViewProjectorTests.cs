@@ -337,6 +337,18 @@ public class RoomViewProjectorTests
         Assert.Equal(reason, f.Project().Viewer.CastBlockedReason);
     }
 
+    [Theory]
+    [InlineData("open", 2, "no_valid_target")]
+    [InlineData("open", 3, null)]
+    [InlineData("closed", 2, null)]
+    public void A_reaction_in_hand_is_only_blocked_while_the_window_is_open(string window, int players, string? reason)
+    {
+        var f = new ViewFixture().ClosedRound(0, [.. new[] { "ann", "bob", "cat" }.Take(players)]);
+        f.Windows.Add(new ReactionWindowRow(Guid.NewGuid(), ViewFixture.RoundId, 0, window, 1, T0, T0));
+        f.AddHeld("ann", f.AddCard("Loose Leaf", castingTime: "R", target: "SELF", soleEffectKind: "named_tea_maker_rolloff"));
+        Assert.Equal(reason, f.Project().Viewer.CastBlockedReason);
+    }
+
     [Fact]
     public void Heist_targets_need_the_card_in_hand()
     {
