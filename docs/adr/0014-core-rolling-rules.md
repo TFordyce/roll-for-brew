@@ -14,7 +14,8 @@ The base rules lived only in #5 and #6, so cards ranked rolls in their own ways:
 2. A nat 20 is the highest roll and a nat 1 the lowest, whatever the modifiers. A die a card reduced to 1 is not a nat 1.
 3. Players tied for lowest roll off, and go again until one of them is lower. Matching nat 1s are a tie, and so is a round where everyone rolls a nat 20.
 4. A roll-off compares bare d20s. Its rolls store a `modifier_snapshot` of 0.
-5. `RollRanking` is the only place that decides who rolled highest or lowest. `resolveLayer.ts` copies its lowest pick, so the backfill form can preview a layer.
+5. A card that names the highest or lowest roller, or asks who rolled lower, follows the same rules, using the modifiers players had when it was played. Dunkin Disaster still swaps only the d20s.
+6. `RollRanking` is the only place that decides who rolled highest or lowest. `resolveLayer.ts` copies its lowest pick, so the backfill form can preview a layer.
 
 ## What changed
 
