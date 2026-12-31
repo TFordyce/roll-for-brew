@@ -90,8 +90,8 @@ public class TeaMakerRolloffTests
     [InlineData(new[] { 4, 15, 14 }, new[] { 0, 0, 5 }, "p-c")]
     [InlineData(new[] { 3, 17, 17 }, new[] { 0, 2, 0 }, "p-b")]
     [InlineData(new[] { 3, 20, 17 }, new[] { 0, 0, 5 }, "p-b")] // A nat 20 beats 17 +5.
-    [InlineData(new[] { 20, 20, 17 }, new[] { 0, 1, 5 }, "p-b")]
-    public void Topsy_Tea_picks_the_highest_total_and_a_nat_20_beats_any_other_roll(int[] rolls, int[] modifiers, string brewer)
+    [InlineData(new[] { 1, 9, 8 }, new[] { 15, 0, 0 }, "p-b")] // A nat 1 loses to 9 +0.
+    public void Topsy_Tea_picks_the_highest_total_unless_a_natural_decides_it(int[] rolls, int[] modifiers, string brewer)
     {
         var (_, d) = Advance(Snapshot(rolls, modifiers, Override(Topsy)));
 
@@ -99,12 +99,14 @@ public class TeaMakerRolloffTests
         Assert.DoesNotContain(d.Writes, w => w is AdvanceTieLayer);
     }
 
-    [Fact]
-    public void Nat_20s_on_the_same_total_roll_off_without_a_higher_total_joining()
+    [Theory]
+    [InlineData(new[] { 20, 20, 17 }, new[] { "p-a", "p-b" })]
+    [InlineData(new[] { 1, 1, 1 }, new[] { "p-a", "p-b", "p-c" })]
+    public void Matching_naturals_roll_off_whatever_their_modifiers(int[] rolls, string[] tied)
     {
-        var (_, d) = Advance(Snapshot([20, 20, 17], [0, 0, 5], Override(Topsy)));
+        var (_, d) = Advance(Snapshot(rolls, [0, 3, 5], Override(Topsy)));
 
-        AssertRollsOff(d, 1, "p-a", "p-b");
+        AssertRollsOff(d, 1, tied);
     }
 
     [Fact]
