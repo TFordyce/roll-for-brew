@@ -54,8 +54,7 @@ public static class RoundBackfillRules
             for (var i = 0; i < layers.Count; i++)
             {
                 var rolls = await InsertLayer(s, roundId, i, layers[i], expected, modifiers, ct);
-                var lowest = RoundQueries.PickLowest(
-                    rolls.Select(r => new RollEntry(r.PlayerId, r.Value, r.Modifier)).ToList());
+                var lowest = RollRanking.Lowest([.. rolls.Select(r => new RollEntry(r.PlayerId, r.Value, r.Modifier))]);
 
                 if (lowest.Count == 1)
                 {
@@ -102,7 +101,8 @@ public static class RoundBackfillRules
             if (entry.Value is not (>= 1 and <= 20) || entry.Value is not { } value)
                 throw Problem(Refusals.BackfillRollOutOfRange, $"roll value for {entry.PlayerId} must be between 1 and 20");
 
-            var modifier = entry.PlayerId is { } id ? modifiers.GetValueOrDefault(id) : 0;
+            // A roll-off compares bare d20s (ADR 0014).
+            var modifier = layer == 0 && entry.PlayerId is { } id ? modifiers.GetValueOrDefault(id) : 0;
             await using var cmd = new NpgsqlCommand("""
                 insert into public.rolls (round_id, player_id, layer, value, input_mode, modifier_snapshot, entered_by_admin)
                 values (@round, @player, @layer, @value, 'manual', @modifier, true)

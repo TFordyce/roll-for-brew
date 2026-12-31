@@ -12,9 +12,6 @@ public sealed record ClrRow(
     bool CounterBackfired, int? CounterDcD20, int? CounterDc, string CounterCaster, Guid VictimGroup,
     Guid VictimCastId, string? VictimOrigTarget, string VictimCaster, string? RedirectTo);
 
-/// <summary>One player's effective roll entry for <see cref="RoundQueries.PickLowest"/>.</summary>
-public sealed record RollEntry(string PlayerId, int Roll, decimal Modifier, bool DiceReduced = false);
-
 /// <summary>A Participant with an active Roll Exemption for Layer 0 (e.g. Loaf of Lipton, Tea Cosy).</summary>
 public sealed record RollExemption(string PlayerId, Guid CastId, string CardName);
 
@@ -227,31 +224,6 @@ public static class RoundQueries
             passedOver.Add(new PassedOverRoller(r.PlayerId, absent ? "absent" : "roll_exempt"));
         }
         return new LastDripResult(null, "no_eligible_roller", passedOver);
-    }
-
-    /// <summary>Default lowest-roller selection shared by Phase 5, Tie-Break Reroll layers, and Round Backfill.
-    /// Natural 1s (not reduced by a dice tick) force selection among natural 1s by lowest modifier;
-    /// all natural 20s go to lowest modifier; otherwise natural 20s are excluded and lowest total wins.</summary>
-    public static List<string> PickLowest(IReadOnlyList<RollEntry> entries)
-    {
-        if (entries.Count == 0) return [];
-        static List<string> Named(IEnumerable<RollEntry> rows) =>
-            rows.Select(e => e.PlayerId).OrderBy(p => p, StringComparer.Ordinal).ToList();
-
-        var nat1 = entries.Where(e => e.Roll == 1 && !e.DiceReduced).ToList();
-        if (nat1.Count > 0)
-        {
-            var min = nat1.Min(e => e.Modifier);
-            return Named(nat1.Where(e => e.Modifier == min));
-        }
-        if (entries.All(e => e.Roll == 20))
-        {
-            var min = entries.Min(e => e.Modifier);
-            return Named(entries.Where(e => e.Modifier == min));
-        }
-        var rest = entries.Where(e => e.Roll != 20).ToList();
-        var lowest = rest.Min(e => e.Roll + e.Modifier);
-        return Named(rest.Where(e => e.Roll + e.Modifier == lowest));
     }
 
     /// <summary>Durable base modifier for <paramref name="playerId"/> in <paramref name="roomId"/>:

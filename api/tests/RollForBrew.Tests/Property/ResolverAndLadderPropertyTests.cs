@@ -95,7 +95,7 @@ public class ResolverAndLadderPropertyTests
             for (var i = 0; i < otherRolls.Count; i++)
                 entries.Add(new($"other{i}", otherRolls[i], 0, DiceReduced: false));
 
-            var picked = RoundQueries.PickLowest(entries);
+            var picked = RollRanking.Lowest(entries);
             Assert.Equal(["genuine"], picked);
         });
     }

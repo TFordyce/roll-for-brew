@@ -24,6 +24,7 @@ function lowestBy(entries: LayerEntry[], value: (e: LayerEntry) => number): Laye
   return entries.filter((e) => value(e) === lowest);
 }
 
+/** The API's `RollRanking.Lowest` (ADR 0014), so the backfill form can preview a layer. */
 export function resolveLayer(entries: LayerEntry[]): LayerResult {
   if (entries.length === 0) {
     throw new Error("resolveLayer requires at least one entry");
@@ -31,14 +32,13 @@ export function resolveLayer(entries: LayerEntry[]): LayerResult {
 
   const nat1s = entries.filter((e) => e.roll === 1);
   if (nat1s.length > 0) {
-    return toResult(lowestBy(nat1s, (e) => e.modifier));
-  }
-
-  const allNat20 = entries.every((e) => e.roll === 20);
-  if (allNat20) {
-    return toResult(lowestBy(entries, (e) => e.modifier));
+    return toResult(nat1s);
   }
 
   const candidates = entries.filter((e) => e.roll !== 20);
+  if (candidates.length === 0) {
+    return toResult(entries);
+  }
+
   return toResult(lowestBy(candidates, (e) => e.roll + e.modifier));
 }

@@ -63,7 +63,8 @@ export function BackfillRoundForm({ players }: { players: RealPlayer[] }) {
           currentRoster.map((id) => ({
             playerId: id,
             roll: Number(currentValues[id]),
-            modifier: modifiers[id] ?? 0,
+            // A roll-off compares bare d20s.
+            modifier: completedLayers.length === 0 ? (modifiers[id] ?? 0) : 0,
           })),
         )
       : null;

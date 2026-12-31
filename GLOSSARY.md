@@ -77,7 +77,7 @@ The fixed order in which a round's Tea Maker is picked when several cards compet
 1. **Declared number** — Inscribed Saucer's number matched by a roll.
 2. **Tea-maker override** — the last cast wins. Its mode is one of `highest_modifier`, `highest_roll`, `chosen`, `prev_round_highest` or `conditional_chosen`; an override whose condition fails never enters. Last Drip (`prev_round_highest`) falls through a previous winner who is absent or has a **Roll Exemption** to the next-highest roller of that previous round (#470); it never enters only when there's no previous round or nobody in its roll list qualifies.
 3. **Loose Leaf roll-off** — applied once a Tea Maker is named, whichever rung named them. If the named player cast Loose Leaf this round, they and the second-lowest roller (by roll, then modifier) go to a Tie-Break Reroll, and the lowest roll brews with the normal Modifier Gain. Everyone tied for second-lowest joins the roll-off; player id never breaks that tie. With no distinct second-lowest roller — fewer than three in the running, as in a two-player round, or the holder alone is second-lowest — the card does nothing.
-4. **Default** — the lowest roller.
+4. **Default** — the lowest roller (ADR 0014).
 
 **Brewer Immunity** isn't a rung of its own. It filters every rung: an immune candidate counts as no match, and selection falls through to the next candidate. A round with a payable Brew Debt skips the ladder entirely. Cloud of Cream's targeting skip isn't part of the ladder: it only steers the `highest_modifier` override's pick, and doesn't interact with the other override modes.
 _Avoid_: override order, brewer priority.
@@ -115,11 +115,15 @@ A roll-off that decides who a `roll_swap` (Dunkin Disaster) swaps when players t
 _Avoid_: tie-break, Tie-Break Reroll (that one decides who brews), Loose Leaf roll-off.
 
 **Tea-Maker Roll-off**:
-A roll-off that decides who a `highest_roll` (Topsy-Tea) or `highest_modifier` (Drip Tray) override names when players tie for its pick; player id never breaks that tie (#709). `highest_roll` compares totals (d20 plus modifier), but a nat 20 beats any other roll and a nat 1 loses to any other roll; matching naturals tie whatever their modifiers. The lowest bare d20 makes tea. Otherwise it follows the Swap Roll-off's rules: only the players still tied on the lowest roll go again, a missing roll is made after 3 minutes, and a nat 1 or nat 20 earns a Pending Spell Draw. Only the override that wins the ladder can cause one. Players that override can't pick (immune, or skipped by Cloud of Cream) don't join, but the Earl does, and passes the title on only if they lose. It is held on a Layer of its own that `cast_inputs.tea_maker_rolloffs` marks; the round then resolves from Layer 0 with the card's own modifier gain, and Loose Leaf can still answer whoever it names. Last Drip never causes one: it looks back at a round that is already settled.
+A roll-off that decides who a `highest_roll` (Topsy-Tea) or `highest_modifier` (Drip Tray) override names when players tie for its pick; player id never breaks that tie (#709). `highest_roll` names the highest roller (ADR 0014). The lowest bare d20 makes tea. Otherwise it follows the Swap Roll-off's rules: only the players still tied on the lowest roll go again, a missing roll is made after 3 minutes, and a nat 1 or nat 20 earns a Pending Spell Draw. Only the override that wins the ladder can cause one. Players that override can't pick (immune, or skipped by Cloud of Cream) don't join, but the Earl does, and passes the title on only if they lose. It is held on a Layer of its own that `cast_inputs.tea_maker_rolloffs` marks; the round then resolves from Layer 0 with the card's own modifier gain, and Loose Leaf can still answer whoever it names. Last Drip never causes one: it looks back at a round that is already settled.
 _Avoid_: tie-break, Swap Roll-off, Loose Leaf roll-off.
 
+**Highest roller / lowest roller**:
+Whoever has the highest or lowest total (d20 plus modifier) on Layer 0. A nat 20 beats and a nat 1 loses to any other roll, whatever the modifiers, and matching naturals tie. A die a card reduced to 1 is not a nat 1 (ADR 0014).
+_Avoid_: highest die, winner, loser.
+
 **Tie-Break Reroll**:
-A reroll forced when two or more players tie at the current Layer; it always draws a single unmodified d20 — spells and reactions are exempt at any layer above 0.
+A reroll forced when two or more players tie for lowest at the current Layer. It compares bare d20s: modifiers, spells and reactions don't apply at any layer above 0 (ADR 0014).
 _Avoid_: tie-break (ambiguous between the event and the whole resolution phase), reroll (too generic — doesn't imply the spell/reaction exemption).
 
 **Layer finalization**:

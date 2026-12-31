@@ -140,7 +140,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 }
                 else if (mode is "highest_roll" or "highest_modifier")
                 {
-                    var tiedForPick = mode == "highest_roll" ? HighestRollers(ctx) : HighestModifiers(ctx);
+                    var tiedForPick = mode == "highest_roll" ? RollRanking.Highest(Entries(ctx.Rollers)) : HighestModifiers(ctx);
                     // An immune player can't be picked, except the Earl, who passes the title on and brews.
                     bool Pickable(string pid) => Candidate(pid) || (immune[pid].Mode == "earl" && c.CasterId != pid);
                     var pickable = tiedForPick.Where(Pickable).ToList();
@@ -218,7 +218,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
         if (brewer is null)
         {
-            tied = PickLowest(ctx.Rollers);
+            tied = RollRanking.Lowest(Entries(ctx.Rollers));
 
             if (immune.Count > 0)
             {
@@ -236,7 +236,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 {
                     foreach (var pid in tied.Where(pid => !Candidate(pid)))
                         EmitImmunitySkip(ctx, immune, pid, "lowest_roller", null);
-                    tied = PickLowest(pool);
+                    tied = RollRanking.Lowest(Entries(pool));
                 }
             }
 
@@ -323,20 +323,6 @@ internal sealed class Phase5TeaMaker : EvalPhase
         }
     }
 
-    /// <summary>The highest total (d20 plus modifier), except that a natural 20 beats any other roll and a
-    /// natural 1 loses to any other roll, whatever their modifiers.</summary>
-    private static List<string> HighestRollers(EvalContext ctx)
-    {
-        static (int Natural, decimal Total) Rank(RollerState r) => r switch
-        {
-            { Roll: 20 } => (1, 0),
-            { Roll: 1, DiceReduced: false } => (-1, 0),
-            _ => (0, r.Roll + r.ComposedModifier),
-        };
-        var top = ctx.Rollers.Select(Rank).DefaultIfEmpty().Max();
-        return [.. ctx.Rollers.Where(r => Rank(r) == top).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
-    }
-
     private static List<string> HighestModifiers(EvalContext ctx)
     {
         var raw = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == 0)
@@ -363,9 +349,8 @@ internal sealed class Phase5TeaMaker : EvalPhase
         return held.Count == 0 ? [] : [(TeaMakerRolloffs.InputsKey, DomainJson.ToElement(held))];
     }
 
-    private static List<string> PickLowest(IReadOnlyList<RollerState> rollers) =>
-        RoundQueries.PickLowest(
-            rollers.Select(r => new RollEntry(r.PlayerId, r.Roll, r.ComposedModifier, r.DiceReduced)).ToList());
+    private static List<RollEntry> Entries(IEnumerable<RollerState> rollers) =>
+        [.. rollers.Select(r => new RollEntry(r.PlayerId, r.Roll, r.ComposedModifier, r.DiceReduced))];
 
     private static Dictionary<string, ImmuneEntry> ImmunityMap(EvalContext ctx)
     {
