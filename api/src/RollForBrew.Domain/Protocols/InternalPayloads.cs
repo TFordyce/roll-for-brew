@@ -67,6 +67,15 @@ public enum OverridePick
 
     /// <summary>Lowest roller, for who chooses under Tea Party Revolt (#717).</summary>
     [JsonStringEnumMemberName("chooser")] Chooser,
+
+    /// <summary>Rolled Inscribed Saucer's number (#725).</summary>
+    [JsonStringEnumMemberName("number")] Number,
+
+    /// <summary>Highest modifier, for who loses it under Wild Brew Surge's 5 (#725).</summary>
+    [JsonStringEnumMemberName("swap_highest")] SwapHighest,
+
+    /// <summary>Lowest modifier, for who is given the highest under Wild Brew Surge's 5 (#725).</summary>
+    [JsonStringEnumMemberName("swap_lowest")] SwapLowest,
 }
 
 /// <summary>Marks a Layer as a Tea-Maker Roll-off (#709).</summary>
@@ -134,7 +143,9 @@ public sealed record WildDispatchParams(
     int? Branch = null,
     int? Delta = null,
     string? SwappedWith = null,
-    IReadOnlyList<string>? Swapped = null);
+    IReadOnlyList<string>? Swapped = null,
+    IReadOnlyList<string>? Highest = null,
+    IReadOnlyList<string>? Lowest = null);
 
 public sealed record DispelEffectParams(Guid EndedEffectId);
 

@@ -336,9 +336,17 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
     resolverPhase: "4a",
   },
   persistent_modifier_transfer: {
-    parse: (raw) => ({ kind: "persistent_modifier_transfer", restOfDay: raw.rest_of_day ?? false }),
-    sentence: ({ detail, names: { target, caster, cardName } }) =>
-      `${playedBy(caster, cardName)} — ${target}'s modifier changes ${detail.restOfDay ? "for the rest of the day" : "this round"}`,
+    parse: (raw) => ({
+      kind: "persistent_modifier_transfer",
+      restOfDay: raw.rest_of_day ?? false,
+      rolloffs: parseTeaMakerRolloffs(raw.tea_maker_rolloffs),
+    }),
+    sentence: ({ detail, names: { target, caster, cardName }, displayName }) =>
+      `${playedBy(caster, cardName)} — ${rolloffClause(
+        detail.rolloffs[0]?.pick === "swap_lowest" ? "lowest modifier" : "highest modifier",
+        detail.rolloffs,
+        displayName,
+      )}${target}'s modifier changes ${detail.restOfDay ? "for the rest of the day" : "this round"}`,
     status: defaultStepStatus,
     recapPhase: castRecapPhase,
     resolverPhase: null,
@@ -502,8 +510,9 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
     traceOnly: true,
   },
   declared_number_tea_maker: {
-    parse: () => ({ kind: "declared_number_tea_maker" }),
-    sentence: ({ names: { target, cardName } }) => `${cardName || "Declared number"}: ${target} rolled the declared number and brews`,
+    parse: (raw) => ({ kind: "declared_number_tea_maker", rolloffs: parseTeaMakerRolloffs(raw.tea_maker_rolloffs) }),
+    sentence: ({ detail, names: { target, cardName }, displayName }) =>
+      `${cardName || "Declared number"}: ${rolloffClause("the declared number", detail.rolloffs, displayName)}${target} rolled the declared number and brews`,
     status: defaultStepStatus,
     recapPhase: outcomeRecapPhase,
     resolverPhase: "5",

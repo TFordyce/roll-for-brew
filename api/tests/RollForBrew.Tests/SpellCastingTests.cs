@@ -371,6 +371,14 @@ public class SpellCastingTests
     }
 
     [Fact]
+    public void Wild_Brew_Surge_branch_5_leaves_ties_to_be_rolled_off_and_does_nothing_when_everyone_is_level()
+    {
+        var row = Assert.Single(Rows(Cast(Snapshot(modifiers: (7, 7, -1)), Wild, dice: new ScriptedDieRoller(5))));
+        Assert.Equal("""{"highest":["p-a","p-b"],"lowest":["p-c"]}""", row.EffectParams!.Value.GetRawText());
+        Assert.Equal("{}", Assert.Single(Rows(Cast(Snapshot(modifiers: (2, 2, 2)), Wild, dice: new ScriptedDieRoller(5)))).EffectParams!.Value.GetRawText());
+    }
+
+    [Fact]
     public void Wild_Brew_Surge_branch_6_defers_the_tea_maker_choice_and_returns_the_override()
     {
         var d = Cast(Snapshot(), Wild, dice: new ScriptedDieRoller(6));

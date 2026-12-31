@@ -28,6 +28,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         changes.AddRange(Transfers(ctx, steps));
         changes.AddRange(HighestModifierPicks(ctx));
         changes.AddRange(BrokenBiscuits(ctx, steps));
+        changes.AddRange(TiedModifierSwaps(ctx, steps));
         foreach (var change in changes.OrderBy(c => c.PlayedAt is null ? 0 : 1).ThenBy(c => c.PlayedAt ?? 0).ThenBy(c => c.Ts))
         {
             change.Apply();
@@ -152,6 +153,60 @@ internal sealed class Phase4aModifiers : EvalPhase
             });
         }
     }
+
+    /// <summary>Wild Brew Surge's 5 with players tied for the highest or lowest modifier (#725). Whoever rolls higher wins:
+    /// the lower roll loses the highest modifier, and the higher roll is given it.</summary>
+    private static IEnumerable<Change> TiedModifierSwaps(EvalContext ctx, Dictionary<string, List<Action>> steps)
+    {
+        foreach (var c in ctx.Casts.Where(c => c.EffectKind == EffectKind.WildDispatch.ToWire() && !c.Negated && c.EffectParams.Has("highest")).ToList())
+        {
+            if (ctx.CardOfCast(c) is not { } card || c.EffectParams.Read<WildDispatchParams>() is not { Highest: { } highest, Lowest: { } lowest }) continue;
+            yield return new Change(c.Seq, c.CastAt, () =>
+            {
+                List<string> Playing(IReadOnlyList<string> tied) =>
+                    [.. tied.Where(p => ctx.S.RoundParticipants.Any(rp => rp.RoundId == ctx.RoundId && rp.PlayerId == p && rp.ExcludedAt is null))];
+                if (Rules.RollOff(ctx, c, OverridePick.SwapHighest, Playing(highest)) is not { } from) return;
+                if (Rules.RollOff(ctx, c, OverridePick.SwapLowest, Playing(lowest), lowestDecides: false) is not { } to) return;
+
+                var (fromDay, toDay) = (DayModifier(ctx, from, c.Seq), DayModifier(ctx, to, c.Seq));
+                var ward = Rules.WardHit(ctx, from, "modifier", Rules.Polarity(fromDay, toDay), c.Seq) is { } a ? (a, from, fromDay, toDay)
+                    : Rules.WardHit(ctx, to, "modifier", Rules.Polarity(toDay, fromDay), c.Seq) is { } b ? (b, to, toDay, fromDay)
+                    : ((WardHit Hit, string Player, decimal Before, decimal After)?)null;
+                if (ward is { } w)
+                {
+                    if (steps.TryGetValue(w.Player, out var theirs))
+                        theirs.Add(() => ctx.Emit("warded", new SourceCast(c.Id, null, card.Name, c.CasterId), w.Player, TraceValue.Modifier(w.Before), TraceValue.Modifier(w.Before),
+                            ("blocked_cast_id", c.Id), ("ward_cast_id", w.Hit.CastId), ("ward_card_name", w.Hit.CardName),
+                            ("target", w.Player), ("would_be_before", w.Before), ("would_be_after", w.After), ("outcome", "blocked")));
+                    return;
+                }
+
+                var (had, gets) = (ctx.Modifiers[from], ctx.Modifiers[to]);
+                Swapped(from, toDay - fromDay, gets, OverridePick.SwapHighest);
+                Swapped(to, fromDay - toDay, had, OverridePick.SwapLowest);
+
+                void Swapped(string player, decimal dayDelta, decimal now, OverridePick pick)
+                {
+                    var row = ctx.AddCast(seq => new WorkingCast
+                    {
+                        Id = Ids.Deterministic($"rfb-tied-swap:{ctx.RoundId}:{c.Id}:{player}:{ctx.Gen}"),
+                        RoundId = ctx.RoundId, CasterId = c.CasterId, CardInstanceId = c.CardInstanceId, TargetPlayerId = player,
+                        EffectKind = EffectKind.PersistentModifierTransfer.ToWire(),
+                        EffectParams = DomainJson.ToElement(new DeltaModifierParams((int)dayDelta)),
+                        CastAt = ctx.S.DbNow, Seq = seq, SourceCastId = c.Id, Generation = ctx.Gen, Synthesized = true,
+                    });
+                    Move(ctx, steps, new ModEffect(c.Seq, row.EffectKind!, row.Id, null, card.Name, c.CasterId, player,
+                        Extras: Rules.RolloffExtras(ctx, c, pick)), now);
+                }
+            });
+        }
+    }
+
+    /// <summary>A player's rest-of-day modifier as a card played at <paramref name="seq"/> found it.</summary>
+    private static decimal DayModifier(EvalContext ctx, string player, long seq) =>
+        (ctx.S.RoomPlayers.FirstOrDefault(rp => rp.RoomId == ctx.RoomId && rp.PlayerId == player)?.Modifier ?? 0)
+        + ctx.Casts.Where(c => c.Seq < seq && c.TargetPlayerId == player && !c.Negated && EffectKinds.IsPersistentTransfer(c.EffectKind))
+            .Sum(c => c.EffectParams.Dec("delta") ?? 0);
 
     /// <summary>A pick that Cloud of Cream's holders sit out, unless it covers everyone.</summary>
     private static List<string> NotSkipped(EvalContext ctx, Func<List<RollerState>, List<string>> pick)

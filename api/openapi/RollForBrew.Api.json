@@ -4073,7 +4073,10 @@
           "roll",
           "modifier",
           "bonus",
-          "chooser"
+          "chooser",
+          "number",
+          "swap_highest",
+          "swap_lowest"
         ]
       },
       "Panels": {
