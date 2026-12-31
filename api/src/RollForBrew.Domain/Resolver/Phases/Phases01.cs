@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using RollForBrew.Domain.Protocols;
+using RollForBrew.Domain.Queries;
 
 namespace RollForBrew.Domain.Resolver.Phases;
 
@@ -119,7 +120,8 @@ internal sealed class Phase1CastLogResolution : EvalPhase
                 if (r.RedirectTo is not null) ctx.RedirectMap[r.VictimCastId] = r.RedirectTo;
             }
 
-            foreach (var c in ctx.Casts.Where(c => !c.IsCourageSpend)) c.Negated = ctx.NegatedGroups.Contains(c.CardInstanceId);
+            foreach (var c in ctx.Casts.Where(c => !c.IsCourageSpend))
+                c.Negated = RoundQueries.IsNegated(c.Id, c.CardInstanceId, c.Negated, ctx.NegatedGroups, ctx.ClrRows);
             foreach (var c in ctx.Casts) c.RedirectedToCastId = null;
             foreach (var r in ctx.ClrRows.Where(r => r.RedirectTo is not null))
                 if (!ctx.NegatedGroups.Contains(r.VictimGroup) && ctx.AllCasts.TryGetValue(r.VictimCastId, out var v))
@@ -278,6 +280,7 @@ internal sealed class Phase2WardProjection : EvalPhase
     public override string Id => "2";
     public override void Run(EvalContext ctx)
     {
+        ctx.RefreshLiveEffects();
         ctx.WardEffects.Clear();
         ctx.WardEffects.AddRange(ctx.LiveEffects.Where(e => e.EffectKind == EffectKind.Ward.ToWire()));
     }

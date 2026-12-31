@@ -76,8 +76,7 @@ internal sealed class EvalContext
         _cards = snapshot.SpellCards.ToDictionary(c => c.Id);
         AllCasts = snapshot.SpellCasts.Select(WorkingCast.From).ToDictionary(c => c.Id);
         Casts = AllCasts.Values.Where(c => c.RoundId == RoundId).OrderBy(c => c.Seq).ToList();
-        _live = new Lazy<IReadOnlyList<ActiveEffectRow>>(() =>
-            ActiveEffects.AsOf(snapshot, RoomId, RoundId).Where(e => e.RoomId == RoomId).ToList());
+        _live = new Lazy<IReadOnlyList<ActiveEffectRow>>(() => Live(snapshot));
         _skipMap = new Lazy<IReadOnlyDictionary<string, (Guid AeId, string CasterId)>>(BuildSkipMap);
     }
 
@@ -117,8 +116,17 @@ internal sealed class EvalContext
     public SpellCardRow? CardOfCast(WorkingCast c) => CardOfInstance(c.CardInstanceId);
     public SpellCardRow? Card(Guid cardId) => _cards.GetValueOrDefault(cardId);
 
-    private readonly Lazy<IReadOnlyList<ActiveEffectRow>> _live;
+    private Lazy<IReadOnlyList<ActiveEffectRow>> _live;
     public IReadOnlyList<ActiveEffectRow> LiveEffects => _live.Value;
+
+    private List<ActiveEffectRow> Live(RoundSnapshot s) => [.. ActiveEffects.AsOf(s, RoomId, RoundId).Where(e => e.RoomId == RoomId)];
+
+    /// <summary>Reads the lasting effects again now it's settled which cards were cancelled this round (#724).</summary>
+    public void RefreshLiveEffects()
+    {
+        if (!S.SpellCasts.Any(c => AllCasts[c.Id].Negated != c.Negated)) return;
+        _live = new Lazy<IReadOnlyList<ActiveEffectRow>>(Live(S with { SpellCasts = [.. S.SpellCasts.Select(c => c with { Negated = AllCasts[c.Id].Negated })] }));
+    }
 
     private readonly Lazy<IReadOnlyDictionary<string, (Guid AeId, string CasterId)>> _skipMap;
     public IReadOnlyDictionary<string, (Guid AeId, string CasterId)> SkipMap => _skipMap.Value;
