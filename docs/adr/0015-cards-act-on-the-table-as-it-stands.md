@@ -15,12 +15,14 @@ A card does what its text says, using the modifiers and dice players have when i
 1. **Modifier cards apply in play order.** A set (Boil Over, Milky Brew, Mug Shot, Caffeine Crash) replaces what came before it, and nothing that comes after. Double Shot doubles what the player has by then.
 2. **Rest-of-day changes count in the round they're played** (Chai-nge of Heart, Bitter Leech, Wild Brew Surge on a 2, 3 or 5). A swap exchanges what both players have by then. Tea-tally Spent is the exception: it moves modifier onto this round's roll, so what was spent still counts this round.
 3. **Cards that read a modifier read it as it stands** (Tea Leaf, Spillage, Bes-Tea, Drip Tray).
-4. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
+4. **Broken Biscuit** adds the highest modifier on the table to the lowest roller's own (#716). The lowest roller goes by total (ADR 0014), and a tie rolls off, lowest roll first.
+5. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
 
 ## How
 
 - `Phase4aModifiers` is the one place that works out a modifier. It applies every change in order of the source cast's `seq`. A table card's rows are written when the round closes, so they take the `seq` of the row written when it was played.
 - `RoundModifiers` runs the same pass part-way through a round, for a card that needs the answer when it's played.
+- A tie for a card's pick is held as a Tea-Maker Roll-off, whichever card it is. The round stops at the first one it meets and resolves again from Layer 0 once it's rolled. Calami-Tea's d4 is stored at the first stop, so it isn't rolled again.
 - Bitter Leech's ticks are now written before that phase, not after.
 
 ## Consequences

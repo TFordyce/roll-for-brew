@@ -2,6 +2,12 @@ import type { RoomActiveRound } from "@/lib/room/viewTypes";
 
 export type CardRolloff = { cardName: string; tiedFor: string; stakes: string };
 
+const PICKS: Record<NonNullable<RoomActiveRound["teaMakerRolloff"]>["pick"], Omit<CardRolloff, "cardName">> = {
+  roll: { tiedFor: "highest", stakes: "makes whoever rolls lowest brew" },
+  modifier: { tiedFor: "highest modifier", stakes: "makes whoever rolls lowest brew" },
+  bonus: { tiedFor: "lowest", stakes: "gives the bonus to whoever rolls lowest" },
+};
+
 /** What the current Layer's roll-off decides, when a card caused it rather than a tie for who brews. */
 export function cardRolloffOf({ swapRolloff, teaMakerRolloff }: RoomActiveRound): CardRolloff | null {
   if (swapRolloff) {
@@ -10,11 +16,7 @@ export function cardRolloffOf({ swapRolloff, teaMakerRolloff }: RoomActiveRound)
       : { cardName: swapRolloff.cardName, tiedFor: "lowest", stakes: "gives the high roll to whoever rolls highest" };
   }
   if (teaMakerRolloff) {
-    return {
-      cardName: teaMakerRolloff.cardName,
-      tiedFor: teaMakerRolloff.pick === "modifier" ? "highest modifier" : "highest",
-      stakes: "makes whoever rolls lowest brew",
-    };
+    return { cardName: teaMakerRolloff.cardName, ...PICKS[teaMakerRolloff.pick] };
   }
   return null;
 }

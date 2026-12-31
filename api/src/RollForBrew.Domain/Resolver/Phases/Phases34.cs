@@ -18,12 +18,11 @@ internal sealed class Phase3PreDiceTick : EvalPhase
             var die = ep.Int("die") ?? 4;
             var sign = ep.Int("sign") ?? -1;
 
-            if (ctx.AllCasts.Values.Any(t => t.RoundId == ctx.RoundId && t.SourceCastId == e.SourceCastId
-                    && t.CastInputs.Flag("dice_tick") && t.Generation == ctx.Gen))
-                continue;
-
+            // Already rolled if a card's roll-off came first.
+            var earlier = ctx.AllCasts.Values.FirstOrDefault(t => t.RoundId == ctx.RoundId && t.SourceCastId == e.SourceCastId
+                && t.CastInputs.Flag("dice_tick") && t.Generation == ctx.Gen);
             // A preview never rolls: the step reads as pending and the die moves nothing.
-            int? rolled = ctx.IsPreview ? null : ctx.Dice.Roll(die);
+            int? rolled = earlier is not null ? earlier.EffectParams.Int("rolled") : ctx.IsPreview ? null : ctx.Dice.Roll(die);
             var ward = Rules.WardHit(ctx, e.TargetPlayerId, "roll", "negative", null);
             var victim = e.TargetPlayerId;
 
@@ -37,7 +36,7 @@ internal sealed class Phase3PreDiceTick : EvalPhase
                 ["dice_tick"] = true,
                 ["roll_transform"] = DomainJson.ToElement(transform),
             });
-            ctx.AddCast(seq => new WorkingCast
+            if (earlier is null) ctx.AddCast(seq => new WorkingCast
             {
                 // Round-scoped: a persistent effect living into a later round
                 // re-derives this salt there, and replay_generation is 0 in both —

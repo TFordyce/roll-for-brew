@@ -4071,7 +4071,8 @@
       "OverridePick": {
         "enum": [
           "roll",
-          "modifier"
+          "modifier",
+          "bonus"
         ]
       },
       "Panels": {

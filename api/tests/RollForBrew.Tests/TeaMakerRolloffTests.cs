@@ -240,7 +240,7 @@ public class TeaMakerRolloffTests
         var mirror = Cast("Mug Mirror", null, "{}", 2, "p-c", inputs: $$"""{"copied_cast_id": "{{topsy.Id}}"}""") with { ParentCastId = topsy.Id };
         var (s, d) = Advance(Snapshot([3, 17, 17], null, topsy, mirror));
         AssertRollsOff(d, 1, "p-b", "p-c");
-        Assert.Equal(mirror.Id, TeaMakerRolloffs.Cast(s, Round)!.Id);
+        Assert.Equal(mirror.Id, TeaMakerRolloffs.CastAt(s, Round, 1)!.Id);
 
         (_, d) = Roll(s, ("p-b", 8), ("p-c", 14));
         Assert.Equal("p-b", d.Result.BrewerId);

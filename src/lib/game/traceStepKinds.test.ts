@@ -89,7 +89,7 @@ describe("TRACE_STEP_KINDS step-kind table (issue #469)", () => {
     expect(resolverPhaseForKind("roll_swap")).toBe("3");
     expect(resolverPhaseForKind("flat_modifier")).toBe("4a");
     expect(resolverPhaseForKind("dice_modifier")).toBe("4a");
-    expect(resolverPhaseForKind("lowest_gains_highest_modifier")).toBe("4c");
+    expect(resolverPhaseForKind("lowest_gains_highest_modifier")).toBe("4a");
     expect(resolverPhaseForKind("tea_maker_override")).toBe("5");
     expect(resolverPhaseForKind("card_heist")).toBe("6");
     expect(resolverPhaseForKind("warded")).toBeNull();

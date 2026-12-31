@@ -55,12 +55,15 @@ public sealed record SwapRolloffTrace(SwapEnd End, int Layer, IReadOnlyList<Card
 
 public sealed record CardRolloffRoll(string PlayerId, int Value);
 
-/// <summary>What a <c>tea_maker_override</c> picks the highest of.</summary>
+/// <summary>What the players in a Tea-Maker Roll-off tied for.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<OverridePick>))]
 public enum OverridePick
 {
     [JsonStringEnumMemberName("roll")] Roll,
     [JsonStringEnumMemberName("modifier")] Modifier,
+
+    /// <summary>Lowest roller, for Broken Biscuit's bonus (#716).</summary>
+    [JsonStringEnumMemberName("bonus")] Bonus,
 }
 
 /// <summary>Marks a Layer as a Tea-Maker Roll-off (#709).</summary>

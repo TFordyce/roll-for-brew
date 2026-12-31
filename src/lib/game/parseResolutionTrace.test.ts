@@ -224,6 +224,10 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
       },
     ]);
     expect(step!.detail).toMatchObject({ rolloffs: [{ pick: "roll", rolls: [{ playerId: "ada", value: 3 }] }] });
+    const [bonus] = parseResolutionTrace([
+      { ...rawStep({ display_kind: "lowest_gains_highest_modifier" }), tea_maker_rolloffs: [{ pick: "bonus", layer: 1, rolls: [{ player_id: "ada", value: 3 }] }] },
+    ]);
+    expect(bonus!.detail).toEqual({ kind: "lowest_gains_highest_modifier", rolloffs: [{ pick: "bonus", rolls: [{ playerId: "ada", value: 3 }] }] });
   });
 
   it("parses all payload-less emitted display_kinds into their matching detail variants", () => {
@@ -233,7 +237,6 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
       "fixed_roll",
       "modifier_multiplier",
       "set_modifier",
-      "lowest_gains_highest_modifier",
       "redirect",
       "roll_exemption",
       "roll_frozen",
