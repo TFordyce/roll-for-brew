@@ -17,11 +17,15 @@ public sealed record Resolution(
     IReadOnlyList<TraceStep> Trace,
     IReadOnlyList<SummaryEntry>? Players,
     DerivedCastState Derived,
-    PendingTeaMakerRolloff? PendingRolloff = null);
+    PendingTeaMakerRolloff? PendingRolloff = null,
+    PendingRevoltPick? PendingPick = null);
 
 /// <summary>An override whose pick is tied: nothing resolves until <c>TiedPlayerIds</c> have rolled off.
 /// The cast's card and caster find its stored row, or its copier's when the cast is a copy.</summary>
 public sealed record PendingTeaMakerRolloff(Guid CardInstanceId, string CasterId, IReadOnlyList<TeaMakerRolloffLayer> Layers);
+
+/// <summary>The dice are final, and <paramref name="PickerId"/> has to choose who makes tea (Tea Party Revolt).</summary>
+public sealed record PendingRevoltPick(Guid CardInstanceId, string CasterId, string PickerId);
 
 public sealed record EarlTransfer(Guid ActiveEffectId, string FromPlayerId, string ToPlayerId, Guid CastId);
 

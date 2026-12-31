@@ -533,7 +533,7 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
         return `${played} — no effect: ${why}${passedOver ? ` — ${passedOver}` : ""}`;
       }
       const pickedBy = detail.pickedBy ? displayName(detail.pickedBy) : null;
-      if (pickedBy) return `${played} — ${pickedBy}, the lowest roller, picks ${target} to brew`;
+      if (pickedBy) return `${played} — ${rolloffClause("lowest", detail.rolloffs, displayName)}${pickedBy}, the lowest roller, picks ${target} to brew`;
       const noGain = String(step.after.value ?? "").includes("no modifier");
       const brews = `brews${noGain ? " (no modifier gain)" : ""}`;
       if (passedOver) return `${played} — ${passedOver}, so it falls to ${target}, who ${brews}`;

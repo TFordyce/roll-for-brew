@@ -73,17 +73,15 @@ public class LayerReadinessTests
     }
 
     [Fact]
-    public void A_revolt_pick_waits_on_the_lowest_roller_once_everyone_has_rolled()
+    public void A_revolt_pick_holds_nothing_until_the_dice_are_final_then_waits_on_the_picker()
     {
-        var revolt = Cast("tea_maker_override", effectParams: """{"mode": "chosen", "picker": "lowest_roller"}""");
+        const string Revolt = """{"mode": "chosen", "picker": "lowest_roller"}""";
+        Assert.True(LayerReadiness.Of(Snapshot([3, 9], Cast("tea_maker_override", effectParams: Revolt)), Round, 0).IsComplete);
 
-        var rolled = LayerReadiness.Of(Snapshot([3, 9], revolt), Round, 0);
-        Assert.Equal(["p-a"], Assert.Single(rolled.Holds).WaitingOn);
-        Assert.Equal("revolt_pick_pending", rolled.HoldReason);
-
-        var stillRolling = LayerReadiness.Of(Snapshot([3], revolt), Round, 0);
-        Assert.Empty(Assert.Single(stillRolling.Holds).WaitingOn);
-        Assert.Equal("layer_incomplete", stillRolling.HoldReason);
+        var final = Cast("tea_maker_override", effectParams: Revolt, inputs: """{"revolt_picker": "p-a", "revolt_pick_since": "2026-01-01T09:00:00Z"}""");
+        var state = LayerReadiness.Of(Snapshot([3, 9], final), Round, 0);
+        Assert.Equal(["p-a"], Assert.Single(state.Holds).WaitingOn);
+        Assert.Equal("revolt_pick_pending", state.HoldReason);
     }
 
     [Fact]

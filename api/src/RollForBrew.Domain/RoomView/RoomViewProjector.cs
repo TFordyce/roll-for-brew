@@ -60,7 +60,7 @@ public static class RoomViewProjector
             CompelledCast: compelled.CompelledRound is not null,
             TeaPartyRevolt: ctx.Active is not null && compelled.RevoltPicker is not null,
             SpellCards: true,
-            TieBanner: ctx.IsTiePhase && round.Tied.Count > 0,
+            TieBanner: ctx.IsTiePhase && round.Tied.Count > 0 && compelled.RevoltPicker is null,
             RoundReveal: ctx.IsClosed,
             LateDeclare: round.CanDeclareLate,
             WhosIn: ctx.IsOpen,
@@ -321,9 +321,7 @@ public static class RoomViewProjector
         IReadOnlyList<string> expectedRollerIds = ctx.IsClosed && !(ctx.Layer == 0 && stepWaiting.Count > 0)
             ? [.. LayerReadiness.Of(ctx.S, ctx.Active!.Id, ctx.Layer).ExpectedRollerIds.OrderBy(i => i, StringComparer.Ordinal)]
             : [];
-        var revoltPicker = compelledRound is not null && RoundQueries.OutstandingRevoltCasts(ctx.S, compelledRound.Id).Count > 0
-            ? RoundQueries.RevoltPicker(ctx.S, compelledRound.Id, stepWaiting.Count == 0 ? expectedRollerIds.Count : null)
-            : null;
+        var revoltPicker = ctx.IsClosed ? RoundQueries.RevoltPick(ctx.S, ctx.Active!.Id)?.RevoltPicker : null;
 
         var view = compelledRound is null
             ? null
@@ -418,7 +416,8 @@ public static class RoomViewProjector
             ctx.S.DbNow, ctx.Active?.Status, ctx.Active?.StartedAt, ctx.Active?.ClosedAt, ctx.Layer, layerEntered,
             ctx.Layer == 0 && compelled.StepWaiting.Count > 0, compelled.StepEndedAt, compelled.LayerZeroWindowClosedAt,
             reaction?.SkipVote?.PollRoundStartedAt, pendingReplayCreatedAt,
-            ctx.Active is { } active && CardRolloffs.IsAt(ctx.S, active.Id, ctx.Layer)));
+            ctx.Active is { } active && CardRolloffs.IsAt(ctx.S, active.Id, ctx.Layer),
+            ctx.IsClosed ? RoundQueries.RevoltPick(ctx.S, ctx.Active!.Id)?.RevoltPickSince : null));
     }
 
     private static IReadOnlyList<HeldCard> BuildHeldCards(ProjectContext ctx) =>

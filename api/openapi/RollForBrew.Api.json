@@ -4072,7 +4072,8 @@
         "enum": [
           "roll",
           "modifier",
-          "bonus"
+          "bonus",
+          "chooser"
         ]
       },
       "Panels": {

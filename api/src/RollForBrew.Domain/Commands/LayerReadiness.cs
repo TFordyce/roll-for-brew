@@ -8,7 +8,7 @@ namespace RollForBrew.Domain.Commands;
 public enum LayerHoldKind { PendingDie, DeferredTarget, CompelledCast, RevoltPick }
 
 /// <summary>One thing keeping a rolled Layer from finalizing, and who it waits on. A Revolt
-/// Pick waits on nobody until everyone has rolled, because the picker is the lowest roller.
+/// Pick only starts once the dice are final, on whichever Layer that is.
 /// <paramref name="CastIds"/> are the casts that hold it, which stall recovery releases (#561);
 /// a Compelled Cast hold has none, because it waits on a cast not yet made.</summary>
 public sealed record LayerHold(LayerHoldKind Kind, IReadOnlyList<string> WaitingOn, IReadOnlyList<Guid>? CastIds = null)
@@ -32,7 +32,7 @@ public sealed record LayerState(
 
     /// <summary>The noop reason for a Layer that is not complete.</summary>
     public string HoldReason =>
-        Holds.Any(h => h.Kind == LayerHoldKind.RevoltPick && h.WaitingOn.Count > 0) ? "revolt_pick_pending" : "layer_incomplete";
+        Holds.Any(h => h.Kind == LayerHoldKind.RevoltPick) ? "revolt_pick_pending" : "layer_incomplete";
 
     /// <summary>Who may roll right now. Deliberately narrower than
     /// <see cref="ExpectedRollerIds"/>: an owed compelled Action cast stops all rolling, yet
@@ -68,14 +68,9 @@ public static class LayerReadiness
 
             var owed = Compelled.OwedCompelledPlayers(s, roundId, "A", clr);
             if (owed.Count > 0) holds.Add(new LayerHold(LayerHoldKind.CompelledCast, owed));
-
-            var revolt = RoundQueries.OutstandingRevoltCasts(s, roundId);
-            if (revolt.Count > 0)
-            {
-                var picker = RoundQueries.RevoltPicker(s, roundId, expected.Count);
-                holds.Add(new LayerHold(LayerHoldKind.RevoltPick, picker is null ? [] : [picker], [.. revolt.Select(c => c.Id)]));
-            }
         }
+        if (RoundQueries.RevoltPick(s, roundId) is { } pick)
+            holds.Add(new LayerHold(LayerHoldKind.RevoltPick, [pick.RevoltPicker], Ids(RoundQueries.OutstandingRevoltCasts(s, roundId))));
 
         return new LayerState(layer, expected, [.. rolled.Select(r => r.PlayerId)], holds);
     }

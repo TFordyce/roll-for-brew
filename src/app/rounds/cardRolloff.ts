@@ -5,6 +5,7 @@ export type CardRolloff = { cardName: string; tiedFor: string; stakes: string };
 const PICKS: Record<NonNullable<RoomActiveRound["teaMakerRolloff"]>["pick"], Omit<CardRolloff, "cardName">> = {
   roll: { tiedFor: "highest", stakes: "makes whoever rolls lowest brew" },
   modifier: { tiedFor: "highest modifier", stakes: "makes whoever rolls lowest brew" },
+  chooser: { tiedFor: "lowest", stakes: "lets whoever rolls lowest choose who makes tea" },
   bonus: { tiedFor: "lowest", stakes: "gives the bonus to whoever rolls lowest" },
 };
 

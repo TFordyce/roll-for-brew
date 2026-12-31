@@ -112,7 +112,7 @@ public static class Refusals
     public static readonly Refusal NoPendingSpellDie = new("no_pending_spell_die", RefusalKind.State, "This cast has no pending die to resolve.");
     public static readonly Refusal DieValueOutOfRange = new("die_value_out_of_range", RefusalKind.Input, "That total is not possible on these dice.");
     public static readonly Refusal NoRevoltPickOutstanding = new("no_revolt_pick_outstanding", RefusalKind.State, "No Tea Party Revolt pick is outstanding.");
-    public static readonly Refusal RevoltPickerNotReady = new("revolt_picker_not_ready", RefusalKind.State, "Not everyone has rolled yet.");
+    public static readonly Refusal RevoltPickerNotReady = new("revolt_picker_not_ready", RefusalKind.State, "The dice are not final yet.");
     public static readonly Refusal NotRevoltPicker = new("not_revolt_picker", RefusalKind.Auth, "Only the lowest roller can choose who makes tea.");
     public static readonly Refusal NoCourageTokenPlay = new("no_courage_token_play", RefusalKind.Rule, "There is no Courage Token play available.");
     public static readonly Refusal SkipVoteTooEarly = new("skip_vote_too_early", RefusalKind.State, "Voting has not opened yet.");

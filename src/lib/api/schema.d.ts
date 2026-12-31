@@ -1631,7 +1631,7 @@ export interface components {
         /** @enum {unknown} */
         NatKind: "nat1" | "nat20" | null;
         /** @enum {unknown} */
-        OverridePick: "roll" | "modifier" | "bonus";
+        OverridePick: "roll" | "modifier" | "bonus" | "chooser";
         Panels: {
             brewRating: boolean;
             menu: boolean;
