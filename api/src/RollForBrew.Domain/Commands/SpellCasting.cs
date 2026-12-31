@@ -400,7 +400,7 @@ public static class SpellCasting
         switch (branch)
         {
             case 1:
-                ctx.Writes.Add(new ResetRoomModifiers(ctx.RoomId));
+                ctx.Writer.Emit(EffectKind.ResetPersistentModifier, effectParams: DomainJson.EmptyObject, targetRole: "TABLE");
                 break;
             case 2:
                 var block = ctx.Block(ctx.Player, 3);
@@ -514,9 +514,6 @@ public static class SpellCasting
             if (CastEffectHelpers.IsTableRole(e.TargetRole))
             {
                 var fanOutPending = EffectKinds.IsTableFanOut(e.EffectKind);
-                // Kettle Crash (#285) is persistent, so it resets live at cast time.
-                if (!fanOutPending && e.EffectKind == EffectKind.ResetPersistentModifier.ToWire())
-                    ctx.Writes.Add(new ResetRoomModifiers(ctx.RoomId));
                 First(ctx.Writer.Emit(e.EffectKind, effectParams: e.EffectParams, targetRole: e.TargetRole, targetPending: fanOutPending));
                 continue;
             }
@@ -596,7 +593,7 @@ public static class SpellCasting
 
         public bool IsParticipant(string id) => SpellCasting.IsParticipant(Snapshot, Round.Id, id);
 
-        public int DayModifier(string id) => RoundQueries.DayModifier(Snapshot, Round.Id, id);
+        public int DayModifier(string id) => RoundModifiers.ForTheDay(Snapshot, Round.Id, id);
 
         public void Persist(string target, Guid cardId, string kind, JsonElement? effectParams, Guid castId)
         {

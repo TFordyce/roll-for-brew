@@ -66,12 +66,12 @@ public static class Evaluator
         new Phase4aModifiers(),
     ];
 
-    /// <summary>What everyone's modifier counts as this round so far. Works before anyone has rolled.</summary>
-    internal static IReadOnlyDictionary<string, decimal> Modifiers(RoundSnapshot snapshot, Guid roundId)
+    /// <summary>The round so far, up to its modifiers. Works before anyone has rolled.</summary>
+    internal static EvalContext Modifiers(RoundSnapshot snapshot, Guid roundId)
     {
         var ctx = new EvalContext(snapshot, snapshot.Rounds.First(r => r.Id == roundId), new NoDiceRoller()) { IsPreview = true };
         foreach (var phase in ModifierPipeline) phase.Run(ctx);
-        return ctx.Modifiers;
+        return ctx;
     }
 
     private static Resolution Run(EvalContext ctx)

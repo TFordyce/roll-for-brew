@@ -3,8 +3,6 @@ namespace RollForBrew.Domain.Resolver;
 // Casting (#555). One statement each in WritePersister.
 /// <summary>A cast or dispel spends the card: its instance goes back to the deck.</summary>
 public sealed record ReturnCardToDeck(Guid InstanceId) : Write;
-/// <summary>Wild Brew Surge's branch 1 and Kettle Crash: every room player's stored modifier goes to 0.</summary>
-public sealed record ResetRoomModifiers(Guid RoomId) : Write;
 /// <summary>An active-effect row: the declared-number sentinel, or what <see cref="Commands.ActiveEffectPersistence"/>
 /// records for a persistent effect (record_active_effect_if_persistent, ported at #672).</summary>
 public sealed record InsertActiveEffect(

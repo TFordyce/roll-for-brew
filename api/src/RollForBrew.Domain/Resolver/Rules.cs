@@ -79,6 +79,33 @@ internal static class Rules
     public static string Polarity(decimal before, decimal after) =>
         after > before ? "positive" : after < before ? "negative" : "neutral";
 
+    /// <summary>When the card behind a cast row was played. A table card's rows are only written once the round
+    /// closes, and a copy's once it resolves.</summary>
+    public static long PlayedAt(EvalContext ctx, WorkingCast c) =>
+        c.CastInputs.Flag("is_copy") && c.SourceCastId is { } copier && ctx.AllCasts.TryGetValue(copier, out var invocation) ? invocation.Seq
+        : PlaceholderOf(ctx, c)?.Seq ?? c.Seq;
+
+    public static SpellCastRow? PlaceholderOf(EvalContext ctx, WorkingCast c) =>
+        ctx.S.SpellCasts.Where(p => p.RoundId == ctx.RoundId && p.TargetPending && p.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS"
+                && p.CardInstanceId == c.CardInstanceId && p.CasterId == c.CasterId && p.EffectKind == c.EffectKind && p.Seq < c.Seq)
+            .MaxBy(p => p.Seq);
+
+    public static long? SourcePlayedAt(EvalContext ctx, Guid sourceCastId) =>
+        ctx.AllCasts.TryGetValue(sourceCastId, out var src) && src.RoundId == ctx.RoundId ? PlayedAt(ctx, src) : null;
+
+    /// <summary>A player's rest-of-day modifier as a card played at <paramref name="before"/> found it, or as it stands
+    /// so far. Changes the resolver writes itself count from the card they're for.</summary>
+    public static decimal DayModifier(EvalContext ctx, string player, long before = long.MaxValue)
+    {
+        long? When(WorkingCast c) =>
+            c.CastInputs.Int("played_at") ?? (c.CastInputs.Flag("bitter_leech_tick") ? SourcePlayedAt(ctx, c.SourceCastId!.Value) : c.Seq);
+
+        return (ctx.S.RoomPlayers.FirstOrDefault(rp => rp.RoomId == ctx.RoomId && rp.PlayerId == player)?.Modifier ?? 0)
+            + ctx.Casts.Where(c => c.TargetPlayerId == player && !c.Negated && EffectKinds.IsPersistentTransfer(c.EffectKind)
+                    && (When(c) is not { } at || at < before))
+                .Sum(c => c.EffectParams.Dec("delta") ?? 0);
+    }
+
     public static WardHit? WardHit(EvalContext ctx, string target, string domain, string polarity, long? beforeSeq) =>
         ctx.WardEffects.Count == 0 ? null
         : WardRules.FindHit(ctx.S, ctx.WardEffects, ctx.AllCasts.ToDictionary(kv => kv.Key, kv => kv.Value.ToRow()),

@@ -151,7 +151,6 @@ public static class WritePersister
             // A test copy (#644) never goes back to the deck: it is parked at test_spent.
             "update public.spell_deck_instances set location = case when is_test_copy then 'test_spent' else 'in_deck' end, held_by_player = null where id = @instance",
             ct, ("instance", w.InstanceId)),
-        ResetRoomModifiers w => Run(s, "update public.room_players set modifier = 0 where room_id = @room", ct, ("room", w.RoomId)),
         InsertActiveEffect w => RunJson(s, """
             insert into public.spell_active_effects (
               room_id, target_player_id, caster_id, source_cast_id, card_id, effect_kind, effect_params, rounds_remaining,

@@ -325,14 +325,12 @@ public class SpellCastingTests
     // ---- Wild Brew Surge
 
     [Fact]
-    public void Wild_Brew_Surge_branch_1_resets_every_modifier_in_the_room()
+    public void Wild_Brew_Surge_branch_1_arms_the_same_reset_as_Kettle_Crash()
     {
-        var d = Cast(Snapshot(), Wild, dice: new ScriptedDieRoller(1));
+        var rows = Rows(Cast(Snapshot(), Wild, dice: new ScriptedDieRoller(1)));
 
-        Assert.Contains(new ResetRoomModifiers(Room), d.Writes);
-        var row = Assert.Single(Rows(d));
-        Assert.Equal(("wild_dispatch", 1), (row.EffectKind, row.CastInputs.Int("branch")));
-        Assert.Equal(row.Id, d.Result);
+        Assert.Equal(["reset_persistent_modifier", "wild_dispatch"], rows.Select(r => r.EffectKind));
+        Assert.Equal(1, rows[1].CastInputs.Int("branch"));
     }
 
     [Fact]
@@ -403,11 +401,11 @@ public class SpellCastingTests
     }
 
     [Fact]
-    public void Kettle_Crash_zeroes_every_room_modifier_at_cast_time_and_logs_one_table_row()
+    public void Kettle_Crash_changes_nothing_until_the_round_resolves()
     {
         var d = Cast(Snapshot(modifiers: (5, -4, 9)), KettleCrash);
 
-        Assert.Contains(new ResetRoomModifiers(Room), d.Writes);
+        Assert.Equal([typeof(ReturnCardToDeck), typeof(InsertSpellCast)], d.Writes.Select(w => w.GetType()));
         var row = Assert.Single(Rows(d));
         Assert.Equal((null, false, "reset_persistent_modifier", "TABLE"), (row.TargetPlayerId, row.TargetPending, row.EffectKind, row.TargetRole));
     }
@@ -725,6 +723,27 @@ public class SpellCastingTests
         s = After(s, Cast(s, Chainge, new CastRequest("p-b"))); // p-a 5, p-b 0
 
         Assert.Equal([3, -3], Deltas(Cast(s, Chainge, new CastRequest("p-a"), player: "p-c")));
+    }
+
+    [Fact]
+    public void A_swap_after_Kettle_Crash_moves_nothing_left_to_move()
+    {
+        var s = Snapshot(modifiers: (0, 5, 2)) with { DeckInstances = [new DeckInstanceRow(Instance, KettleCrash.Id, "held", "p-a")] };
+        s = After(s, Cast(s, KettleCrash));
+
+        Assert.Equal([0, 0], Deltas(Cast(s, Chainge, new CastRequest("p-b"))));
+    }
+
+    [Fact]
+    public void A_swap_counts_the_modifier_Bitter_Leech_took_at_the_start_of_the_round()
+    {
+        var leech = new SpellCastRow(Guid.NewGuid(), PrevRound, "p-c", Instance, "p-b", false, "persistent_modifier_transfer",
+            J("""{"per_round_delta": 1}"""), null, Now.AddHours(-2), null, false, 1, "TARGET", null, null, null, null, 0, null);
+        var s = Snapshot(casts: [leech], modifiers: (1, 4, 0),
+            effects: [new ActiveEffectRow(Guid.NewGuid(), Room, "p-b", "p-c", leech.Id, BitterLeech.Id, "persistent_modifier_transfer",
+                J("""{"per_round_delta": 1}""")!.Value, null, Now.AddHours(-2), false, null)]);
+
+        Assert.Equal([2, -2], Deltas(Cast(s, Chainge, new CastRequest("p-b")))); // 1 and 3
     }
 
     [Theory]

@@ -210,6 +210,9 @@ public sealed record ModifierSwapInputs(
     };
 }
 
+/// <summary>On a change the resolver writes itself: the <c>seq</c> of the card it's for.</summary>
+public sealed record PlayedAtInputs(long PlayedAt);
+
 public sealed record WildSwapPairInputs(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? P1Modifier,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? P2Modifier);
