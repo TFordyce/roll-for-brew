@@ -438,15 +438,19 @@ public static class SpellCasting
                     .Where(p => p.RoundId == ctx.Round.Id && now.ContainsKey(p.PlayerId))
                     .Select(p => (p.PlayerId, Mod: now[p.PlayerId]))
                     .ToList();
-                if (ranked.Count > 0)
+                List<string> At(decimal mod) => [.. ranked.Where(p => p.Mod == mod).Select(p => p.PlayerId).Order(StringComparer.Ordinal)];
+                var highest = At(ranked.Max(p => p.Mod));
+                var lowest = At(ranked.Min(p => p.Mod));
+                if (highest.Count == ranked.Count) break; // Everyone is level.
+                if (highest.Count == 1 && lowest.Count == 1)
                 {
-                    var high = ranked.OrderByDescending(p => p.Mod).ThenBy(p => p.PlayerId, StringComparer.Ordinal).First().PlayerId;
-                    var low = ranked.OrderBy(p => p.Mod).ThenBy(p => p.PlayerId, StringComparer.Ordinal).First().PlayerId;
-                    if (high != low)
-                    {
-                        EmitWildSwapPair(ctx, high, low);
-                        result = new WildDispatchParams(Swapped: [high, low]);
-                    }
+                    EmitWildSwapPair(ctx, highest[0], lowest[0]);
+                    result = new WildDispatchParams(Swapped: [highest[0], lowest[0]]);
+                }
+                else
+                {
+                    // Tied players roll off once everyone has rolled, and the swap is made then (#725).
+                    result = new WildDispatchParams(Highest: highest, Lowest: lowest);
                 }
                 break;
             default:

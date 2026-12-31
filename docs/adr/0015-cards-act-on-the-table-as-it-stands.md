@@ -17,7 +17,9 @@ A card does what its text says, using the modifiers and dice players have when i
 3. **Cards that read a modifier read it as it stands** (Tea Leaf, Spillage, Bes-Tea, Drip Tray).
 4. **Broken Biscuit** adds the highest modifier on the table to the lowest roller's own (#716). The lowest roller goes by total (ADR 0014), and a tie rolls off, lowest roll first.
 5. **Tea Party Revolt** waits for the dice to be final (#717). The choice used to come before the reaction window, so it could go to someone who was no longer lowest. The cost: nobody can cancel the card once they know who is choosing.
-6. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
+6. **Inscribed Saucer** names whoever's own die last landed on the number (#725). A reroll counts. A die they were given by a flip, swap or link doesn't, nor a roll a card fixed. If several players rolled it, they roll off and the lowest makes tea.
+7. **Wild Brew Surge's 5** picks its highest and lowest modifiers when it's played, and ties roll off once everyone has rolled (#725). Whoever rolls higher comes out ahead at both ends: the lower roll loses the highest modifier, and the higher roll is given it.
+8. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
 
 ## How
 

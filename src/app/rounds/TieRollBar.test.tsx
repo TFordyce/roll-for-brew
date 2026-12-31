@@ -40,6 +40,9 @@ describe("TieRollBar (issue #592)", () => {
     [{ teaMakerRolloff: { pick: "roll", cardName: "Card" } }, "tied for highest with Test 2", "makes whoever rolls lowest brew"],
     [{ teaMakerRolloff: { pick: "modifier", cardName: "Card" } }, "tied for highest modifier with Test 2", "makes whoever rolls lowest brew"],
     [{ teaMakerRolloff: { pick: "chooser", cardName: "Card" } }, "tied for lowest with Test 2", "lets whoever rolls lowest choose who makes tea"],
+    [{ teaMakerRolloff: { pick: "number", cardName: "Card" } }, "tied for the declared number with Test 2", "makes whoever rolls lowest brew"],
+    [{ teaMakerRolloff: { pick: "swap_highest", cardName: "Card" } }, "tied for highest modifier with Test 2", "takes the modifier from whoever rolls lowest"],
+    [{ teaMakerRolloff: { pick: "swap_lowest", cardName: "Card" } }, "tied for lowest modifier with Test 2", "gives the highest modifier to whoever rolls highest"],
     [{ teaMakerRolloff: { pick: "bonus", cardName: "Card" } }, "tied for lowest with Test 2", "gives the bonus to whoever rolls lowest"],
   ] as [Partial<RoomActiveRound>, string, string][])("a card's roll-off %j says what the roll decides (issues #707, #709)", (active, tied, stakes) => {
     const html = renderToStaticMarkup(

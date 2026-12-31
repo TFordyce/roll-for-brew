@@ -6,6 +6,9 @@ const PICKS: Record<NonNullable<RoomActiveRound["teaMakerRolloff"]>["pick"], Omi
   roll: { tiedFor: "highest", stakes: "makes whoever rolls lowest brew" },
   modifier: { tiedFor: "highest modifier", stakes: "makes whoever rolls lowest brew" },
   chooser: { tiedFor: "lowest", stakes: "lets whoever rolls lowest choose who makes tea" },
+  number: { tiedFor: "the declared number", stakes: "makes whoever rolls lowest brew" },
+  swap_highest: { tiedFor: "highest modifier", stakes: "takes the modifier from whoever rolls lowest" },
+  swap_lowest: { tiedFor: "lowest modifier", stakes: "gives the highest modifier to whoever rolls highest" },
   bonus: { tiedFor: "lowest", stakes: "gives the bonus to whoever rolls lowest" },
 };
 

@@ -1627,7 +1627,7 @@ describe("buildRoundRecap rows", () => {
         layers: layer0(lr("ada", 10)),
         trace: [
           step({
-            detail: { kind: "persistent_modifier_transfer", restOfDay: true },
+            detail: { kind: "persistent_modifier_transfer", restOfDay: true, rolloffs: [] },
             targetPlayer: "ada",
             before: { type: "modifier", value: 4 },
             after: { type: "modifier", value: 3 },
@@ -2483,7 +2483,7 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
           }),
           step({
             displayKind: "persistent_modifier_transfer",
-            detail: { kind: "persistent_modifier_transfer", restOfDay: true },
+            detail: { kind: "persistent_modifier_transfer", restOfDay: true, rolloffs: [] },
             targetPlayer: "ada",
             before: { type: "modifier", value: 4 },
             after: { type: "modifier", value: 3 },

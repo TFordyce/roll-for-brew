@@ -119,7 +119,7 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
 
     expect(steps[0]!.detail).toEqual({ kind: "flat_modifier", courageToken: false });
     expect(steps[1]!.detail).toEqual({ kind: "dice_modifier", courageToken: true });
-    expect(steps[2]!.detail).toEqual({ kind: "persistent_modifier_transfer", restOfDay: true });
+    expect(steps[2]!.detail).toEqual({ kind: "persistent_modifier_transfer", restOfDay: true, rolloffs: [] });
     expect(steps[3]!.detail).toEqual({ kind: "persistent_modifier_spend", restOfDay: true });
   });
 
@@ -242,7 +242,6 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
       "roll_frozen",
       "targeting_skip",
       "brew_debt",
-      "declared_number_tea_maker",
       "copy",
       "seize",
     ] as const;

@@ -42,20 +42,25 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 if (ctx.Card(e.CardId) is not { } card) continue;
                 var number = ((JsonElement?)e.EffectParams).Int("number");
                 if (number is null) continue;
-                var matches = ctx.S.Rolls
-                    .Where(r => r.RoundId == ctx.RoundId && r.Layer == 0 && r.Value == number)
-                    .OrderBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
-                var hit = matches.FirstOrDefault(r => Candidate(r.PlayerId));
-                if (hit is not null)
+                var matches = ctx.Rollers.Select(r => r.PlayerId).Where(p => RolledNumber(ctx, p) == number)
+                    .Order(StringComparer.Ordinal).ToList();
+                var hits = matches.Where(Candidate).ToList();
+                if (hits.Count > 0)
                 {
-                    brewer = hit.PlayerId;
+                    var declared = ctx.AllCasts[e.SourceCastId];
+                    brewer = Rules.RollOff(ctx, declared, OverridePick.Number, hits);
+                    if (brewer is null)
+                    {
+                        ctx.Outcome = "rolloff";
+                        return;
+                    }
                     brewerSource = "declared_number";
                     ctx.Emit("declared_number_tea_maker", new SourceCast(null, e.Id, card.Name, e.CasterId), brewer,
-                        TraceValue.Status("pending"), TraceValue.Status("brewer"));
+                        TraceValue.Status("pending"), TraceValue.Status("brewer"), Rules.RolloffExtras(ctx, declared, OverridePick.Number));
                     break;
                 }
-                foreach (var m in matches.Where(r => !Candidate(r.PlayerId)))
-                    EmitImmunitySkip(ctx, immune, m.PlayerId, "declared_number", card.Name);
+                foreach (var m in matches)
+                    EmitImmunitySkip(ctx, immune, m, "declared_number", card.Name);
             }
         }
 
@@ -318,6 +323,20 @@ internal sealed class Phase5TeaMaker : EvalPhase
                     ("target", w), ("would_be_before", "brewer"), ("would_be_after", "brewer (no modifier gain)"), ("outcome", "blocked"));
             ctx.ModifierGain = 0;
         }
+    }
+
+    /// <summary>The number a player's own die last landed on. A reroll counts, but not a die they were given by a flip, a
+    /// swap or a link, nor a roll a card fixed for them.</summary>
+    private static int? RolledNumber(EvalContext ctx, string player)
+    {
+        var moves = ctx.Casts.Where(c => !c.Synthesized && !c.CastInputs.Flag("is_copy"))
+            .Select(c => (c.Seq, Transform: c.CastInputs.Read<RollTransformPayload>("roll_transform")))
+            .SelectMany(m => (m.Transform?.Players ?? []).Where(p => p.PlayerId == player && p.Warded != true)
+                .Select(p => (m.Seq, Kind: EffectKinds.TryParse(m.Transform!.Kind), m.Transform.Order, p.Before)))
+            .OrderBy(m => m.Order).ThenBy(m => m.Seq).ToList();
+        if (moves.Any(m => m.Kind == EffectKind.FixedRoll) && moves.All(m => m.Kind != EffectKind.ForcedReroll)) return null;
+        var given = moves.FirstOrDefault(m => m.Kind is EffectKind.RollFlip or EffectKind.RollSwap or EffectKind.RollPairTransform);
+        return given.Kind is null ? ctx.S.Rolls.First(r => r.RoundId == ctx.RoundId && r.Layer == 0 && r.PlayerId == player).Value : (int?)given.Before;
     }
 
     private static List<string> HighestModifiers(EvalContext ctx, IReadOnlyDictionary<string, decimal> modifiers)

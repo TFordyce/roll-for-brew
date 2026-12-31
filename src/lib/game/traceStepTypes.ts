@@ -46,7 +46,7 @@ export type RollPairOp = "swap" | "min" | "max";
 
 export type RolloffRoll = { playerId: string; value: number };
 
-export type TeaMakerRolloffPick = "roll" | "modifier" | "bonus" | "chooser";
+export type TeaMakerRolloffPick = "roll" | "modifier" | "bonus" | "chooser" | "number" | "swap_highest" | "swap_lowest";
 
 export type TeaMakerRolloffRolls = { pick: TeaMakerRolloffPick; rolls: RolloffRoll[] };
 
@@ -95,7 +95,7 @@ export type TraceStepDetail =
   | { kind: "modifier_multiplier" }
   | { kind: "set_modifier" }
   | { kind: "lowest_gains_highest_modifier"; rolloffs: TeaMakerRolloffRolls[] }
-  | { kind: "persistent_modifier_transfer"; restOfDay: boolean }
+  | { kind: "persistent_modifier_transfer"; restOfDay: boolean; rolloffs: TeaMakerRolloffRolls[] }
   | { kind: "persistent_modifier_spend"; restOfDay: boolean }
   | { kind: "contested_negate"; d20: number | null; dc: number | null }
   | { kind: "redirect" }
@@ -107,7 +107,7 @@ export type TraceStepDetail =
   | { kind: "earl_transfer"; newEarlPlayerId: string | null; forcingCardName: string | null }
   | { kind: "named_tea_maker_rolloff"; rolloffOpponents: string[] }
   | { kind: "brew_debt" }
-  | { kind: "declared_number_tea_maker" }
+  | { kind: "declared_number_tea_maker"; rolloffs: TeaMakerRolloffRolls[] }
   | {
       kind: "tea_maker_override";
       overrideReason: OverrideNoopReason | null;
