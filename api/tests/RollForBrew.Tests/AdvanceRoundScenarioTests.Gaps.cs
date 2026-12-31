@@ -159,10 +159,10 @@ public partial class AdvanceRoundScenarioTests
 
     /// <summary>An earlier round in this room, as <c>seedPastRound</c> seeds it. Rolls are
     /// (player, value, modifier snapshot).</summary>
-    private static Task SeedPastRound(TestDatabase db, int n, string startedAt, string status, params (string Player, int Value, int Snapshot)[] rolls) =>
+    private static Task SeedPastRound(TestDatabase db, int n, string startedAt, string status, string? teaMaker, params (string Player, int Value, int Snapshot)[] rolls) =>
         db.Execute($"""
-            insert into public.rounds (id, room_id, started_by, status, started_at, resolved_at)
-              values ('{Id(2, n)}', '{Room}', '{rolls[0].Player}', '{status}', '{startedAt}', {(status == "resolved" ? $"'{startedAt}'" : "null")});
+            insert into public.rounds (id, room_id, started_by, status, started_at, resolved_at, brewer_id)
+              values ('{Id(2, n)}', '{Room}', '{rolls[0].Player}', '{status}', '{startedAt}', {(status == "resolved" ? $"'{startedAt}'" : "null")}, {(teaMaker is null ? "null" : $"'{teaMaker}'")});
             insert into public.round_participants (round_id, player_id) values
               {string.Join(", ", rolls.Select(r => $"('{Id(2, n)}', '{r.Player}')"))};
             insert into public.rolls (round_id, player_id, layer, value, input_mode, modifier_snapshot) values
@@ -178,40 +178,53 @@ public partial class AdvanceRoundScenarioTests
         var csharp = await Run(async db =>
         {
             await SeedThree(db, a: 2, b: 11, c: 12);
-            await SeedPastRound(db, 3, "2026-01-01 07:30+00", "resolved", ("p-a", 5, 0), ("p-b", 19, 0), ("p-c", 4, 0));
-            await SeedPastRound(db, 4, "2026-01-01 08:00+00", "resolved", ("p-a", 5, 0), ("p-b", 6, 0), ("p-c", 17, 0));
-            await SeedPastRound(db, 5, "2026-01-01 08:30+00", "cancelled", ("p-a", 5, 0), ("p-b", 20, 0));
+            await SeedPastRound(db, 3, "2026-01-01 07:30+00", "resolved", "p-b", ("p-a", 5, 0), ("p-b", 19, 0), ("p-c", 4, 0));
+            await SeedPastRound(db, 4, "2026-01-01 08:00+00", "resolved", "p-c", ("p-a", 5, 0), ("p-b", 6, 0), ("p-c", 17, 0));
+            await SeedPastRound(db, 5, "2026-01-01 08:30+00", "cancelled", null, ("p-a", 5, 0), ("p-b", 20, 0));
             await SeedCast(db, 1, "Last Drip", "p-a", null, "tea_maker_override", LastDripParams);
         }, Round, AdvanceRound.Entry.Finalize);
         Assert.Equal("p-c", await Brewer(csharp));
     }
 
     [Fact]
-    public async Task Last_Drip_breaks_a_full_tie_on_roll_and_snapshot_on_the_lowest_player_id()
+    public async Task Last_Drip_names_whoever_made_tea_last_round_not_the_highest_roller()
     {
         var csharp = await Run(async db =>
         {
-            await SeedThree(db, a: 2, b: 11, c: 12);
-            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", ("p-a", 3, 0), ("p-b", 14, 2), ("p-c", 14, 2));
-            await SeedCast(db, 1, "Last Drip", "p-a", null, "tea_maker_override", LastDripParams);
+            await SeedThree(db, a: 11, b: 2, c: 12);
+            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", "p-a", ("p-a", 4, 0), ("p-b", 15, 0), ("p-c", 14, 5));
+            await SeedCast(db, 1, "Last Drip", "p-b", null, "tea_maker_override", LastDripParams);
         }, Round, AdvanceRound.Entry.Finalize);
-        Assert.Equal("p-b", await Brewer(csharp));
+        Assert.Equal("p-a", await Brewer(csharp));
+        Assert.Equal(0, await csharp.Scalar<int>($"select brewer_modifier_gain from public.rounds where id = '{Round}'"));
     }
 
     [Fact]
-    public async Task Last_Drip_falling_through_to_an_immune_player_leaves_the_default_pick()
+    public async Task Last_Drip_does_nothing_when_last_rounds_tea_maker_left_after_it_was_played()
     {
         var csharp = await Run(async db =>
         {
-            // p-d won last round but is not in this one, so Last Drip falls through to p-b, who is immune.
             await SeedThree(db, a: 15, b: 14, c: 4);
             await db.Execute($"""
                 insert into public.players (id, email) values ('p-d', 'd@x.test');
                 insert into public.room_players (room_id, player_id, modifier) values ('{Room}', 'p-d', 0);
                 """);
+            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", "p-d", ("p-d", 3, 0), ("p-b", 19, 0), ("p-a", 5, 0));
+            await SeedCast(db, 1, "Last Drip", "p-a", null, "tea_maker_override", LastDripParams);
+        }, Round, AdvanceRound.Entry.Finalize);
+        Assert.Equal("p-c", await Brewer(csharp));
+        Assert.Equal("target_absent", await TraceStep(csharp, "s ->> 'display_kind' = 'tea_maker_override'", "s ->> 'override_reason'"));
+    }
+
+    [Fact]
+    public async Task Last_Drip_naming_an_immune_player_leaves_the_default_pick()
+    {
+        var csharp = await Run(async db =>
+        {
+            await SeedThree(db, a: 15, b: 14, c: 4);
             await SeedRoomEffect(db, 6, "The Last Cuppa", "p-b", "brewer_immunity",
                 """{"mode": "last_cuppa", "persist": true, "override_proof": true}""");
-            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", ("p-d", 19, 0), ("p-b", 12, 0), ("p-a", 5, 0));
+            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", "p-b", ("p-b", 2, 0), ("p-a", 5, 0));
             await SeedCast(db, 1, "Last Drip", "p-a", null, "tea_maker_override", LastDripParams);
         }, Round, AdvanceRound.Entry.Finalize);
         Assert.Equal("p-c", await Brewer(csharp));
@@ -220,12 +233,12 @@ public partial class AdvanceRoundScenarioTests
     }
 
     [Fact]
-    public async Task Genie_invoking_Last_Drip_makes_the_previous_winner_brew_with_no_gain()
+    public async Task Genie_invoking_Last_Drip_makes_the_last_tea_maker_brew_with_no_gain()
     {
         var csharp = await Run(async db =>
         {
             await SeedThree(db, a: 10, b: 15, c: 3);
-            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", ("p-a", 9, 0), ("p-b", 18, 0), ("p-c", 2, 0));
+            await SeedPastRound(db, 3, "2026-01-01 08:00+00", "resolved", "p-b", ("p-a", 9, 0), ("p-b", 1, 0), ("p-c", 2, 0));
             await SeedCast(db, 1, "Genie in the Teapot", "p-a", null, "tea_maker_override", LastDripParams,
                 castInputs: """{"invoked_card": "Last Drip"}""");
         }, Round, AdvanceRound.Entry.Finalize);

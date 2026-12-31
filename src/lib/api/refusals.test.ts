@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client";
 import {
+  castBlockedMessage,
   allocateCardFailure,
   backfillFailureMessage,
   DEFAULT_DECLARATION_ERROR,
@@ -148,6 +149,15 @@ describe("round & order refusal predicates", () => {
     expect(isSkipVoteRefusedError(new ApiError("/x", 409, "skip_vote_too_early"))).toBe(true);
     expect(isSkipVoteRefusedError(new ApiError("/x", 409, "skip_vote_not_allowed"))).toBe(true);
     expect(isRoundAlreadyActiveError(new ApiError("/x", 409, "round_already_active"))).toBe(true);
+  });
+});
+
+describe("castBlockedMessage", () => {
+  it("says why the held card can't be played, or nothing when it can", () => {
+    expect(castBlockedMessage(null)).toBeNull();
+    expect(castBlockedMessage("last_tea_maker_absent")).toContain("isn't in this round");
+    expect(castBlockedMessage("no_previous_round")).toContain("no earlier round today");
+    expect(castBlockedMessage("something_new")).toBe("You can't play this card right now.");
   });
 });
 

@@ -41,7 +41,7 @@ public class GoldenEvaluateTests(ITestOutputHelper output)
         var passing = all.Count - PendingGoldens.Names.Count;
         output.WriteLine($"golden scenarios: {all.Count}; passing: {passing}; pending: {PendingGoldens.Names.Count}");
         foreach (var n in PendingGoldens.Names.Order(StringComparer.Ordinal)) output.WriteLine($"  pending: {n}");
-        Assert.Equal(104, all.Count);
+        Assert.Equal(101, all.Count);
     }
 
     [Theory]

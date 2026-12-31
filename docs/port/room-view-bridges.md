@@ -25,7 +25,7 @@ The 15 SQL reads below were ported to C# in `ViewerReadsBuilder`, one method eac
 | `get_tea_party_revolt_picker(round)` | `viewer.teaPartyRevoltPickerId` | closed layer 0 |
 | `get_dispellable_active_effects(round)` | `viewer.dispellableEffects` | open round, or compelled Action cast |
 | `get_heist_targets(round)` | `viewer.heistTargetIds` | as above, and Tea Heist in hand |
-| `get_last_drip_preview(round)` | `viewer.lastDripPreview` | as above, and Last Drip in hand |
+| `get_last_drip_preview(round)` | `viewer.castBlockedReason` since #715 | as above, and Last Drip in hand |
 | `get_reaction_stack(round)` | `viewer.reaction.stack` | open window |
 | `get_my_courage_tokens(round)` | `viewer.reaction.courageTokens` | layer-0 window |
 | `get_expected_layer_roller_ids(round, layer)` | `isExpectedToRoll`, `isPlayersTurnToRoll` | closed round |

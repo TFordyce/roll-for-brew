@@ -339,7 +339,7 @@ export type ScenarioContext = {
   /** A fresh room of its own holding these players (issue #426). */
   seedDedicatedRoom: (players: Player[]) => Promise<string>;
   /** A past round in `roomId` with these layer-0 rolls (issue #426). */
-  seedPastRound: (roomId: string, rolls: { playerId: string; value: number; modifierSnapshot?: number }[]) => Promise<string>;
+  seedPastRound: (roomId: string, rolls: { playerId: string; value: number; modifierSnapshot?: number }[], opts?: { teaMaker?: string }) => Promise<string>;
   setRoomModifier: (roomId: string, playerId: string, modifier: number) => Promise<void>;
   seedActiveEffect: (opts: Parameters<typeof seedActiveEffectRaw>[2]) => ReturnType<typeof seedActiveEffectRaw>;
   /** Puts a catalog card in a player's hand (`held`); returns its instance id. */
@@ -480,8 +480,8 @@ export function makeContext(
       return seedDedicatedRoom(admin, cleanup, players.map((p) => p.googleSub));
     },
 
-    seedPastRound(roomId, rolls) {
-      return seedPastRound(admin, cleanup, roomId, rolls);
+    seedPastRound(roomId, rolls, opts) {
+      return seedPastRound(admin, cleanup, roomId, rolls, opts);
     },
 
     async setRoomModifier(roomId, playerId, modifier) {

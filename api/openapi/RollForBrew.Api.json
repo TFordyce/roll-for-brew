@@ -3834,37 +3834,6 @@
         }
       },
       "JsonElement": { },
-      "LastDripPreviewRow": {
-        "required": [
-          "targetPlayerId",
-          "reason",
-          "passedOver"
-        ],
-        "type": "object",
-        "properties": {
-          "targetPlayerId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "passedOver": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/PassedOverRow"
-            }
-          }
-        }
-      },
       "LayerRollsDto": {
         "required": [
           "layer",
@@ -4223,21 +4192,6 @@
           },
           "hasRolled": {
             "type": "boolean"
-          }
-        }
-      },
-      "PassedOverRow": {
-        "required": [
-          "playerId",
-          "reason"
-        ],
-        "type": "object",
-        "properties": {
-          "playerId": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
           }
         }
       },
@@ -6176,7 +6130,7 @@
           "teaPartyRevoltPickerId",
           "dispellableEffects",
           "heistTargetIds",
-          "lastDripPreview",
+          "castBlockedReason",
           "reaction",
           "pendingRoundReplay",
           "panels"
@@ -6382,14 +6336,10 @@
               "type": "string"
             }
           },
-          "lastDripPreview": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LastDripPreviewRow"
-              }
+          "castBlockedReason": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "reaction": {

@@ -17,7 +17,7 @@ export function HeldCardThumbnail({
   participants,
   heistTargetIds,
   selfPlayerId,
-  castNotice = null,
+  castBlocked = null,
 }: {
   held: HeldSpellCard | null;
   dispellableEffects: DispellableEffect[];
@@ -26,7 +26,7 @@ export function HeldCardThumbnail({
   participants: RoundParticipant[];
   heistTargetIds: string[];
   selfPlayerId: string;
-  castNotice?: string | null;
+  castBlocked?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -115,7 +115,7 @@ export function HeldCardThumbnail({
                     participants={participants}
                     heistTargetIds={heistTargetIds}
                     selfPlayerId={selfPlayerId}
-                    castNotice={castNotice}
+                    castBlocked={castBlocked}
                   />
                 )}
                 <button

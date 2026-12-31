@@ -45,11 +45,14 @@ public class SpellCastingTests
     private static readonly SpellCardRow BoilOver = Card("Boil Over", "TABLE", tier: "rare");
     private static readonly SpellCardRow BrewersBlessing = Card("Brewer's Blessing", "PLAYER");
 
+    private static readonly SpellCardRow LastDrip = Card("Last Drip", "TABLE");
+
     private static readonly SpellCardRow[] Cards =
-        [Yorkshire, MugBond, StirThePot, TeaLeaf, BesTea, Spillage, Chainge, BitterLeech, TeaHeist, Wild, Genie, Saucer, Brewmageddon, DiceChosen, TableReroll, ColdTea, KettleCrash, TickChosen, Reaction, Detox, Ward, LastCuppa, ScaldingPour, KettleStorm, BoilOver, BrewersBlessing];
+        [Yorkshire, LastDrip, MugBond, StirThePot, TeaLeaf, BesTea, Spillage, Chainge, BitterLeech, TeaHeist, Wild, Genie, Saucer, Brewmageddon, DiceChosen, TableReroll, ColdTea, KettleCrash, TickChosen, Reaction, Detox, Ward, LastCuppa, ScaldingPour, KettleStorm, BoilOver, BrewersBlessing];
 
     private static readonly SpellCardEffectRow[] Effects =
     [
+        Effect(LastDrip, "TABLE", "tea_maker_override", """{"mode": "prev_round_highest", "modifier_gain": 0}"""),
         Effect(Yorkshire, "TARGET", "forced_reroll", "{}"),
         Effect(Wild, "WILD", "wild_dispatch", "{}"),
         Effect(Saucer, "TABLE", "declared_number_tea_maker", "{}"),
@@ -656,6 +659,38 @@ public class SpellCastingTests
         var id = Guid.NewGuid();
         var m = SpellCasting.WardBlockMarker(id, "Bag for Life", "p-b", 3, 0);
         Assert.Equal($$"""{"ward_blocked_by":"{{id}}","ward_card_name":"Bag for Life","ward_target":"p-b","would_be_before":3,"would_be_after":0}""", m.ToJsonString());
+    }
+
+    private static RoundSnapshot WithoutPreviousRound(RoundSnapshot s) =>
+        s with { Rounds = [.. s.Rounds.Where(r => r.Id != PrevRound)] };
+
+    private static RoundSnapshot WithoutPlayer(RoundSnapshot s, string player) =>
+        s with { RoundParticipants = [.. s.RoundParticipants.Where(p => p.RoundId != Round || p.PlayerId != player)] };
+
+    [Fact]
+    public void Last_Drip_with_nobody_to_name_is_refused_and_stays_in_hand()
+    {
+        Assert.Equal("no_previous_round", Code(() => Cast(WithoutPreviousRound(Snapshot()), LastDrip)));
+        Assert.Equal("last_tea_maker_absent", Code(() => Cast(WithoutPlayer(Snapshot(), "p-a"), LastDrip, player: "p-b")));
+        Assert.Single(Rows(Cast(Snapshot(), LastDrip, player: "p-b")));
+    }
+
+    [Fact]
+    public void Genie_cannot_name_Last_Drip_with_nobody_to_name()
+    {
+        var req = new CastRequest(InvokedCardName: "Last Drip");
+        var deck = new HashSet<Guid> { LastDrip.Id };
+        Assert.Equal("no_previous_round", Code(() => Cast(WithoutPreviousRound(Snapshot()), Genie, req, inDeck: deck)));
+        Assert.Single(Rows(Cast(Snapshot(), Genie, req, inDeck: deck)));
+    }
+
+    [Fact]
+    public void A_compelled_Last_Drip_with_nobody_to_name_has_no_legal_target()
+    {
+        var instance = new DeckInstanceRow(Guid.NewGuid(), LastDrip.Id, "held", "p-b");
+        var s = Snapshot(deck: [instance]);
+        Assert.True(Compelled.HasLegalTarget(s, Round, "p-b", instance.Id, new HashSet<Guid>()));
+        Assert.False(Compelled.HasLegalTarget(WithoutPreviousRound(s), Round, "p-b", instance.Id, new HashSet<Guid>()));
     }
 }
 

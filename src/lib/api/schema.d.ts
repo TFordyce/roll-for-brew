@@ -1564,11 +1564,6 @@ export interface components {
             edition: string;
         };
         JsonElement: unknown;
-        LastDripPreviewRow: {
-            targetPlayerId: null | string;
-            reason: null | string;
-            passedOver: null | components["schemas"]["PassedOverRow"][];
-        };
         LayerRollsDto: {
             /** Format: int32 */
             layer: number;
@@ -1666,10 +1661,6 @@ export interface components {
             /** Format: date-time */
             excludedAt: null | string;
             hasRolled: boolean;
-        };
-        PassedOverRow: {
-            playerId: string;
-            reason: string;
         };
         PendingCastRow: {
             /** Format: uuid */
@@ -2192,7 +2183,7 @@ export interface components {
             teaPartyRevoltPickerId: null | string;
             dispellableEffects: components["schemas"]["DispellableRow"][];
             heistTargetIds: string[];
-            lastDripPreview: null | components["schemas"]["LastDripPreviewRow"];
+            castBlockedReason: null | string;
             reaction: null | components["schemas"]["ReactionView"];
             pendingRoundReplay: null | components["schemas"]["PendingReplayView"];
             panels: components["schemas"]["Panels"];

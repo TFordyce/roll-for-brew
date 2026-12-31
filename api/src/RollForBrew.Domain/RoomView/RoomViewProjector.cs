@@ -114,7 +114,7 @@ public static class RoomViewProjector
                 TeaPartyRevoltPickerId: compelled.RevoltPicker,
                 DispellableEffects: hand.Dispellable,
                 HeistTargetIds: hand.HeistTargets,
-                LastDripPreview: hand.LastDrip,
+                CastBlockedReason: hand.CastBlockedReason,
                 Reaction: reaction,
                 PendingRoundReplay: replay,
                 Panels: panels));
@@ -236,7 +236,7 @@ public static class RoomViewProjector
         string? SpellDieMode,
         IReadOnlyList<DispellableRow> Dispellable,
         IReadOnlyList<string> HeistTargets,
-        LastDripPreviewRow? LastDrip);
+        string? CastBlockedReason);
 
     private static List<RosterEntry> BuildRoster(ProjectContext ctx)
     {
@@ -374,6 +374,7 @@ public static class RoomViewProjector
         bool Holds(string name) => held.Any(c => c.Location == "held" && c.CardName == name);
         var heldCard = held.FirstOrDefault(c => c.Location == "held");
         var heldReaction = held.FirstOrDefault(c => c.Location == "held" && c.CastingTime == "R");
+        var heldInstance = ctx.S.DeckInstances.FirstOrDefault(i => i.HeldByPlayer == ctx.Me && i.Location == "held");
         var castWindowOpenForAction = ctx.Active is not null && (ctx.IsOpen || compelled.MyCompelled?.CastingTime == "A");
 
         var pendingDraw = ctx.Extras.MyPendingSpellDraw is { } d
@@ -390,11 +391,11 @@ public static class RoomViewProjector
         IReadOnlyList<string> heist = castWindowOpenForAction && Holds("Tea Heist")
             ? BuildHeistTargets(ctx.S, ctx.Active!.Id, ctx.Me)
             : [];
-        LastDripPreviewRow? lastDrip = castWindowOpenForAction && Holds("Last Drip")
-            ? BuildLastDripPreview(ctx.S, ctx.Active!.Id)
+        var castBlocked = castWindowOpenForAction && heldInstance is not null && ctx.CardsById.TryGetValue(heldInstance.CardId, out var inHand)
+            ? CardPlayability.BlockedBy(ctx.S, ctx.Active!.Id, inHand)?.Code
             : null;
 
-        return new HandState(held, heldCard, heldReaction, pendingDraw, pendingCasts, pendingDice, spellDieMode, dispellable, heist, lastDrip);
+        return new HandState(held, heldCard, heldReaction, pendingDraw, pendingCasts, pendingDice, spellDieMode, dispellable, heist, castBlocked);
     }
 
     private static IReadOnlyList<HistoryEntry> BuildHistory(ProjectContext ctx) =>
@@ -467,13 +468,6 @@ public static class RoomViewProjector
             .Where(p => p.RoundId == roundId && p.PlayerId != viewer && holders.Contains(p.PlayerId))
             .Select(p => p.PlayerId)
             .Order(StringComparer.Ordinal)];
-    }
-
-    private static LastDripPreviewRow BuildLastDripPreview(RoundSnapshot s, Guid roundId)
-    {
-        var drip = RoundQueries.LastDripTarget(s, roundId);
-        return new LastDripPreviewRow(drip.TargetPlayerId, drip.Reason,
-            [.. drip.PassedOver.Select(p => new PassedOverRow(p.PlayerId, p.Reason))]);
     }
 
     private static ReactionView BuildReactionView(ProjectContext ctx, Guid roundId, ReactionWindowRow w, bool compelled)

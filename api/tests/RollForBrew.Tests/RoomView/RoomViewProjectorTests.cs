@@ -289,16 +289,13 @@ public class RoomViewProjectorTests
             var prevId = Guid.NewGuid();
             var f = closed ? new ViewFixture().ClosedRound(0, "ann", "bob") : new ViewFixture().OpenRound("ann", "bob");
             f.Rounds.Add(Round(prevId, "resolved", started: T0.AddMinutes(-30), resolved: T0.AddMinutes(-20), brewer: "ann"));
-            f.Rolls.Add(Roll("bob", 19, round: prevId));
 
             var detox = f.AddCard("Lesser Detox", soleEffectKind: "dispel", soleEffectParams: """{"tiers": ["common"]}""");
             var heist = f.AddCard("Tea Heist");
-            var drip = f.AddCard("Last Drip");
             var hex = f.AddCard("Hex");
 
             var heldDetox = f.AddHeld("ann", detox);
             f.AddHeld("ann", heist);
-            f.AddHeld("ann", drip);
             f.AddHeld("bob", hex);
             var hexCast = f.AddCast("ann", hex, "flat_modifier", target: "bob");
             f.AddEffect("bob", "ann", hex, hexCast.Id, "flat_modifier");
@@ -314,32 +311,38 @@ public class RoomViewProjectorTests
         var open = Setup(closed: false, compelled: false).Project().Viewer;
         Assert.Single(open.DispellableEffects);
         Assert.Equal(["bob"], open.HeistTargetIds);
-        Assert.NotNull(open.LastDripPreview);
 
         var closed = Setup(closed: true, compelled: false).Project().Viewer;
         Assert.Empty(closed.DispellableEffects);
         Assert.Empty(closed.HeistTargetIds);
-        Assert.Null(closed.LastDripPreview);
 
         var compelled = Setup(closed: true, compelled: true).Project().Viewer;
         Assert.Single(compelled.DispellableEffects);
-        Assert.NotNull(compelled.LastDripPreview);
+    }
+
+    [Theory]
+    [InlineData(null, "no_previous_round")]
+    [InlineData("cat", "last_tea_maker_absent")]
+    [InlineData("bob", null)]
+    public void Last_Drip_in_hand_is_blocked_unless_last_rounds_tea_maker_is_in(string? teaMaker, string? reason)
+    {
+        var f = new ViewFixture().OpenRound("ann", "bob");
+        if (teaMaker is not null)
+            f.Rounds.Add(Round(Guid.NewGuid(), "resolved", started: T0.AddMinutes(-30), resolved: T0.AddMinutes(-20), brewer: teaMaker));
+        f.AddHeld("ann", f.AddCard("Last Drip", soleEffectKind: "tea_maker_override", soleEffectParams: """{"mode": "prev_round_highest"}"""));
+        Assert.Equal(reason, f.Project().Viewer.CastBlockedReason);
     }
 
     [Fact]
-    public void Heist_targets_and_last_drip_notice_need_the_card_in_hand()
+    public void Heist_targets_need_the_card_in_hand()
     {
-        var prevId = Guid.NewGuid();
         var f = new ViewFixture().OpenRound("ann", "bob");
-        f.Rounds.Add(Round(prevId, "resolved", started: T0.AddMinutes(-30), resolved: T0.AddMinutes(-20), brewer: "ann"));
-        f.Rolls.Add(Roll("bob", 19, round: prevId));
         var hex = f.AddCard("Hex");
         f.AddHeld("ann", hex);
         f.AddHeld("bob", hex);
 
         var v = f.Project().Viewer;
         Assert.Empty(v.HeistTargetIds);
-        Assert.Null(v.LastDripPreview);
     }
 
     [Fact]

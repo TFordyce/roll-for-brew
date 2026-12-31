@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useRoomRefresh, useRoomView } from "@/lib/room/RoomViewProvider";
 import type { RoomViewResponse } from "@/lib/api/client";
-import { lastDripNotice, type LastDripPreview } from "@/lib/game/lastDrip";
+import { castBlockedMessage } from "@/lib/api/refusals";
 import { SKIP_VOTE_GRACE_MS } from "@/lib/game/skipVote";
 import type {
   CompelledCast,
@@ -97,7 +97,7 @@ function selectViewerData(viewer: RoomViewResponse["viewer"]) {
     rollInputMode: viewer.rollInputMode as RollInputMode | null,
     spellDieRollInputMode: viewer.spellDieRollInputMode as RollInputMode | null,
     drinkDefault: viewer.defaultDrinkType as DrinkType | null,
-    lastDrip: viewer.lastDripPreview as LastDripPreview | null,
+    castBlockedReason: viewer.castBlockedReason,
     menu: viewer.menu as MenuEntry[],
     pendingCasts: viewer.pendingCasts as PendingCast[],
     compelledMine: (viewer.compelledCast?.mine ?? null) as CompelledCast | null,
@@ -140,7 +140,7 @@ export function RoomScreen({
   const compelled = viewer.compelledCast;
   const reaction = viewer.reaction;
   const selected = selectViewerData(viewer);
-  const castNotice = lastDripNotice(selected.lastDrip, (id) => nameOf(id, "A player"));
+  const castBlocked = castBlockedMessage(selected.castBlockedReason);
 
   const {
     heldReveal,
@@ -233,7 +233,7 @@ export function RoomScreen({
           selfPlayerId={selfPlayerId}
           dispellableEffects={selected.dispellableEffects}
           heistTargetIds={viewer.heistTargetIds}
-          castNotice={castNotice}
+          castBlocked={castBlocked}
         />
       ) : null}
 
@@ -264,7 +264,7 @@ export function RoomScreen({
         roundIsOpen={active?.status === "open"}
         participants={participants}
         heistTargetIds={viewer.heistTargetIds}
-        castNotice={castNotice}
+        castBlocked={castBlocked}
         selfPlayerId={selfPlayerId}
       />
 

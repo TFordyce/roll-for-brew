@@ -86,7 +86,7 @@ public sealed record ViewerPart(
     string? TeaPartyRevoltPickerId,
     IReadOnlyList<DispellableRow> DispellableEffects,
     IReadOnlyList<string> HeistTargetIds,
-    LastDripPreviewRow? LastDripPreview,
+    string? CastBlockedReason,
     ReactionView? Reaction,
     PendingReplayView? PendingRoundReplay,
     Panels Panels);
@@ -102,9 +102,7 @@ public sealed record CompelledCastRow(string CastingTime, string CardName, strin
 
 public sealed record DispellableRow(Guid EffectId, string TargetPlayerId, string TargetDisplayName, string CardName, string Tier);
 
-public sealed record PassedOverRow(string PlayerId, string Reason);
 
-public sealed record LastDripPreviewRow(string? TargetPlayerId, string? Reason, IReadOnlyList<PassedOverRow>? PassedOver);
 
 public sealed record ReactionStackRow(Guid CastId, string CardName, string CasterId, string CasterName, string TargetStamp,
     bool Negated, Guid? ParentCastId, long Seq);

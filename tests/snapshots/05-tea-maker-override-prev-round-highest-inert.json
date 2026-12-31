@@ -19,12 +19,6 @@
         "value": "pending"
       },
       "outcome": "no-op",
-      "passed_over": [
-        {
-          "reason": "absent",
-          "player_id": "P:absent"
-        }
-      ],
       "source_cast": {
         "cast_id": "cast#1",
         "card_name": "Last Drip",
@@ -32,8 +26,8 @@
         "caster_player_id": "P:caster"
       },
       "display_kind": "tea_maker_override",
-      "target_player": null,
-      "override_reason": "no_eligible_roller"
+      "target_player": "P:absent",
+      "override_reason": "target_absent"
     }
   ],
   "players": [
