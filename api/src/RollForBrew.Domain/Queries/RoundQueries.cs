@@ -18,11 +18,8 @@ public sealed record RollExemption(string PlayerId, Guid CastId, string CardName
 /// <summary>A live, payable Brew Debt due in this round (Brew IOU, ADR 0005).</summary>
 public sealed record BrewDebt(string DebtorPlayerId, Guid CastId, string CardName, Guid BrewIouRoundId);
 
-/// <summary>A previous-round roller skipped by Last Drip because they are absent or Roll-Exempt (#470).</summary>
-public sealed record PassedOverRoller(string PlayerId, string Reason);
-
-/// <summary>Authoritative result of Last Drip (<c>prev_round_highest</c>) for a round (ADR 0005).</summary>
-public sealed record LastDripResult(string? TargetPlayerId, string? Reason, IReadOnlyList<PassedOverRoller> PassedOver);
+/// <summary>Who Last Drip (<c>prev_round_highest</c>) names, and why that comes to nothing, if it does (ADR 0005).</summary>
+public sealed record LastDripResult(string? TargetPlayerId, string? Reason);
 
 /// <summary>
 /// Deep, read-only domain queries directly over <see cref="RoundSnapshot"/>. Shared by
@@ -202,28 +199,19 @@ public static class RoundQueries
         return due.OrderBy(d => d.ResolvedAt).ThenBy(d => d.CastAt).ThenBy(d => d.Seq).Select(d => d.Debt).FirstOrDefault();
     }
 
-    /// <summary>Authoritative Last Drip (<c>prev_round_highest</c>) target walk (ADR 0005, #470),
-    /// shared by Phase 5 and the RoomView cast-time notice.</summary>
-    public static LastDripResult LastDripTarget(
-        RoundSnapshot s, Guid roundId, bool requireClosedWindowForCounters = true, IReadOnlyList<ClrRow>? clr = null)
+    /// <summary>Last Drip (<c>prev_round_highest</c>) names whoever made tea in the room's previous round (#715).
+    /// It does nothing if there was no such round, or if they aren't in this one.</summary>
+    public static LastDripResult LastDripTarget(RoundSnapshot s, Guid roundId)
     {
         var round = s.Rounds.First(r => r.Id == roundId);
         var prev = s.Rounds
             .Where(r => r.RoomId == round.RoomId && r.Status == "resolved" && r.Id != round.Id && r.StartedAt < round.StartedAt)
             .OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id, DomainJson.UuidOrder)
             .FirstOrDefault();
-        if (prev is null) return new LastDripResult(null, "no_previous_round", []);
-
-        var exempt = RollExemptions(s, roundId, requireClosedWindowForCounters, clr).Select(x => x.PlayerId).ToHashSet();
-        var passedOver = new List<PassedOverRoller>();
-        foreach (var r in s.Rolls.Where(x => x.RoundId == prev.Id && x.Layer == 0)
-                     .OrderByDescending(x => x.Value).ThenBy(x => x.ModifierSnapshot).ThenBy(x => x.PlayerId, StringComparer.Ordinal))
-        {
-            var absent = !s.RoundParticipants.Any(p => p.RoundId == round.Id && p.PlayerId == r.PlayerId);
-            if (!absent && !exempt.Contains(r.PlayerId)) return new LastDripResult(r.PlayerId, null, passedOver);
-            passedOver.Add(new PassedOverRoller(r.PlayerId, absent ? "absent" : "roll_exempt"));
-        }
-        return new LastDripResult(null, "no_eligible_roller", passedOver);
+        if (prev?.BrewerId is not { } winner) return new LastDripResult(null, "no_previous_round");
+        return s.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == winner && p.ExcludedAt is null)
+            ? new LastDripResult(winner, null)
+            : new LastDripResult(winner, "target_absent");
     }
 
     /// <summary>Durable base modifier for <paramref name="playerId"/> in <paramref name="roomId"/>:

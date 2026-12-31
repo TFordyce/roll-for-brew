@@ -59,7 +59,6 @@ internal sealed class Phase5TeaMaker : EvalPhase
             }
         }
 
-        var passedOver = new List<PassedOverRoller>();
         if (brewer is null)
         {
             var winner = default(WorkingCast);
@@ -87,20 +86,19 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
                 string? inertAfter = null;
                 JsonElement? inertExtra = null;
-                passedOver = [];
                 target = null;
 
                 if (mode == "prev_round_highest")
                 {
-                    var drip = RoundQueries.LastDripTarget(ctx.S, ctx.RoundId, ctx.IsPreview, ctx.ClrRows);
+                    var drip = RoundQueries.LastDripTarget(ctx.S, ctx.RoundId);
                     target = drip.TargetPlayerId;
-                    passedOver = [.. drip.PassedOver];
-                    if (target is null)
+                    if (drip.Reason is not null)
                     {
                         inertAfter = "no effect";
-                        var extra = new Dictionary<string, object?> { ["outcome"] = "no-op", ["override_reason"] = drip.Reason };
-                        if (passedOver.Count > 0) extra["passed_over"] = DomainJson.ToElement(passedOver);
-                        inertExtra = JsonSerializer.SerializeToElement(extra);
+                        inertExtra = JsonSerializer.SerializeToElement(new Dictionary<string, object?>
+                        {
+                            ["outcome"] = "no-op", ["override_reason"] = drip.Reason,
+                        });
                     }
                 }
                 else if (picker == "lowest_roller" && (pickAbandoned || c.TargetPlayerId is null))
@@ -209,9 +207,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                         TraceValue.Status(modifierGain == 0 ? "brewer (no modifier gain)" : "brewer"),
                         pickedBy is not null
                             ? [("picked_by", pickedBy)]
-                            : passedOver.Count > 0
-                                ? [("passed_over", DomainJson.ToElement(passedOver))]
-                                : RolloffExtras(ctx));
+                            : RolloffExtras(ctx));
                 }
             }
         }

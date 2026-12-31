@@ -115,16 +115,16 @@ export const CORPUS: Scenario[] = [
   {
     name: "05-tea-maker-override-prev-round-highest",
     phases: ["5"],
-    note: "Last Drip (#426): tea_maker_override mode=prev_round_highest names the previous resolved round's top roller, with no modifier gain.",
+    note: "Last Drip (#426): tea_maker_override mode=prev_round_highest names whoever made tea in the previous resolved round (#715), with no modifier gain.",
     async seed(ctx) {
       const p1 = await ctx.signUp("caster");
       const p2 = await ctx.signUp("prevwinner");
       // Last Drip reads the room's previous resolved round: a room of its own.
       const roomId = await ctx.seedDedicatedRoom([p1, p2]);
       await ctx.seedPastRound(roomId, [
-        { playerId: p1.googleSub, value: 4 },
-        { playerId: p2.googleSub, value: 18 },
-      ]);
+        { playerId: p1.googleSub, value: 18 },
+        { playerId: p2.googleSub, value: 4 },
+      ], { teaMaker: p2.googleSub });
       const roundId = await ctx.openAndCloseRound(p1, [p2], roomId);
       await ctx.seedRoll(roundId, p1.googleSub, 5);
       await ctx.seedRoll(roundId, p2.googleSub, 16);
@@ -137,41 +137,16 @@ export const CORPUS: Scenario[] = [
     },
   },
   {
-    name: "05-tea-maker-override-prev-round-highest-falls-through",
-    phases: ["5"],
-    note: "Last Drip (#470): the previous winner isn't in this round, so it falls through to the next-highest previous roller (passed_over names the absent winner), with no modifier gain.",
-    async seed(ctx) {
-      const p1 = await ctx.signUp("caster");
-      const p2 = await ctx.signUp("low");
-      const absent = await ctx.signUp("absent");
-      // absent: in the room and the previous round, not this one.
-      const roomId = await ctx.seedDedicatedRoom([p1, p2, absent]);
-      await ctx.seedPastRound(roomId, [
-        { playerId: p1.googleSub, value: 4 },
-        { playerId: absent.googleSub, value: 19 },
-      ]);
-      const roundId = await ctx.openAndCloseRound(p1, [p2], roomId);
-      await ctx.seedRoll(roundId, p1.googleSub, 12);
-      await ctx.seedRoll(roundId, p2.googleSub, 3);
-      await ctx.seedCast(roundId, p1.googleSub, "Last Drip", {
-        effectKind: "tea_maker_override",
-        effectParams: { mode: "prev_round_highest", modifier_gain: 0 },
-        targetPlayerId: null,
-      });
-      return { roundId, resolveWith: p1.client };
-    },
-  },
-  {
     name: "05-tea-maker-override-prev-round-highest-inert",
     phases: ["5"],
-    note: "Last Drip (#470): nobody from the previous round is in this round, so a no-op step with override_reason no_eligible_roller and passed_over, and the default pick stands.",
+    note: "Last Drip (#715): the previous round's tea maker isn't in this round, so a no-op step with override_reason target_absent, and the default pick stands.",
     async seed(ctx) {
       const p1 = await ctx.signUp("caster");
       const p2 = await ctx.signUp("low");
       const absent = await ctx.signUp("absent");
-      // absent: the only previous-round roller, not in this one.
+      // absent: made tea last round, and is not in this one.
       const roomId = await ctx.seedDedicatedRoom([p1, p2, absent]);
-      await ctx.seedPastRound(roomId, [{ playerId: absent.googleSub, value: 19 }]);
+      await ctx.seedPastRound(roomId, [{ playerId: absent.googleSub, value: 19 }], { teaMaker: absent.googleSub });
       const roundId = await ctx.openAndCloseRound(p1, [p2], roomId);
       await ctx.seedRoll(roundId, p1.googleSub, 12);
       await ctx.seedRoll(roundId, p2.googleSub, 3);
@@ -1918,62 +1893,6 @@ export const CORPUS: Scenario[] = [
   // through the C# Evaluate, AdvanceRound and Recap parity suites.
   // =========================================================================
   {
-    name: "05-last-drip-tie-breaks-on-lowest-snapshot",
-    phases: ["5"],
-    note: "Last Drip: two previous top rollers tie on the roll, and the lower modifier snapshot is named.",
-    async seed(ctx) {
-      const p1 = await ctx.signUp("caster");
-      const p2 = await ctx.signUp("high-snapshot");
-      const p3 = await ctx.signUp("low-snapshot");
-      const roomId = await ctx.seedDedicatedRoom([p1, p2, p3]);
-      await ctx.seedPastRound(roomId, [
-        { playerId: p1.googleSub, value: 4 },
-        { playerId: p2.googleSub, value: 18, modifierSnapshot: 3 },
-        { playerId: p3.googleSub, value: 18, modifierSnapshot: 1 },
-      ]);
-      const roundId = await ctx.openAndCloseRound(p1, [p2, p3], roomId);
-      await ctx.seedRoll(roundId, p1.googleSub, 5);
-      await ctx.seedRoll(roundId, p2.googleSub, 16);
-      await ctx.seedRoll(roundId, p3.googleSub, 12);
-      await ctx.seedCast(roundId, p1.googleSub, "Last Drip", {
-        effectKind: "tea_maker_override",
-        effectParams: { mode: "prev_round_highest", modifier_gain: 0 },
-        targetPlayerId: null,
-      });
-      return { roundId, resolveWith: p1.client };
-    },
-  },
-  {
-    name: "05-last-drip-falls-through-exempt-previous-winner",
-    phases: ["3", "5"],
-    note: "Last Drip: the previous winner is Roll-Exempt this round, so it falls through to the next-highest previous roller.",
-    async seed(ctx) {
-      const p1 = await ctx.signUp("caster");
-      const p2 = await ctx.signUp("exempt-winner");
-      const p3 = await ctx.signUp("next-highest");
-      const roomId = await ctx.seedDedicatedRoom([p1, p2, p3]);
-      await ctx.seedPastRound(roomId, [
-        { playerId: p1.googleSub, value: 4 },
-        { playerId: p2.googleSub, value: 18 },
-        { playerId: p3.googleSub, value: 11 },
-      ]);
-      const roundId = await ctx.openAndCloseRound(p1, [p2, p3], roomId);
-      await ctx.seedRoll(roundId, p1.googleSub, 5);
-      await ctx.seedRoll(roundId, p3.googleSub, 12);
-      await ctx.seedCast(roundId, p2.googleSub, "Tea Cosy", {
-        effectKind: "brewer_immunity",
-        effectParams: { mode: "tea_cosy", exempt_from_rolling: true },
-        targetPlayerId: p2.googleSub,
-      });
-      await ctx.seedCast(roundId, p1.googleSub, "Last Drip", {
-        effectKind: "tea_maker_override",
-        effectParams: { mode: "prev_round_highest", modifier_gain: 0 },
-        targetPlayerId: null,
-      });
-      return { roundId, resolveWith: p1.client };
-    },
-  },
-  {
     name: "05-last-drip-later-override-wins",
     phases: ["5"],
     note: "A later override beats Last Drip: last cast wins, so the gain is the normal one.",
@@ -1983,9 +1902,9 @@ export const CORPUS: Scenario[] = [
       const p3 = await ctx.signUp("chosen");
       const roomId = await ctx.seedDedicatedRoom([p1, p2, p3]);
       await ctx.seedPastRound(roomId, [
-        { playerId: p1.googleSub, value: 4 },
-        { playerId: p2.googleSub, value: 18 },
-      ]);
+        { playerId: p1.googleSub, value: 18 },
+        { playerId: p2.googleSub, value: 4 },
+      ], { teaMaker: p2.googleSub });
       const roundId = await ctx.openAndCloseRound(p1, [p2, p3], roomId);
       await ctx.seedRoll(roundId, p1.googleSub, 5);
       await ctx.seedRoll(roundId, p2.googleSub, 16);

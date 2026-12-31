@@ -186,6 +186,8 @@ const SPELL_CAST_REFUSAL_MESSAGES: Record<string, string> = {
   active_effect_not_in_room: "That active effect is not in this room.",
   no_modifier_to_spend: "You have no modifier to spend.",
   spend_amount_required: "A spend amount is required.",
+  no_previous_round: "There's no earlier round today, so there's nobody to pick.",
+  last_tea_maker_absent: "Whoever made tea last round isn't in this round, so there's nobody to pick.",
   heist_target_empty_hand: "That player is not holding a card to steal.",
   not_die_target: "Only the affected player can resolve this die.",
   revolt_picker_not_ready: "Not everyone has rolled yet.",
@@ -195,6 +197,11 @@ const SPELL_CAST_REFUSAL_MESSAGES: Record<string, string> = {
   target_not_castable_pre_roll: "Cards with this target cannot be cast pre-roll yet.",
   target_not_castable_as_reaction: "Cards with this target cannot be cast as a reaction yet.",
 };
+
+/** Why the held card can't be played right now, from the room view's refusal code. */
+export function castBlockedMessage(code: string | null): string | null {
+  return code === null ? null : (SPELL_CAST_REFUSAL_MESSAGES[code] ?? "You can't play this card right now.");
+}
 
 const SPELL_CAST_DETAIL_FALLBACKS: Record<string, string> = {
   die_value_out_of_range: "That total is not possible on these dice.",

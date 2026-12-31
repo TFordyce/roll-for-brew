@@ -65,7 +65,7 @@ export function CastForm({
   heistTargetIds,
   selfPlayerId,
   compelled = false,
-  castNotice = null,
+  castBlocked = null,
 }: {
   roundId: string;
   held: HeldSpellCard;
@@ -73,7 +73,7 @@ export function CastForm({
   heistTargetIds: string[];
   selfPlayerId: string;
   compelled?: boolean;
-  castNotice?: string | null;
+  castBlocked?: string | null;
 }) {
   const [state, formAction] = useActionState(castSpellCardAction, initialState);
   const [chosenCount, setChosenCount] = useState(0);
@@ -93,7 +93,7 @@ export function CastForm({
   const isChosenPlayers = mode === "chosen-players";
   const belowMinimum = isChosenPlayers && chosenCount < MIN_CHOSEN_PLAYERS;
   const needsExactlyTwo = isTwoOthers && chosenCount !== 2;
-  const disableSubmit = belowMinimum || needsExactlyTwo || noAtCastTarget;
+  const disableSubmit = belowMinimum || needsExactlyTwo || noAtCastTarget || castBlocked !== null;
 
   return (
     <form action={formAction} className="mt-3">
@@ -176,9 +176,9 @@ export function CastForm({
           />
         </label>
       ) : null}
-      {castNotice ? (
+      {castBlocked ? (
         <p role="status" className="mb-2 font-body text-xs text-parchment-dim">
-          {castNotice}
+          {castBlocked}
         </p>
       ) : null}
       <CastErrorMessage state={state} />

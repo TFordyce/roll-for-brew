@@ -75,10 +75,12 @@ public static class SpellCasting
         var isGenie = CardCapabilities.IsGenie(card.Name);
         if (isGenie)
         {
-            var named = GenieTarget(s, req, s.InDeck.ToHashSet());
+            var named = GenieTarget(s, roundId, req, s.InDeck.ToHashSet());
             cardId = named.Id;
             stamp = named.Target;
         }
+        else if (CardPlayability.BlockedBy(s, roundId, card) is { } blocked)
+            throw blocked.Exception();
 
         var (target, pending, chosen) = ResolveCastTarget(s, roundId, player, stamp, req, compelled);
 
@@ -188,7 +190,7 @@ public static class SpellCasting
 
     /// <summary>Genie in the Teapot names any other non-Epic Action card whose instance is in the
     /// deck; its effect resolves as if played, and the named instance stays where it is.</summary>
-    private static SpellCardRow GenieTarget(RoundSnapshot s, CastRequest req, IReadOnlySet<Guid> inDeckCardIds)
+    private static SpellCardRow GenieTarget(RoundSnapshot s, Guid roundId, CastRequest req, IReadOnlySet<Guid> inDeckCardIds)
     {
         var name = req.InvokedCardName
             ?? throw Choice("cast_spell_card: Genie in the Teapot must name a card");
@@ -196,6 +198,8 @@ public static class SpellCasting
             ?? throw Choice($"cast_spell_card: no card named {name}");
         if (RoundQueries.GenieRefusalReason(s, named, inDeckCardIds) is { } refusal)
             throw Choice(refusal);
+        if (CardPlayability.BlockedBy(s, roundId, named) is { } blocked)
+            throw blocked.Exception();
         if (named.Target is "OPPONENT" or "PLAYER" && req.TargetPlayerId is null)
             throw Choice($"cast_spell_card: Genie must choose the target for {name} now");
         return named;

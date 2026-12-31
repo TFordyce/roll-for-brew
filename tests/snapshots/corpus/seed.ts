@@ -576,7 +576,7 @@ export async function seedPastRound(
   cleanup: ReturnType<typeof createTestCleanup>,
   roomId: string,
   rolls: { playerId: string; value: number; modifierSnapshot?: number }[],
-  opts: { status?: "resolved" | "cancelled"; minutesAgo?: number } = {},
+  opts: { status?: "resolved" | "cancelled"; minutesAgo?: number; teaMaker?: string } = {},
 ) {
   const startedAt = new Date(Date.now() - (opts.minutesAgo ?? 60) * 60_000);
   const status = opts.status ?? "resolved";
@@ -588,6 +588,7 @@ export async function seedPastRound(
       status,
       started_at: startedAt.toISOString(),
       resolved_at: status === "resolved" ? startedAt.toISOString() : null,
+      brewer_id: opts.teaMaker ?? null,
     })
     .select("id")
     .single();

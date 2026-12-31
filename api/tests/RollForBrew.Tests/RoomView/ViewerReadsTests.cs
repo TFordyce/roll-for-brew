@@ -130,14 +130,11 @@ public class ViewerReadsTests(ViewerReadsScenario sc) : IClassFixture<ViewerRead
     }
 
     [Fact]
-    public async Task Last_drip_passes_over_the_absent_and_the_exempt()
+    public async Task Last_drip_is_playable_only_while_last_rounds_tea_maker_is_in()
     {
-        var drip = (await sc.Project(sc.C, sc.R1)).View.Viewer.LastDripPreview;
-        Assert.NotNull(drip);
-        Assert.Equal(sc.B.PlayerId, drip.TargetPlayerId);
-        Assert.Null(drip.Reason);
-        Assert.Equal([new PassedOverRow(sc.D.PlayerId, "absent"), new PassedOverRow(sc.C.PlayerId, "roll_exempt")], drip.PassedOver);
-        Assert.Null((await sc.Project(sc.A, sc.R1)).View.Viewer.LastDripPreview);
+        var teaMaker = await sc.Db.Scalar<string>($"select brewer_id from public.rounds where id = '{sc.Round1}'");
+        Assert.Equal(teaMaker == sc.D.PlayerId ? "last_tea_maker_absent" : null, (await sc.Project(sc.C, sc.R1)).View.Viewer.CastBlockedReason);
+        Assert.Null((await sc.Project(sc.A, sc.R1)).View.Viewer.CastBlockedReason);
     }
 
     [Fact]
