@@ -76,12 +76,25 @@ public class TeaMakerRolloffTests
     }
 
     [Fact]
-    public void The_roll_off_compares_the_bare_dice_not_the_modifiers()
+    public void Tied_totals_roll_off_and_the_roll_off_compares_the_bare_dice()
     {
-        var (s, _) = Advance(Snapshot([3, 17, 17], [0, 10, 0], Override(Topsy)));
-        (_, var d) = Roll(s, ("p-b", 5), ("p-c", 6));
+        var (s, d) = Advance(Snapshot([3, 8, 18], [0, 10, 0], Override(Topsy)));
+        AssertRollsOff(d, 1, "p-b", "p-c");
+
+        (_, d) = Roll(s, ("p-b", 5), ("p-c", 6));
 
         Assert.Equal("p-b", d.Result.BrewerId);
+    }
+
+    [Theory]
+    [InlineData(new[] { 4, 15, 14 }, new[] { 0, 0, 5 }, "p-c")]
+    [InlineData(new[] { 3, 17, 17 }, new[] { 0, 2, 0 }, "p-b")]
+    public void Topsy_Tea_picks_the_highest_total_not_the_highest_die(int[] rolls, int[] modifiers, string brewer)
+    {
+        var (_, d) = Advance(Snapshot(rolls, modifiers, Override(Topsy)));
+
+        Assert.Equal(brewer, d.Result.BrewerId);
+        Assert.DoesNotContain(d.Writes, w => w is AdvanceTieLayer);
     }
 
     [Fact]

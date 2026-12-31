@@ -325,8 +325,9 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
     private static List<string> HighestRollers(EvalContext ctx)
     {
-        var top = ctx.Rollers.Select(r => (int?)r.Roll).Max();
-        return [.. ctx.Rollers.Where(r => r.Roll == top).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
+        static decimal Total(RollerState r) => r.Roll + r.ComposedModifier;
+        var top = ctx.Rollers.Select(r => (decimal?)Total(r)).Max();
+        return [.. ctx.Rollers.Where(r => Total(r) == top).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
     }
 
     private static List<string> HighestModifiers(EvalContext ctx)
