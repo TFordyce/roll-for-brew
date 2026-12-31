@@ -64,7 +64,8 @@ internal sealed class RollerState(string playerId, int roll, decimal snapshotMod
 
 internal sealed record ModEffect(
     long? PlayedAt, string Kind, Guid? CastId, Guid? ActiveEffectId, string? CardName, string? CasterPlayerId,
-    string TargetPlayer, decimal? Flat = null, decimal? Mult = null, decimal? Set = null, bool Backfire = false, bool CourageToken = false);
+    string TargetPlayer, decimal? Flat = null, decimal? Mult = null, decimal? Set = null, bool Backfire = false, bool CourageToken = false,
+    (string, object?)[]? Extras = null);
 
 internal sealed class EvalContext
 {

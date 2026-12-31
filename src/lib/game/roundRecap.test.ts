@@ -168,7 +168,7 @@ describe("buildRoundRecap", () => {
       step({ detail: { kind: "redirect" }, sourceCast: { castId: "C5", activeEffectId: null, cardName: "Mirror", casterPlayerId: "ada" }, targetPlayer: "dev", before: { type: "target", value: "cass" }, after: { type: "target", value: "dev" } }),
       step({ sourceCast: { castId: "C1", activeEffectId: null, cardName: "Steady Hand", casterPlayerId: "ada" }, targetPlayer: "ada", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: 2 } }),
       step({ sourceCast: { castId: "C2", activeEffectId: null, cardName: "Bitter Brew", casterPlayerId: "ben" }, targetPlayer: "cass", before: { type: "modifier", value: 0 }, after: { type: "modifier", value: -3 } }),
-      step({ detail: { kind: "lowest_gains_highest_modifier" }, sourceCast: { castId: "C6", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" }, targetPlayer: "ben", before: { type: "modifier", value: 2 }, after: { type: "modifier", value: 6 } }),
+      step({ detail: { kind: "lowest_gains_highest_modifier", rolloffs: [] }, sourceCast: { castId: "C6", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" }, targetPlayer: "ben", before: { type: "modifier", value: 2 }, after: { type: "modifier", value: 6 } }),
       step({ sourceCast: { castId: "C7", activeEffectId: null, cardName: "Second Wind", casterPlayerId: "cass" }, targetPlayer: "cass", before: { type: "modifier", value: -3 }, after: { type: "modifier", value: -1 } }),
       step({ detail: { kind: "tea_maker_override", overrideReason: null, failedOverrideCondition: null, pickedBy: null, passedOver: [], rolloffs: [] }, sourceCast: { castId: null, activeEffectId: null, cardName: "Barista's Call", casterPlayerId: "dev" }, targetPlayer: "ada", before: { type: "status", value: "pending" }, after: { type: "status", value: "brewer" } }),
     ];
@@ -351,7 +351,7 @@ describe("buildRoundRecap", () => {
             outcome: "applied",
           }),
           step({
-            detail: { kind: "lowest_gains_highest_modifier" },
+            detail: { kind: "lowest_gains_highest_modifier", rolloffs: [] },
             sourceCast: { castId: "C1", activeEffectId: null, cardName: "Broken Biscuit", casterPlayerId: "ben" },
             targetPlayer: "ben",
             before: { type: "modifier", value: 0 },

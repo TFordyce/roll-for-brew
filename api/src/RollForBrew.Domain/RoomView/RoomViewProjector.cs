@@ -292,7 +292,7 @@ public static class RoomViewProjector
     private static TeaMakerRolloffView? BuildTeaMakerRolloff(ProjectContext ctx) =>
         ctx.Active is { } active
         && TeaMakerRolloffs.At(ctx.S, active.Id, ctx.Layer) is { } rolloff
-        && TeaMakerRolloffs.Cast(ctx.S, active.Id) is { } cast
+        && TeaMakerRolloffs.CastAt(ctx.S, active.Id, ctx.Layer) is { } cast
             ? new TeaMakerRolloffView(rolloff.Pick, ctx.CardOfInstance(cast.CardInstanceId)?.Name ?? "")
             : null;
 

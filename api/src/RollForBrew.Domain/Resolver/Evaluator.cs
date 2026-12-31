@@ -24,7 +24,6 @@ public static class Evaluator
         new Phase3RollInputs(),
         new Phase4bPreBitterLeech(),
         new Phase4aModifiers(),
-        new Phase4cLowestGainsHighest(),
         new Phase4bPersistentModifiers(),
         new SummaryPhase(),
         new Phase5TeaMaker(),
@@ -54,6 +53,7 @@ public static class Evaluator
         return Run(new EvalContext(snapshot, round, new NoDiceRoller()) { IsPreview = true });
     }
 
+    /// <summary>The phases that need no dice of their own, up to the modifiers.</summary>
     private static readonly IReadOnlyList<EvalPhase> ModifierPipeline =
     [
         new LoadRollersPhase(),
@@ -79,7 +79,11 @@ public static class Evaluator
         if (ctx.Round.CurrentLayer > 0) return TieLayer(ctx);
 
         CheckAllRolled(ctx);
-        foreach (var phase in Pipeline) phase.Run(ctx);
+        foreach (var phase in Pipeline)
+        {
+            phase.Run(ctx);
+            if (ctx.PendingRolloff is not null) break; // Nothing after this can be settled yet.
+        }
         return Build(ctx);
     }
 

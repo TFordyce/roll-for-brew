@@ -328,11 +328,12 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
     resolverPhase: "4a",
   },
   lowest_gains_highest_modifier: {
-    parse: () => ({ kind: "lowest_gains_highest_modifier" }),
-    sentence: ({ names: { target, caster, cardName } }) => `${playedBy(caster, cardName)} — ${target} takes the table's highest modifier`,
+    parse: (raw) => ({ kind: "lowest_gains_highest_modifier", rolloffs: parseTeaMakerRolloffs(raw.tea_maker_rolloffs) }),
+    sentence: ({ detail, names: { target, caster, cardName }, displayName }) =>
+      `${playedBy(caster, cardName)} — ${rolloffClause("lowest", detail.rolloffs, displayName)}${target} adds the table's highest modifier`,
     status: defaultStepStatus,
     recapPhase: castRecapPhase,
-    resolverPhase: "4c",
+    resolverPhase: "4a",
   },
   persistent_modifier_transfer: {
     parse: (raw) => ({ kind: "persistent_modifier_transfer", restOfDay: raw.rest_of_day ?? false }),

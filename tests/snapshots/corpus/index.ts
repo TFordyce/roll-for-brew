@@ -637,8 +637,8 @@ export const CORPUS: Scenario[] = [
   // =========================================================================
   {
     name: "4c-lowest-gains-highest-modifier",
-    phases: ["4a", "4c", "5"],
-    note: "Broken Biscuit lifts the lowest roller's composed modifier to the highest roller's.",
+    phases: ["4a", "5"],
+    note: "Broken Biscuit adds the highest modifier on the table to the lowest roller's own.",
     async seed(ctx) {
       const p1 = await ctx.signUp("lowest");
       const p2 = await ctx.signUp("highroll");
@@ -664,7 +664,7 @@ export const CORPUS: Scenario[] = [
   },
   {
     name: "4c-targeting-skip-excludes-holder",
-    phases: ["4c", "5"],
+    phases: ["4a", "5"],
     note: "targeting_skip (Cloud of Cream) drops the holder from lowest_gains_highest_modifier on both sides.",
     async seed(ctx) {
       const p1 = await ctx.signUp("skip-holder");
@@ -2238,8 +2238,8 @@ export const CORPUS: Scenario[] = [
   },
   {
     name: "4c-warded-tied-lowest-not-lifted",
-    phases: ["2", "4a", "4c", "5"],
-    note: "A warded tied-lowest roller is excluded from lowest_gains_highest_modifier; the unwarded one is lifted.",
+    phases: ["2", "4a", "5"],
+    note: "Broken Biscuit's tied lowest rollers roll off for the bonus, the warded one included (#716).",
     async seed(ctx) {
       const p1 = await ctx.signUp("warded-low");
       const p2 = await ctx.signUp("high");

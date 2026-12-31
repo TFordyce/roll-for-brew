@@ -84,6 +84,30 @@ internal static class Rules
         : WardRules.FindHit(ctx.S, ctx.WardEffects, ctx.AllCasts.ToDictionary(kv => kv.Key, kv => kv.Value.ToRow()),
             ctx.RoundId, target, domain, polarity, beforeSeq);
 
+    /// <summary>Who of <paramref name="tied"/> a card's pick falls on: the lowest once they've rolled off. Null when the
+    /// roll-off hasn't been held yet, which holds the round for it, except in a preview.</summary>
+    public static string? RollOff(EvalContext ctx, WorkingCast cast, OverridePick pick, IReadOnlyList<string> tied, bool lowestDecides = true)
+    {
+        var held = TeaMakerRolloffs.Of(ctx.S, ctx.RoundId, cast.CardInstanceId, cast.CasterId);
+        var left = CardRolloffs.Narrow(ctx.S, ctx.RoundId, tied, held.Where(r => r.Pick == pick).Select(r => r.Layer), lowestDecides);
+        if (left.Count <= 1) return left.FirstOrDefault();
+        if (ctx.IsPreview) return null;
+
+        var lastLayer = ctx.S.RoundLayerParticipants.Where(p => p.RoundId == ctx.RoundId).Select(p => p.Layer).DefaultIfEmpty(0).Max();
+        ctx.Outcome = "rolloff";
+        ctx.TiedPlayers = [.. left];
+        ctx.PendingRolloff = new PendingTeaMakerRolloff(cast.CardInstanceId, cast.CasterId, [.. held, new TeaMakerRolloffLayer(pick, lastLayer + 1)]);
+        return null;
+    }
+
+    /// <summary>The roll-offs that settled a card's pick, as its Trace step reports them.</summary>
+    public static (string, object?)[] RolloffExtras(EvalContext ctx, WorkingCast cast, OverridePick pick)
+    {
+        var held = TeaMakerRolloffs.Of(ctx.S, ctx.RoundId, cast.CardInstanceId, cast.CasterId).Where(r => r.Pick == pick)
+            .Select(r => new TeaMakerRolloffTrace(r.Pick, r.Layer, RolloffRolls(ctx, r.Layer))).ToList();
+        return held.Count == 0 ? [] : [(TeaMakerRolloffs.InputsKey, DomainJson.ToElement(held))];
+    }
+
     /// <summary>A roll-off Layer's rolls, as a Trace step reports them.</summary>
     public static IReadOnlyList<CardRolloffRoll> RolloffRolls(EvalContext ctx, int layer) =>
         [.. ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == layer)

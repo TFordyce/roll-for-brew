@@ -39,6 +39,7 @@ describe("TieRollBar (issue #592)", () => {
     [{ swapRolloff: { end: "low", cardName: "Card" } }, "tied for lowest with Test 2", "gives the high roll to whoever rolls highest"],
     [{ teaMakerRolloff: { pick: "roll", cardName: "Card" } }, "tied for highest with Test 2", "makes whoever rolls lowest brew"],
     [{ teaMakerRolloff: { pick: "modifier", cardName: "Card" } }, "tied for highest modifier with Test 2", "makes whoever rolls lowest brew"],
+    [{ teaMakerRolloff: { pick: "bonus", cardName: "Card" } }, "tied for lowest with Test 2", "gives the bonus to whoever rolls lowest"],
   ] as [Partial<RoomActiveRound>, string, string][])("a card's roll-off %j says what the roll decides (issues #707, #709)", (active, tied, stakes) => {
     const html = renderToStaticMarkup(
       <TieRollBar {...base} ownRoll={null} rollInputMode="in_app_only" rolloff={cardRolloffOf(active as RoomActiveRound)} />,

@@ -15,7 +15,6 @@ export const RESOLVER_PHASE_TAGS = [
   "4a", // modifier-bucket effects — flat / set / mult, per player
   "4b", // persistent modifier delta projection (rest-of-day transfers)
   "4b-pre", // Bitter Leech per-round tick synthesis
-  "4c", // lowest_gains_highest_modifier (Broken Biscuit)
   "5", // brewer selection — declared > override > default
   "6", // Tea Heist outcomes — moved / fizzled / countered (issue #438; traced only, moved at finalize); Marked for Brew marks (#436)
 ] as const;
@@ -47,12 +46,14 @@ export type RollPairOp = "swap" | "min" | "max";
 
 export type RolloffRoll = { playerId: string; value: number };
 
-export type TeaMakerRolloffRolls = { pick: "roll" | "modifier"; rolls: RolloffRoll[] };
+export type TeaMakerRolloffPick = "roll" | "modifier" | "bonus";
+
+export type TeaMakerRolloffRolls = { pick: TeaMakerRolloffPick; rolls: RolloffRoll[] };
 
 export type SwapRolloffRolls = { end: "high" | "low"; rolls: RolloffRoll[] };
 
 export type RawTeaMakerRolloff = {
-  pick: "roll" | "modifier";
+  pick: TeaMakerRolloffPick;
   layer: number;
   rolls: { player_id: string; value: number }[];
 };
@@ -93,7 +94,7 @@ export type TraceStepDetail =
   | { kind: "dice_modifier"; courageToken: boolean }
   | { kind: "modifier_multiplier" }
   | { kind: "set_modifier" }
-  | { kind: "lowest_gains_highest_modifier" }
+  | { kind: "lowest_gains_highest_modifier"; rolloffs: TeaMakerRolloffRolls[] }
   | { kind: "persistent_modifier_transfer"; restOfDay: boolean }
   | { kind: "persistent_modifier_spend"; restOfDay: boolean }
   | { kind: "contested_negate"; d20: number | null; dc: number | null }

@@ -27,7 +27,12 @@ internal sealed class Phase4aModifiers : EvalPhase
         changes.AddRange(Backfires(ctx, steps));
         changes.AddRange(Transfers(ctx, steps));
         changes.AddRange(HighestModifierPicks(ctx));
-        foreach (var change in changes.OrderBy(c => c.PlayedAt is null ? 0 : 1).ThenBy(c => c.PlayedAt ?? 0).ThenBy(c => c.Ts)) change.Apply();
+        changes.AddRange(BrokenBiscuits(ctx, steps));
+        foreach (var change in changes.OrderBy(c => c.PlayedAt is null ? 0 : 1).ThenBy(c => c.PlayedAt ?? 0).ThenBy(c => c.Ts))
+        {
+            change.Apply();
+            if (ctx.PendingRolloff is not null) return;
+        }
 
         foreach (var roller in ctx.Rollers)
         {
@@ -129,6 +134,36 @@ internal sealed class Phase4aModifiers : EvalPhase
         ctx.Casts.Where(c => c.EffectKind == EffectKind.TeaMakerOverride.ToWire() && c.EffectParams.Text("mode") == "highest_modifier")
             .Select(c => new Change(PlayedAt(ctx, c), c.CastAt, () => ctx.ModifiersWhenPlayed[c.Id] = new Dictionary<string, decimal>(ctx.Modifiers)));
 
+    /// <summary>Broken Biscuit (#716): the lowest roller adds the highest modifier on the table to their own.</summary>
+    private static IEnumerable<Change> BrokenBiscuits(EvalContext ctx, Dictionary<string, List<Action>> steps)
+    {
+        foreach (var c in ctx.Casts.Where(c => c.EffectKind == EffectKind.LowestGainsHighestModifier.ToWire() && !c.Negated))
+        {
+            if (ctx.CardOfCast(c) is not { } card) continue;
+            var playedAt = PlayedAt(ctx, c);
+            yield return new Change(playedAt, c.CastAt, () =>
+            {
+                if (ctx.Rollers.Count == 0) return;
+                var highest = NotSkipped(ctx, best => [.. best.Where(r => ctx.Modifiers[r.PlayerId] == best.Max(b => ctx.Modifiers[b.PlayerId])).Select(r => r.PlayerId)]);
+                var lowest = NotSkipped(ctx, best => RollRanking.Lowest([.. best.Select(r => new RollEntry(r.PlayerId, r.Roll, ctx.Modifiers[r.PlayerId], r.DiceReduced))]));
+                if (Rules.RollOff(ctx, c, OverridePick.Bonus, lowest) is not { } winner) return;
+                Apply(ctx, steps, new ModEffect(playedAt, c.EffectKind!, c.Id, null, card.Name, c.CasterId, winner,
+                    Flat: ctx.Modifiers[highest[0]], Extras: Rules.RolloffExtras(ctx, c, OverridePick.Bonus)));
+            });
+        }
+    }
+
+    /// <summary>A pick that Cloud of Cream's holders sit out, unless it covers everyone.</summary>
+    private static List<string> NotSkipped(EvalContext ctx, Func<List<RollerState>, List<string>> pick)
+    {
+        var picked = pick(ctx.Rollers);
+        var others = ctx.Rollers.Where(r => !ctx.SkipMap.ContainsKey(r.PlayerId)).ToList();
+        var skipped = picked.Where(ctx.SkipMap.ContainsKey).ToList();
+        if (skipped.Count == 0 || others.Count == 0) return picked;
+        foreach (var p in skipped) Rules.EmitTargetingSkip(ctx, p);
+        return pick(others);
+    }
+
     private static ModEffect Effect(
         long? playedAt, string kind, JsonElement? ep, decimal dice, string? target, Guid? castId, Guid? effectId, string cardName, string caster) =>
         new(playedAt, kind, castId, effectId, cardName, caster, target ?? "",
@@ -164,7 +199,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         if (!steps.TryGetValue(el.TargetPlayer, out var mine)) return;
         // The rest-of-day step reports a swap that changes nothing.
         if (before == after && EffectKinds.IsPersistentTransfer(el.Kind)) return;
-        (string, object?)[] extras = el.Backfire ? [("backfire", true)] : el.CourageToken ? [("courage_token", true)] : [];
+        (string, object?)[] extras = el.Backfire ? [("backfire", true)] : el.CourageToken ? [("courage_token", true)] : el.Extras ?? [];
         mine.Add(() => ctx.Emit(el.Kind, Source(el), el.TargetPlayer, TraceValue.Modifier(before), TraceValue.Modifier(after), extras));
     }
 
@@ -183,79 +218,6 @@ internal sealed class Phase4aModifiers : EvalPhase
 
     private static long? SourcePlayedAt(EvalContext ctx, Guid sourceCastId) =>
         ctx.AllCasts.TryGetValue(sourceCastId, out var src) && src.RoundId == ctx.RoundId ? PlayedAt(ctx, src) : null;
-}
-
-internal sealed class Phase4cLowestGainsHighest : EvalPhase
-{
-    public override string Id => "4c";
-    public override void Run(EvalContext ctx)
-    {
-        if (ctx.Rollers.Count == 0) return;
-        var cast = ctx.Casts
-            .Where(c => c.EffectKind == EffectKind.LowestGainsHighestModifier.ToWire() && !c.Negated && c.ReactionWindowId is not null
-                && ctx.CardOfCast(c) is not null)
-            .OrderBy(c => c.Seq)
-            .FirstOrDefault();
-        if (cast is null) return;
-        var card = ctx.CardOfCast(cast)!;
-
-        var lowestRoll = ctx.Rollers.Min(r => r.Roll);
-        var order = ctx.Rollers
-            .OrderByDescending(r => r.Roll)
-            .ThenBy(r => r.PlayerId, StringComparer.Ordinal)
-            .ToList();
-        var plainHigh = order[0];
-        var high = order.FirstOrDefault(r => !ctx.SkipMap.ContainsKey(r.PlayerId)) ?? plainHigh;
-        var highComposed = high.ComposedModifier;
-
-        if (plainHigh != high && ctx.SkipMap.ContainsKey(plainHigh.PlayerId))
-            Rules.EmitTargetingSkip(ctx, plainHigh.PlayerId);
-
-        var natural = ctx.Rollers
-            .Where(r => r.Roll == lowestRoll)
-            .OrderBy(r => r.PlayerId, StringComparer.Ordinal)
-            .Select(r => r.PlayerId)
-            .ToList();
-
-        List<string> beneficiaries;
-        if (ctx.SkipMap.Count == 0 || !natural.Any(ctx.SkipMap.ContainsKey))
-        {
-            beneficiaries = natural;
-        }
-        else
-        {
-            beneficiaries = ctx.Rollers
-                .Where(r => !ctx.SkipMap.ContainsKey(r.PlayerId))
-                .OrderBy(r => r.Roll)
-                .ThenBy(r => r.PlayerId, StringComparer.Ordinal)
-                .Select(r => r.PlayerId)
-                .Take(natural.Count)
-                .ToList();
-            if (beneficiaries.Count == 0) beneficiaries = natural;
-        }
-
-        foreach (var pid in natural)
-            if (ctx.SkipMap.ContainsKey(pid) && !beneficiaries.Contains(pid))
-                Rules.EmitTargetingSkip(ctx, pid);
-
-        foreach (var pid in beneficiaries)
-        {
-            var roller = ctx.FindRoller(pid)!;
-            var src = new SourceCast(cast.Id, null, card.Name, cast.CasterId);
-            var hit = Rules.WardHit(ctx, pid, "modifier", "positive", cast.Seq);
-            if (hit is not null)
-            {
-                ctx.Emit("warded", src, pid, TraceValue.Modifier(roller.ComposedModifier), TraceValue.Modifier(roller.ComposedModifier),
-                    ("blocked_cast_id", cast.Id), ("ward_cast_id", hit.CastId), ("ward_card_name", hit.CardName),
-                    ("target", pid), ("would_be_before", roller.ComposedModifier), ("would_be_after", highComposed), ("outcome", "blocked"));
-                continue;
-            }
-
-            var before = roller.ComposedModifier;
-            roller.ComposedModifier = highComposed;
-            ctx.Emit("lowest_gains_highest_modifier", src, pid, TraceValue.Modifier(before), TraceValue.Modifier(highComposed));
-        }
-    }
 }
 
 internal sealed class Phase4bPreBitterLeech : EvalPhase

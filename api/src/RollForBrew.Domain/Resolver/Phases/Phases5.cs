@@ -67,6 +67,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
             var winnerCreatesDebt = false;
             var winnerLive = false;
             var target = default(string);
+            (string, object?)[] rolloffExtras = [];
 
             foreach (var c in ctx.Casts
                          .Where(c => c.EffectKind == EffectKind.TeaMakerOverride.ToWire()
@@ -87,6 +88,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 string? inertAfter = null;
                 JsonElement? inertExtra = null;
                 target = null;
+                rolloffExtras = [];
 
                 if (mode == "prev_round_highest")
                 {
@@ -142,13 +144,14 @@ internal sealed class Phase5TeaMaker : EvalPhase
                     // An immune player can't be picked, except the Earl, who passes the title on and brews.
                     bool Pickable(string pid) => Candidate(pid) || (immune[pid].Mode == "earl" && c.CasterId != pid);
                     var pickable = tiedForPick.Where(Pickable).ToList();
-                    var contenders = TeaMakerRolloffs.Contenders(ctx.S, ctx.RoundId, pickable);
-                    if (contenders.Count > 1)
+                    var pick = mode == "highest_roll" ? OverridePick.Roll : OverridePick.Modifier;
+                    target = pickable.Count > 0 ? Rules.RollOff(ctx, c, pick, pickable) : tiedForPick.FirstOrDefault();
+                    if (target is null && pickable.Count > 0)
                     {
-                        HoldRolloff(ctx, c, mode == "highest_roll" ? OverridePick.Roll : OverridePick.Modifier, contenders);
+                        ctx.Outcome = "rolloff";
                         return;
                     }
-                    target = contenders.FirstOrDefault() ?? tiedForPick.FirstOrDefault();
+                    rolloffExtras = Rules.RolloffExtras(ctx, c, pick);
                     if (pickable.Count > 0)
                         foreach (var pid in tiedForPick.Except(pickable))
                             EmitImmunitySkip(ctx, immune, pid, "tea_maker_override", card.Name);
@@ -207,7 +210,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                         TraceValue.Status(modifierGain == 0 ? "brewer (no modifier gain)" : "brewer"),
                         pickedBy is not null
                             ? [("picked_by", pickedBy)]
-                            : RolloffExtras(ctx));
+                            : rolloffExtras);
                 }
             }
         }
@@ -318,24 +321,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
         return [.. pool.Where(r => modifiers[r.PlayerId] == modifiers[pool[0].PlayerId]).Select(r => r.PlayerId)];
     }
 
-    private static void HoldRolloff(EvalContext ctx, WorkingCast cast, OverridePick pick, IReadOnlyList<string> contenders)
-    {
-        var lastLayer = ctx.S.RoundLayerParticipants.Where(p => p.RoundId == ctx.RoundId).Select(p => p.Layer).DefaultIfEmpty(0).Max();
-        ctx.Outcome = "rolloff";
-        ctx.TiedPlayers = [.. contenders];
-        ctx.PendingRolloff = new PendingTeaMakerRolloff(cast.CardInstanceId, cast.CasterId,
-            [.. TeaMakerRolloffs.Of(ctx.S, ctx.RoundId), new TeaMakerRolloffLayer(pick, lastLayer + 1)]);
-    }
-
-    private static (string, object?)[] RolloffExtras(EvalContext ctx)
-    {
-        var held = TeaMakerRolloffs.Of(ctx.S, ctx.RoundId)
-            .Select(r => new TeaMakerRolloffTrace(r.Pick, r.Layer, Rules.RolloffRolls(ctx, r.Layer))).ToList();
-        return held.Count == 0 ? [] : [(TeaMakerRolloffs.InputsKey, DomainJson.ToElement(held))];
-    }
-
-    private static List<RollEntry> Entries(IEnumerable<RollerState> rollers) =>
-        [.. rollers.Select(Entry)];
+    private static List<RollEntry> Entries(IEnumerable<RollerState> rollers) => [.. rollers.Select(Entry)];
 
     private static RollEntry Entry(RollerState r) => new(r.PlayerId, r.Roll, r.ComposedModifier, r.DiceReduced);
 
