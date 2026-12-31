@@ -140,11 +140,18 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
 
         // A debt round has no rolls to transform. A Tea-Maker Roll-off and a Revolt Pick come after they were transformed.
         var transformed = TeaMakerRolloffs.At(s, round.Id, layer) is not null || RoundQueries.HasStoppedForRevoltPick(s, round.Id);
-        var shim = debt || transformed ? new RollShim.Result(s, []) : RollShim.Apply(s, round, resolving, dice);
-        if (shim.RolloffPlayerIds is { } rollingOff)
-            return Tie([.. settled, .. shim.Writes], round.Id, layer + 1, rollingOff, rolloff: true);
+        List<Write> moved = [];
+        if (!debt && !transformed)
+        {
+            var seen = resolving == 0 ? CastLog.ForTheDice(s, round.Id) : s;
+            if (resolving == 0 && layer == 0) moved.AddRange(CastLog.RollAgain(s, seen, round.Id, dice));
+            var shim = RollShim.Apply(SnapshotPatcher.Apply(seen, moved), round, resolving, dice);
+            moved.AddRange(shim.Writes);
+            if (shim.RolloffPlayerIds is { } rollingOff)
+                return Tie([.. settled, .. moved], round.Id, layer + 1, rollingOff, rolloff: true);
+        }
 
-        var shimmed = shim.Snapshot;
+        var shimmed = SnapshotPatcher.Apply(s, moved);
         var resolution = Evaluator.Evaluate(
             resolving == layer ? shimmed : shimmed with
             {
@@ -154,7 +161,7 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         if (resolution.Outcome == "brewer" && !shimmed.RoundParticipants.Any(p => p.RoundId == round.Id && p.PlayerId == resolution.BrewerId))
             throw Refusals.ResolveRoundNotParticipant.Exception("resolve_round: brewer is not a participant in this round");
 
-        List<Write> writes = [.. settled, .. shim.Writes];
+        List<Write> writes = [.. settled, .. moved];
         writes.AddRange(Committer.Commit(resolution));
 
         if (resolution.PendingPick is not null)

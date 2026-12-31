@@ -47,7 +47,7 @@ internal sealed class Phase4aModifiers : EvalPhase
     {
         foreach (var c in ctx.Casts.Where(c => !c.TargetPending && !c.Negated && EffectKinds.IsModifier(c.EffectKind)))
         {
-            if (ctx.CardOfCast(c) is not { DurationRounds: null } card) continue;
+            if (ctx.CardOfCast(c) is not { DurationRounds: null } card || ctx.LiveEffects.Any(e => e.SourceCastId == c.Id)) continue;
             var target = ctx.RedirectMap.TryGetValue(c.Id, out var redirected) ? redirected : c.TargetPlayerId;
             var dice = c.CastInputs.Has("dice_roll") ? c.CastInputs.Dec("dice_roll") ?? 0 : 0;
             var playedAt = Rules.PlayedAt(ctx, c);
@@ -88,9 +88,7 @@ internal sealed class Phase4aModifiers : EvalPhase
             var counter = ctx.AllCasts[bf.CounterCastId];
             if (ctx.CardOfCast(counter) is not { } card) continue;
             var diceRolls = counter.CastInputs.Read<BackfirePayload>("backfire")?.DiceRolls;
-            foreach (var pr in ctx.AllCasts.Values
-                         .Where(p => p.CardInstanceId == bf.VictimGroup && EffectKinds.IsModifier(p.EffectKind) && !p.IsCourageSpend)
-                         .OrderBy(p => p.Seq))
+            foreach (var pr in Rules.DistinctRows(ctx.Casts.Where(p => p.CardInstanceId == bf.VictimGroup && EffectKinds.IsModifier(p.EffectKind))))
             {
                 var dice = diceRolls is not null && diceRolls.TryGetValue(pr.Id.ToString(), out var rolled) ? rolled : 0;
                 yield return new Change(bf.CounterSeq, counter.CastAt, () => Apply(ctx, steps,
@@ -111,9 +109,9 @@ internal sealed class Phase4aModifiers : EvalPhase
         {
             if (ctx.CardOfCast(c) is not { } card) continue;
             var isTick = c.CastInputs.Flag("bitter_leech_tick");
-            if (!isTick && transfers.Any(first => first.Id == c.SourceCastId)) continue; // The other half of a swap.
+            if (!isTick && transfers.Any(first => IsSwap(first, c))) continue; // The other half of a swap.
             var playedAt = isTick ? Rules.SourcePlayedAt(ctx, c.SourceCastId!.Value) : Rules.PlayedAt(ctx, c);
-            var other = isTick ? null : transfers.FirstOrDefault(x => x.SourceCastId == c.Id);
+            var other = isTick ? null : transfers.FirstOrDefault(x => IsSwap(c, x));
 
             yield return new Change(playedAt, c.CastAt, () =>
             {
@@ -130,6 +128,10 @@ internal sealed class Phase4aModifiers : EvalPhase
             });
         }
     }
+
+    private static bool IsSwap(WorkingCast first, WorkingCast second) =>
+        second.SourceCastId == first.Id
+        || (first.CastInputs.Flag("is_copy") && second.CastInputs.Flag("is_copy") && first.SourceCastId == second.SourceCastId && first.Seq < second.Seq);
 
     /// <summary>Kettle Crash, and Wild Brew Surge's 1 (#723): everyone in the room goes to 0 for good, as a rest-of-day
     /// change each, unless their modifier is protected.</summary>
@@ -307,6 +309,7 @@ internal sealed class Phase4bPreBitterLeech : EvalPhase
 
             var delta = ((JsonElement?)e.EffectParams).Dec("per_round_delta") ?? 1;
             var victim = e.TargetPlayerId;
+            if (victim == e.CasterId) continue; // Turned back on its caster, who loses 1 and gains it.
             ctx.AddCast(seq => Tick(ctx, seq, src, e, victim, -delta));
             if (ctx.S.RoundParticipants.Any(p => p.RoundId == ctx.RoundId && p.PlayerId == e.CasterId))
                 ctx.AddCast(seq => Tick(ctx, seq, src, e, e.CasterId, delta));

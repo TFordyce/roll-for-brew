@@ -72,6 +72,11 @@ public static class CardCapabilities
     public static bool IsModifierSnapshotCard(string? cardName) =>
         cardName is BesTea or TeaLeaf or Spillage;
 
+    /// <summary>Cards that act between two players, so they do nothing once turned on their own caster.</summary>
+    public static bool NeedsSomeoneElse(string? cardName) => cardName is
+        BesTea or TeaLeaf or Spillage or ChaingeOfHeart or BitterLeech or TeaHeist
+        or BrewtalSwap or SteamingMugBond or TeaForTwo or StirThePot;
+
     /// <summary>Cards whose compelled-cast legality requires at least two other active participants in the round.</summary>
     public static bool RequiresTwoOtherParticipants(string? cardName) =>
         IsStirThePot(cardName);

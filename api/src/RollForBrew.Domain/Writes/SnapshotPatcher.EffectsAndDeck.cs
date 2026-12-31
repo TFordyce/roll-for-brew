@@ -47,6 +47,10 @@ public static partial class SnapshotPatcher
                 return true;
             }
 
+            case RetargetActiveEffect w:
+                SnapshotPatchState.UpdateEach(state.Effects(), e => e.Id == w.EffectId, e => e with { TargetPlayerId = w.TargetPlayerId });
+                return true;
+
             case EndEarlTitles w:
             {
                 var ids = w.EffectIds.ToHashSet();

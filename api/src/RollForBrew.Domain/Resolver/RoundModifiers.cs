@@ -14,8 +14,12 @@ public static class RoundModifiers
 
     /// <summary>As they stood when <paramref name="cast"/> was played. A counter counts whenever it was played.</summary>
     public static IReadOnlyDictionary<string, decimal> When(RoundSnapshot s, SpellCastRow cast) =>
-        Now(s with
-        {
-            SpellCasts = [.. s.SpellCasts.Where(c => c.RoundId != cast.RoundId || c.Seq < cast.Seq || EffectKinds.IsCounter(c.EffectKind))],
-        }, cast.RoundId);
+        Now(Then(s, cast), cast.RoundId);
+
+    public static int ForTheDayWhen(RoundSnapshot s, SpellCastRow cast, string player) => ForTheDay(Then(s, cast), cast.RoundId, player);
+
+    private static RoundSnapshot Then(RoundSnapshot s, SpellCastRow cast) => s with
+    {
+        SpellCasts = [.. s.SpellCasts.Where(c => c.RoundId != cast.RoundId || c.Seq < cast.Seq || EffectKinds.IsCounter(c.EffectKind))],
+    };
 }

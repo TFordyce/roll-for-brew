@@ -152,6 +152,53 @@ public partial class AdvanceRoundScenarioTests
     }
 
     // ------------------------------------------------------------------
+    // Cards turned back and copied (#722), and Kettle Crash (#723), as Postgres stores them.
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task Turned_back_and_copied_cards_are_stored_on_whoever_they_end_up_on()
+    {
+        var db = await Run(async db =>
+        {
+            await SeedThree(db, a: 12, b: 1, c: 9);
+            await SeedCast(db, 1, "Sleeping Camomile", "p-a", "p-b", "fixed_roll", """{"value": 1}""",
+                """{"roll_transform": {"kind": "fixed_roll", "order": 0, "players": [{"player_id": "p-b", "before": 14, "after": 1}]}}""", role: "TARGET");
+            await SeedCast(db, 2, "Mug Mirror", "p-b", null, "redirect", parent: 1, role: "CARD");
+            await SeedCast(db, 3, "Caffeine Crash", "p-a", "p-c", "set_modifier", """{"value": -1}""", role: "TARGET");
+            await db.Execute($$"""
+                insert into public.spell_active_effects (id, room_id, target_player_id, caster_id, source_cast_id, card_id, effect_kind, effect_params, rounds_remaining)
+                  values ('{{Id(6, 3)}}', '{{Room}}', 'p-c', 'p-a', '{{Id(5, 3)}}', (select id from public.spell_cards where name = 'Caffeine Crash'), 'set_modifier', '{"value": -1}', 2);
+                """);
+            await SeedCast(db, 4, "Brew-merang", "p-c", null, null, castInputs: $$"""{"seized_cast_id": "{{Id(5, 3)}}"}""", parent: 3, role: "CARD");
+            await SeedCast(db, 5, "The Last Cuppa", "p-a", "p-a", "brewer_immunity",
+                """{"mode": "last_cuppa", "persist": true, "undispellable": true, "override_proof": true}""", role: "CASTER");
+            await SeedCast(db, 6, "Saucerer's Apprentice", "p-c", null, null,
+                castInputs: $$"""{"copied_cast_id": "{{Id(5, 5)}}", "copy_inputs": {"by_cast": {} } }""", parent: 5, role: "CARD");
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("brewer", payload.Outcome));
+
+        Assert.Equal("p-a:1,p-b:14,p-c:9", await db.Scalar<string>(
+            $"select string_agg(player_id || ':' || value, ',' order by player_id) from public.rolls where round_id = '{Round}' and layer = 0"));
+        Assert.Equal("p-a", await db.Scalar<string>($"select target_player_id from public.spell_active_effects where id = '{Id(6, 3)}'"));
+        Assert.Equal("p-c", await db.Scalar<string>("select target_player_id from public.spell_active_effects where effect_kind = 'brewer_immunity'"));
+    }
+
+    [Fact]
+    public async Task Kettle_Crash_stores_everyones_modifier_at_0_and_it_stays_there()
+    {
+        var db = await Run(async db =>
+        {
+            await SeedTwo(db, (12, 5), (9, 3));
+            await SeedCast(db, 1, "Kettle Crash", "p-a", null, "reset_persistent_modifier", role: "TABLE");
+        }, Round, AdvanceRound.Entry.Finalize, payload => Assert.Equal("p-b", payload.BrewerId));
+
+        // p-b gains 2 for making tea.
+        Assert.Equal("p-a:0,p-b:2", await db.Scalar<string>(
+            $"select string_agg(player_id || ':' || modifier, ',' order by player_id) from public.room_players where room_id = '{Room}'"));
+        Assert.Equal("p-a:-5,p-b:-3", await db.Scalar<string>(
+            "select string_agg(target_player_id || ':' || (effect_params ->> 'delta'), ',' order by target_player_id) from public.spell_casts where effect_kind = 'persistent_modifier_transfer'"));
+    }
+
+    // ------------------------------------------------------------------
     // last-drip.test.ts
     // ------------------------------------------------------------------
 

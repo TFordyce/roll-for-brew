@@ -34,7 +34,7 @@ public class CalamiTeaTests
     public void The_d4_comes_off_the_die_they_end_up_with(string kind, string effect, string inputs, int[] expected)
     {
         Calami("p-b");
-        _table.Play("A dice card", "p-b", kind, effect, "p-c", inputs);
+        _table.Play("A dice card", "p-b", kind, effect, kind == "roll_pair_transform" ? "p-c" : null, inputs);
         Assert.Equal(expected, Dice(Advance(_table.Snapshot([9, 6, 17]), new ScriptedDieRoller(3)).Decision));
     }
 

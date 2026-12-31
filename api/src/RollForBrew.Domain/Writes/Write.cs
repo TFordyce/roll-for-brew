@@ -18,5 +18,9 @@ public sealed record SetBrewerSource(Guid RoundId, string Source, Guid? CastId) 
 public sealed record RecordPendingReplay(Guid RoundId, Guid RoomId, string CasterId) : Write;
 public sealed record AdvanceTieLayer(Guid RoundId, IReadOnlyList<string> TiedPlayerIds) : Write;
 public sealed record EndEarlTitles(Guid RoundId, IReadOnlyList<Guid> EffectIds) : Write;
+/// <summary>A roll made again because a card that changed how it was rolled turned out to apply differently.</summary>
+public sealed record ReplaceRoll(Guid RoundId, string PlayerId, int Value, int? DiscardedValue) : Write;
+/// <summary>A lasting effect moves to another player, because its card was turned back.</summary>
+public sealed record RetargetActiveEffect(Guid EffectId, string TargetPlayerId) : Write;
 public sealed record SetRollValue(Guid RoundId, int Layer, string PlayerId, int Value) : Write;
 public sealed record SetCastRollTransform(Guid CastId, string RollTransformJson) : Write;

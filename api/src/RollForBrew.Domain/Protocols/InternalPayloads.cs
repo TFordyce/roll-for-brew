@@ -155,6 +155,9 @@ public sealed record DiceSpecParams(string Dice);
 
 public sealed record PairTransformInputs(IReadOnlyList<string> Pair);
 
+/// <summary>Players a flip or a swap for the whole table leaves out, because they turned it back.</summary>
+public sealed record SparedInputs(IReadOnlyList<string> Spared);
+
 public sealed record SourceModifierInputs(
     int SourceModifier,
     Guid? WardBlockedBy = null,

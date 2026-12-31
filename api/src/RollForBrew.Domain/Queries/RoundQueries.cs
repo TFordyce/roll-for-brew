@@ -47,7 +47,8 @@ public static class RoundQueries
     /// <summary>Whether a cast ends up cancelled. A counter cancels every row of the card it answers, and the row it
     /// named was only marked provisionally. A row negated for any other reason stays that way.</summary>
     internal static bool IsNegated(Guid castId, Guid cardInstanceId, bool negated, IReadOnlySet<Guid> negatedCards, IReadOnlyList<ClrRow> clr) =>
-        negatedCards.Contains(cardInstanceId) || (negated && clr.All(r => r.VictimCastId != castId));
+        negatedCards.Contains(cardInstanceId)
+        || (negated && clr.All(r => r.VictimCastId != castId || r.CounterKind != EffectKind.ContestedNegate.ToWire()));
 
     /// <summary>Whether Layer 0's Reaction Window has closed. A counter can itself be countered until it does.</summary>
     public static bool IsLayer0WindowClosed(RoundSnapshot s, Guid roundId) =>

@@ -71,6 +71,12 @@ public static class WritePersister
             on conflict (round_id) do nothing
             """, ct, ("round", w.RoundId), ("room", w.RoomId), ("caster", w.CasterId)),
         AdvanceTieLayer w => AdvanceTie(s, w, ct),
+        ReplaceRoll w => Run(s,
+            "update public.rolls set value = @value, discarded_value = @discarded where round_id = @round and layer = 0 and player_id = @player",
+            ct, ("round", w.RoundId), ("player", w.PlayerId), ("value", w.Value), ("discarded", w.DiscardedValue)),
+        RetargetActiveEffect w => Run(s,
+            "update public.spell_active_effects set target_player_id = @target where id = @id",
+            ct, ("id", w.EffectId), ("target", w.TargetPlayerId)),
         SetRollValue w => Run(s,
             "update public.rolls set value = @value where round_id = @round and layer = @layer and player_id = @player",
             ct, ("round", w.RoundId), ("layer", w.Layer), ("player", w.PlayerId), ("value", w.Value)),

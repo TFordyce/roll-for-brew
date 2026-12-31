@@ -92,7 +92,7 @@ internal sealed class Phase3RollInputs : EvalPhase
             }
 
             var rows = RowsFor(ctx, pid).ToList();
-            foreach (var row in rows.Where(r => r.Cast.EffectKind != EffectKind.PerRoundDiceTick.ToWire()))
+            foreach (var row in rows.Where(r => r.Cast.EffectKind != EffectKind.PerRoundDiceTick.ToWire() && !IsOwnDieCopy(r)))
             {
                 var rt = row.Transform;
                 var p = row.Player;
@@ -120,6 +120,15 @@ internal sealed class Phase3RollInputs : EvalPhase
                 ctx.Emit(kind, Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(after), extras);
             }
 
+            // A copy resolves right after everything it could have copied, on the die its player has by then.
+            foreach (var row in rows.Where(r => IsOwnDieCopy(r) && !r.Cast.Negated).OrderBy(r => r.Cast.Seq))
+            {
+                var before = running ?? roller.Roll;
+                var kind = row.Cast.EffectKind!;
+                running = kind is "fixed_roll" or "forced_reroll" ? row.Player.After : OnOwnDie(kind, before, [.. (row.Transform.Dice ?? []).Skip(1)]);
+                ctx.Emit(kind, Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(running));
+            }
+
             if (ctx.HasCounters)
             {
                 foreach (var bf in ctx.ClrRows.Where(r => r.CounterBackfired && r.CounterCaster == pid).OrderBy(r => r.CounterSeq))
@@ -130,16 +139,8 @@ internal sealed class Phase3RollInputs : EvalPhase
                     if (backfire?.Transforms is null) continue;
                     foreach (var t in backfire.Transforms.OrderBy(t => t.Order))
                     {
-                        decimal Die(int k) => t.ExtraDice is not null && k < t.ExtraDice.Count ? t.ExtraDice[k] : 0;
                         var before = running ?? roller.Roll;
-                        var after = t.Kind switch
-                        {
-                            "disadvantage" => Math.Min(before, Math.Min(Die(0), Die(1))),
-                            "advantage" => Math.Max(before, Math.Max(Die(0), Die(1))),
-                            "forced_reroll" => Die(0),
-                            "roll_flip" => 21 - before,
-                            _ => before,
-                        };
+                        var after = OnOwnDie(t.Kind, before, t.ExtraDice ?? []);
                         running = after;
                         ctx.Emit(t.Kind ?? "unknown", new SourceCast(counter.Id, null, card.Name, counter.CasterId), pid,
                             TraceValue.Roll(before), TraceValue.Roll(after), ("backfire", true));
@@ -162,6 +163,19 @@ internal sealed class Phase3RollInputs : EvalPhase
             if (running is { } r) roller.Roll = (int)Math.Round(r, MidpointRounding.AwayFromZero);
         }
     }
+
+    /// <summary>A copied dice card that only touches the copier's own die. Its dice were rolled when the copy was played.</summary>
+    private static bool IsOwnDieCopy(Row row) =>
+        row.Cast.CastInputs.Flag("is_copy") && row.Cast.EffectKind != EffectKind.RollPairTransform.ToWire();
+
+    private static decimal OnOwnDie(string? kind, decimal before, IReadOnlyList<int> dice) => kind switch
+    {
+        "disadvantage" when dice.Count > 0 => Math.Min(before, dice.Min()),
+        "advantage" when dice.Count > 0 => Math.Max(before, dice.Max()),
+        "forced_reroll" when dice.Count > 0 => dice[0],
+        "roll_flip" => 21 - before,
+        _ => before,
+    };
 
     /// <summary>The Swap Roll-offs (#707) that picked this player.</summary>
     private static (string, object?)[] SwapRolloffExtras(EvalContext ctx, Row row)
