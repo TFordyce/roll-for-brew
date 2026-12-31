@@ -24,6 +24,14 @@ public class RollRankingTests
         Assert.Equal(lowest, RollRanking.Lowest(Entries(rolls, modifiers)));
     }
 
+    [Theory]
+    [InlineData(new[] { 4, 9, 11 }, new[] { 0, 6, 0 }, new[] { "p-c" })] // 11 beats 9 +6 to second-lowest.
+    [InlineData(new[] { 4, 9, 11 }, new[] { 0, 2, 0 }, new[] { "p-b", "p-c" })]
+    [InlineData(new[] { 1, 1, 9 }, new[] { 0, 5, 0 }, new[] { "p-a", "p-b" })]
+    [InlineData(new[] { 4 }, new[] { 0 }, new string[0])]
+    public void Second_lowest_ranks_the_same_way(int[] rolls, int[] modifiers, string[] second) =>
+        Assert.Equal(second, RollRanking.SecondLowest(Entries(rolls, modifiers)));
+
     [Fact]
     public void A_die_reduced_to_1_is_not_a_natural_1() =>
         Assert.Equal(["p-b"], RollRanking.Lowest([new("p-a", 1, 5, DiceReduced: true), new("p-b", 2, 0)]));

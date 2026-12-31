@@ -206,6 +206,17 @@ public class TeaMakerRolloffTests
     }
 
     [Fact]
+    public void Loose_Leaf_rolls_off_against_the_second_lowest_total_on_bare_dice()
+    {
+        var (s, d) = Advance(Snapshot([4, 9, 11], [0, 6, 0], Cast("Loose Leaf", "named_tea_maker_rolloff", "{}", 1, "p-a", "p-a")));
+        Assert.Equal(["p-a", "p-c"], d.Result.TiedPlayerIds);
+
+        (_, d) = Roll(s, ("p-a", 12), ("p-c", 7));
+
+        Assert.Equal("p-c", d.Result.BrewerId);
+    }
+
+    [Fact]
     public void A_swap_roll_off_then_a_tea_maker_roll_off_swaps_the_dice_only_once()
     {
         var s = Snapshot([3, 17, 17, 17], null, Cast("Dunkin Disaster", "roll_swap", "{}", 1), Override(Topsy, 2));

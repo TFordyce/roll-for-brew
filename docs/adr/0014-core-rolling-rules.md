@@ -24,4 +24,4 @@ The base rules lived only in #5 and #6, so cards ranked rolls in their own ways:
 ## Consequences
 
 - Rounds already played are not re-decided. They keep the modifiers stored with their rolls, and the recap still shows them.
-- Topsy-Tea uses `RollRanking`. The other cards that name a highest or lowest roller still have to move onto it (#715, #716, #717, #718).
+- Topsy-Tea and Loose Leaf use `RollRanking`. The other cards that name a highest or lowest roller still have to move onto it (#715, #716, #717, #718).

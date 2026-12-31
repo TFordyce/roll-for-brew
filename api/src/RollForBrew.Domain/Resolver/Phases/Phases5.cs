@@ -266,19 +266,9 @@ internal sealed class Phase5TeaMaker : EvalPhase
             {
                 var lineup = ctx.Rollers.Where(r => r.PlayerId == brewer || Candidate(r.PlayerId)).ToList();
                 var minLineup = ctx.HasRoller(brewer) ? 3 : 2;
-                List<string>? opponents = null;
-                if (lineup.Count >= minLineup)
-                {
-                    var ordered = lineup.OrderBy(r => r.Roll).ThenBy(r => r.ComposedModifier).ToList();
-                    if (ordered.Count >= 2)
-                    {
-                        var second = ordered[1];
-                        var found = ordered.Where(r => r.PlayerId != brewer
-                                && r.Roll == second.Roll && r.ComposedModifier == second.ComposedModifier)
-                            .Select(r => r.PlayerId).OrderBy(p => p, StringComparer.Ordinal).ToList();
-                        opponents = found.Count > 0 ? found : null;
-                    }
-                }
+                List<string>? opponents = lineup.Count < minLineup ? null
+                    : [.. RollRanking.SecondLowest(Entries(lineup)).Where(p => p != brewer)];
+                if (opponents is []) opponents = null;
 
                 ctx.Emit("named_tea_maker_rolloff", new SourceCast(rolloffCast.Id, null, rolloffCard.Name, rolloffCast.CasterId), brewer,
                     TraceValue.Status("brewer"), TraceValue.Status(opponents is not null ? "rolloff" : "no effect"),

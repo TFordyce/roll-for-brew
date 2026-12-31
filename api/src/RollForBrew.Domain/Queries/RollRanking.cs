@@ -11,6 +11,10 @@ public static class RollRanking
 
     public static List<string> Lowest(IReadOnlyList<RollEntry> entries) => At(entries, entries.Select(Rank).DefaultIfEmpty().Min());
 
+    /// <summary>Whoever is second in line for lowest: the lowest too, when more than one player shares it.</summary>
+    public static List<string> SecondLowest(IReadOnlyList<RollEntry> entries) =>
+        entries.Count < 2 ? [] : At(entries, entries.Select(Rank).Order().ElementAt(1));
+
     private static List<string> At(IReadOnlyList<RollEntry> entries, (int, decimal) rank) =>
         [.. entries.Where(e => Rank(e) == rank).Select(e => e.PlayerId).Order(StringComparer.Ordinal)];
 
