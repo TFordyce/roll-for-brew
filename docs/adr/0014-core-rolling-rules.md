@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed, 2026-12-31 ([#718](https://github.com/TFordyce/roll-for-brew/issues/718)). Replaces the parts of [#5](https://github.com/TFordyce/roll-for-brew/issues/5) and [#6](https://github.com/TFordyce/roll-for-brew/issues/6) named below.
+accepted, 2026-12-31 ([#718](https://github.com/TFordyce/roll-for-brew/issues/718)). Replaces the parts of [#5](https://github.com/TFordyce/roll-for-brew/issues/5) and [#6](https://github.com/TFordyce/roll-for-brew/issues/6) named below.
 
 ## Context
 
