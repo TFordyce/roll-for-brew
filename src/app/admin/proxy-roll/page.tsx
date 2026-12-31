@@ -39,15 +39,15 @@ export default async function AdminProxyRollPage() {
         <CardFrame title="Enter a roll on someone's behalf">
           {!activeRound ? (
             <p className="font-body text-sm text-parchment-dim">
-              No round is currently in progress in today's room.
+              No round is currently in progress in today&apos;s room.
             </p>
           ) : hasAnyRolls ? (
             <p className="font-body text-sm text-parchment-dim">
-              Today's round has already started rolling — a Proxy Roll can no longer join it.
+              Today&apos;s round has already started rolling — a Proxy Roll can no longer join it.
             </p>
           ) : absentPlayers.length === 0 ? (
             <p className="font-body text-sm text-parchment-dim">
-              Every real player is already present in today's room.
+              Every real player is already present in today&apos;s room.
             </p>
           ) : (
             <ProxyRollForm roundId={activeRound.id} absentPlayers={absentPlayers} />

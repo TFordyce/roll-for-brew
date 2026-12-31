@@ -18,13 +18,14 @@
 
 import type { Roster } from "./framework";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- captured database rows, read as untyped JSON
 type Row = Record<string, any>;
 
 export type InputFixture = {
   scenario: string;
   roster: Record<string, string>;
   as_of_round_id: string;
-  snapshot: Record<string, any>;
+  snapshot: Row;
   /** Oracle: ids SQL `_rr_active_effects_as_of(room, round)` returned for the seeded round. */
   expected: { live_effect_ids: string[] };
 };
@@ -39,7 +40,7 @@ function instant(ts: string): [number, number] {
   return [ms / 1000, Number((m[3] ?? "").padEnd(6, "0").slice(0, 6) || 0)];
 }
 
-const cmp = (a: any, b: any) => (a < b ? -1 : a > b ? 1 : 0);
+const cmp = (a: Row[string], b: Row[string]) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Pure and deterministic: capture -> stable, byte-reproducible fixture. */
 export function normaliseInput(name: string, roundId: string, raw: Row, live: string[], roster: Roster): InputFixture {
@@ -110,7 +111,7 @@ export function normaliseInput(name: string, roundId: string, raw: Row, live: st
 
   const fixture: InputFixture = {
     scenario: name,
-    roster: Object.fromEntries(Object.entries(roster).map(([id, label]) => [`p-${label}`, label]).sort(([a], [b]) => cmp(a, b))),
+    roster: Object.fromEntries(Object.values(roster).map((label) => [`p-${label}`, label]).sort(([a], [b]) => cmp(a, b))),
     as_of_round_id: swap(doc.roundId),
     snapshot: JSON.parse(swap(JSON.stringify(s))),
     expected: { live_effect_ids: doc.live.map(swap).sort() },

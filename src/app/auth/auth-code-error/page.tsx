@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function AuthCodeErrorPage() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center">
@@ -7,9 +9,9 @@ export default function AuthCodeErrorPage() {
         Roll for Brew whitelist. If you think you should have access, ask
         whoever maintains the whitelist to add you.
       </p>
-      <a href="/login" className="text-sm underline">
+      <Link href="/login" className="text-sm underline">
         Back to login
-      </a>
+      </Link>
     </main>
   );
 }

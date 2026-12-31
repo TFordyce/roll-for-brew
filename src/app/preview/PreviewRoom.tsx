@@ -30,7 +30,7 @@ export function PreviewRoom() {
             {populated ? (
               MOCK_ROSTER.map((entry) => <PlayerTile key={entry.email} {...entry} />)
             ) : (
-              <p className="col-span-full text-sm text-parchment-dim">No one's here yet.</p>
+              <p className="col-span-full text-sm text-parchment-dim">No one&apos;s here yet.</p>
             )}
           </div>
 

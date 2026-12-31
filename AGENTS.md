@@ -9,7 +9,7 @@
 
 ## Repo-specific checks & gotchas
 
-- **TypeScript verification**: Run `npm run typecheck`, `npm test`, and `npm run verify:migrations`. (`npm run lint` is currently broken because ESLint 9 has no `eslint.config.*`; CI omits it.)
+- **TypeScript verification**: Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run verify:migrations`.
 - **Schema changes are EF migrations**: EF Core authors all DDL (ADR 0012, #569). A new `supabase/migrations` file must be scripted by `npm run ef:script` (`-- ef-scripted` header), and CI rejects anything else. See [docs/port/ef-migrations.md](docs/port/ef-migrations.md). Never hand-edit the scaffold in `api/src/RollForBrew.Api/Data/Schema/`.
 - **SQL functions are EF migrations too**: `db/sql` is gone (#664). A change to a surviving function is a full `create or replace function` in an EF migration's `migrationBuilder.Sql(...)`. New rules logic belongs in C#, not SQL.
 - **C# API & OpenAPI contract**: Changes under `api/` must build, pass `dotnet test api/RollForBrew.sln -c Release`, and stay in sync with `api/openapi/RollForBrew.Api.json` and `src/lib/api/schema.d.ts` via `npm run gen:api`. Use the `api-contract` skill when changing the API or flagged TS wrappers.
