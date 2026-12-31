@@ -22,12 +22,6 @@ public static partial class SnapshotPatcher
                     rp => rp with { Modifier = rp.Modifier + w.Delta });
                 return true;
 
-            case ResetRoomModifiers w:
-                SnapshotPatchState.UpdateEach(state.RoomPlayers(),
-                    rp => rp.RoomId == w.RoomId,
-                    rp => rp with { Modifier = 0 });
-                return true;
-
             case EnsureRoomPlayer w:
             {
                 var list = state.RoomPlayers();

@@ -140,7 +140,7 @@ public static class ReactionCasting
         const string fn = "cast_reaction_spell_card";
         if (amount is null)
             throw Refusals.SpendAmountRequired.Exception($"{fn}: Tea-tally Spent requires a spend amount");
-        var mod = RoundQueries.DayModifier(s, roundId, player);
+        var mod = RoundModifiers.ForTheDay(s, roundId, player);
         if (mod <= 0)
             throw Refusals.NoModifierToSpend.Exception($"{fn}: caster has no modifier to spend");
         var spend = Math.Min(Math.Max(amount.Value, 0), mod);

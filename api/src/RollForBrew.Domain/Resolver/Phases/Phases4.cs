@@ -26,6 +26,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         changes.AddRange(LastingModifiers(ctx, steps));
         changes.AddRange(Backfires(ctx, steps));
         changes.AddRange(Transfers(ctx, steps));
+        changes.AddRange(Resets(ctx, steps));
         changes.AddRange(HighestModifierPicks(ctx));
         changes.AddRange(BrokenBiscuits(ctx, steps));
         changes.AddRange(TiedModifierSwaps(ctx, steps));
@@ -49,7 +50,7 @@ internal sealed class Phase4aModifiers : EvalPhase
             if (ctx.CardOfCast(c) is not { DurationRounds: null } card) continue;
             var target = ctx.RedirectMap.TryGetValue(c.Id, out var redirected) ? redirected : c.TargetPlayerId;
             var dice = c.CastInputs.Has("dice_roll") ? c.CastInputs.Dec("dice_roll") ?? 0 : 0;
-            var playedAt = PlayedAt(ctx, c);
+            var playedAt = Rules.PlayedAt(ctx, c);
             yield return new Change(playedAt, c.CastAt, () => Apply(ctx, steps,
                 Effect(playedAt, c.EffectKind!, c.EffectParams, dice, target, c.Id, null, card.Name, c.CasterId) with
                 {
@@ -61,7 +62,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         foreach (var c in ctx.Casts.Where(c => c.TargetPending && !c.Negated && EffectKinds.IsModifier(c.EffectKind)
                      && c.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS"))
         {
-            if (ctx.CardOfCast(c) is not { } card || ctx.Casts.Any(r => !r.TargetPending && PlaceholderOf(ctx, r)?.Id == c.Id)) continue;
+            if (ctx.CardOfCast(c) is not { } card || ctx.Casts.Any(r => !r.TargetPending && Rules.PlaceholderOf(ctx, r)?.Id == c.Id)) continue;
             foreach (var p in ctx.S.RoundParticipants.Where(p => p.RoundId == ctx.RoundId && (c.TargetRole == "TABLE" || p.PlayerId != c.CasterId)))
                 yield return new Change(c.Seq, c.CastAt, () => Apply(ctx, steps,
                     Effect(c.Seq, c.EffectKind!, c.EffectParams, 0, p.PlayerId, c.Id, null, card.Name, c.CasterId)));
@@ -73,7 +74,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         foreach (var e in ctx.LiveEffects.Where(e => EffectKinds.IsModifier(e.EffectKind)))
         {
             if (ctx.Card(e.CardId) is not { } card) continue;
-            var playedAt = SourcePlayedAt(ctx, e.SourceCastId);
+            var playedAt = Rules.SourcePlayedAt(ctx, e.SourceCastId);
             yield return new Change(playedAt, e.CreatedAt, () => Apply(ctx, steps,
                 Effect(playedAt, e.EffectKind, e.EffectParams, 0, e.TargetPlayerId, null, e.Id, card.Name, e.CasterId)));
         }
@@ -111,7 +112,7 @@ internal sealed class Phase4aModifiers : EvalPhase
             if (ctx.CardOfCast(c) is not { } card) continue;
             var isTick = c.CastInputs.Flag("bitter_leech_tick");
             if (!isTick && transfers.Any(first => first.Id == c.SourceCastId)) continue; // The other half of a swap.
-            var playedAt = isTick ? SourcePlayedAt(ctx, c.SourceCastId!.Value) : PlayedAt(ctx, c);
+            var playedAt = isTick ? Rules.SourcePlayedAt(ctx, c.SourceCastId!.Value) : Rules.PlayedAt(ctx, c);
             var other = isTick ? null : transfers.FirstOrDefault(x => x.SourceCastId == c.Id);
 
             yield return new Change(playedAt, c.CastAt, () =>
@@ -130,10 +131,61 @@ internal sealed class Phase4aModifiers : EvalPhase
         }
     }
 
+    /// <summary>Kettle Crash, and Wild Brew Surge's 1 (#723): everyone in the room goes to 0 for good, as a rest-of-day
+    /// change each, unless their modifier is protected.</summary>
+    private static IEnumerable<Change> Resets(EvalContext ctx, Dictionary<string, List<Action>> steps)
+    {
+        foreach (var c in ctx.Casts.Where(c => c.EffectKind == EffectKind.ResetPersistentModifier.ToWire() && !c.Negated).ToList())
+        {
+            if (ctx.CardOfCast(c) is not { } card) continue;
+            var playedAt = Rules.PlayedAt(ctx, c);
+            yield return new Change(playedAt, c.CastAt, () =>
+            {
+                foreach (var player in ctx.Modifiers.Keys.Order(StringComparer.Ordinal).ToList())
+                {
+                    var (now, day) = (ctx.Modifiers[player], Rules.DayModifier(ctx, player, playedAt));
+                    var ward = Rules.WardHit(ctx, player, "modifier", Rules.Polarity(now, 0), playedAt)
+                        ?? Rules.WardHit(ctx, player, "modifier", Rules.Polarity(day, 0), playedAt);
+                    if (ward is not null)
+                    {
+                        Warded(ctx, steps, c, card.Name, ward, player, now, 0);
+                        continue;
+                    }
+                    if (now == 0 && day == 0) continue;
+                    Move(ctx, steps, Lasting(ctx, c, card.Name, player, -day, playedAt), 0);
+                }
+            });
+        }
+    }
+
+    /// <summary>Writes a rest-of-day change worked out here rather than when the card was played.</summary>
+    private static ModEffect Lasting(EvalContext ctx, WorkingCast source, string cardName, string player, decimal delta, long playedAt)
+    {
+        var row = ctx.AddCast(seq => new WorkingCast
+        {
+            Id = Ids.Deterministic($"rfb-lasting:{ctx.RoundId}:{source.Id}:{player}:{ctx.Gen}"),
+            RoundId = ctx.RoundId, CasterId = source.CasterId, CardInstanceId = source.CardInstanceId, TargetPlayerId = player,
+            EffectKind = EffectKind.PersistentModifierTransfer.ToWire(),
+            EffectParams = DomainJson.ToElement(new DeltaModifierParams((int)delta)),
+            CastAt = ctx.S.DbNow, Seq = seq, SourceCastId = source.Id, Generation = ctx.Gen, Synthesized = true,
+            CastInputs = DomainJson.ToElement(new PlayedAtInputs(playedAt)),
+        });
+        return new ModEffect(playedAt, row.EffectKind!, row.Id, null, cardName, source.CasterId, player);
+    }
+
+    private static void Warded(
+        EvalContext ctx, Dictionary<string, List<Action>> steps, WorkingCast c, string cardName, WardHit ward, string player, decimal before, decimal after)
+    {
+        if (!steps.TryGetValue(player, out var mine)) return;
+        mine.Add(() => ctx.Emit("warded", new SourceCast(c.Id, null, cardName, c.CasterId), player, TraceValue.Modifier(before), TraceValue.Modifier(before),
+            ("blocked_cast_id", c.Id), ("ward_cast_id", ward.CastId), ("ward_card_name", ward.CardName),
+            ("target", player), ("would_be_before", before), ("would_be_after", after), ("outcome", "blocked")));
+    }
+
     /// <summary>Drip Tray goes by the modifiers players have when it's played.</summary>
     private static IEnumerable<Change> HighestModifierPicks(EvalContext ctx) =>
         ctx.Casts.Where(c => c.EffectKind == EffectKind.TeaMakerOverride.ToWire() && c.EffectParams.Text("mode") == "highest_modifier")
-            .Select(c => new Change(PlayedAt(ctx, c), c.CastAt, () => ctx.ModifiersWhenPlayed[c.Id] = new Dictionary<string, decimal>(ctx.Modifiers)));
+            .Select(c => new Change(Rules.PlayedAt(ctx, c), c.CastAt, () => ctx.ModifiersWhenPlayed[c.Id] = new Dictionary<string, decimal>(ctx.Modifiers)));
 
     /// <summary>Broken Biscuit (#716): the lowest roller adds the highest modifier on the table to their own.</summary>
     private static IEnumerable<Change> BrokenBiscuits(EvalContext ctx, Dictionary<string, List<Action>> steps)
@@ -141,7 +193,7 @@ internal sealed class Phase4aModifiers : EvalPhase
         foreach (var c in ctx.Casts.Where(c => c.EffectKind == EffectKind.LowestGainsHighestModifier.ToWire() && !c.Negated))
         {
             if (ctx.CardOfCast(c) is not { } card) continue;
-            var playedAt = PlayedAt(ctx, c);
+            var playedAt = Rules.PlayedAt(ctx, c);
             yield return new Change(playedAt, c.CastAt, () =>
             {
                 if (ctx.Rollers.Count == 0) return;
@@ -168,45 +220,22 @@ internal sealed class Phase4aModifiers : EvalPhase
                 if (Rules.RollOff(ctx, c, OverridePick.SwapHighest, Playing(highest)) is not { } from) return;
                 if (Rules.RollOff(ctx, c, OverridePick.SwapLowest, Playing(lowest), lowestDecides: false) is not { } to) return;
 
-                var (fromDay, toDay) = (DayModifier(ctx, from, c.Seq), DayModifier(ctx, to, c.Seq));
+                var (fromDay, toDay) = (Rules.DayModifier(ctx, from, c.Seq), Rules.DayModifier(ctx, to, c.Seq));
                 var ward = Rules.WardHit(ctx, from, "modifier", Rules.Polarity(fromDay, toDay), c.Seq) is { } a ? (a, from, fromDay, toDay)
                     : Rules.WardHit(ctx, to, "modifier", Rules.Polarity(toDay, fromDay), c.Seq) is { } b ? (b, to, toDay, fromDay)
                     : ((WardHit Hit, string Player, decimal Before, decimal After)?)null;
                 if (ward is { } w)
                 {
-                    if (steps.TryGetValue(w.Player, out var theirs))
-                        theirs.Add(() => ctx.Emit("warded", new SourceCast(c.Id, null, card.Name, c.CasterId), w.Player, TraceValue.Modifier(w.Before), TraceValue.Modifier(w.Before),
-                            ("blocked_cast_id", c.Id), ("ward_cast_id", w.Hit.CastId), ("ward_card_name", w.Hit.CardName),
-                            ("target", w.Player), ("would_be_before", w.Before), ("would_be_after", w.After), ("outcome", "blocked")));
+                    Warded(ctx, steps, c, card.Name, w.Hit, w.Player, w.Before, w.After);
                     return;
                 }
 
                 var (had, gets) = (ctx.Modifiers[from], ctx.Modifiers[to]);
-                Swapped(from, toDay - fromDay, gets, OverridePick.SwapHighest);
-                Swapped(to, fromDay - toDay, had, OverridePick.SwapLowest);
-
-                void Swapped(string player, decimal dayDelta, decimal now, OverridePick pick)
-                {
-                    var row = ctx.AddCast(seq => new WorkingCast
-                    {
-                        Id = Ids.Deterministic($"rfb-tied-swap:{ctx.RoundId}:{c.Id}:{player}:{ctx.Gen}"),
-                        RoundId = ctx.RoundId, CasterId = c.CasterId, CardInstanceId = c.CardInstanceId, TargetPlayerId = player,
-                        EffectKind = EffectKind.PersistentModifierTransfer.ToWire(),
-                        EffectParams = DomainJson.ToElement(new DeltaModifierParams((int)dayDelta)),
-                        CastAt = ctx.S.DbNow, Seq = seq, SourceCastId = c.Id, Generation = ctx.Gen, Synthesized = true,
-                    });
-                    Move(ctx, steps, new ModEffect(c.Seq, row.EffectKind!, row.Id, null, card.Name, c.CasterId, player,
-                        Extras: Rules.RolloffExtras(ctx, c, pick)), now);
-                }
+                Move(ctx, steps, Lasting(ctx, c, card.Name, from, toDay - fromDay, c.Seq) with { Extras = Rules.RolloffExtras(ctx, c, OverridePick.SwapHighest) }, gets);
+                Move(ctx, steps, Lasting(ctx, c, card.Name, to, fromDay - toDay, c.Seq) with { Extras = Rules.RolloffExtras(ctx, c, OverridePick.SwapLowest) }, had);
             });
         }
     }
-
-    /// <summary>A player's rest-of-day modifier as a card played at <paramref name="seq"/> found it.</summary>
-    private static decimal DayModifier(EvalContext ctx, string player, long seq) =>
-        (ctx.S.RoomPlayers.FirstOrDefault(rp => rp.RoomId == ctx.RoomId && rp.PlayerId == player)?.Modifier ?? 0)
-        + ctx.Casts.Where(c => c.Seq < seq && c.TargetPlayerId == player && !c.Negated && EffectKinds.IsPersistentTransfer(c.EffectKind))
-            .Sum(c => c.EffectParams.Dec("delta") ?? 0);
 
     /// <summary>A pick that Cloud of Cream's holders sit out, unless it covers everyone.</summary>
     private static List<string> NotSkipped(EvalContext ctx, Func<List<RollerState>, List<string>> pick)
@@ -259,20 +288,6 @@ internal sealed class Phase4aModifiers : EvalPhase
     }
 
     private static SourceCast Source(ModEffect el) => new(el.CastId, el.ActiveEffectId, el.CardName, el.CasterPlayerId);
-
-    /// <summary>When the card behind a cast row was played. A table card's rows are only written once the round
-    /// closes, and a copy's once it resolves.</summary>
-    private static long PlayedAt(EvalContext ctx, WorkingCast c) =>
-        c.CastInputs.Flag("is_copy") && c.SourceCastId is { } copier && ctx.AllCasts.TryGetValue(copier, out var invocation) ? invocation.Seq
-        : PlaceholderOf(ctx, c)?.Seq ?? c.Seq;
-
-    private static SpellCastRow? PlaceholderOf(EvalContext ctx, WorkingCast c) =>
-        ctx.S.SpellCasts.Where(p => p.RoundId == ctx.RoundId && p.TargetPending && p.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS"
-                && p.CardInstanceId == c.CardInstanceId && p.CasterId == c.CasterId && p.EffectKind == c.EffectKind && p.Seq < c.Seq)
-            .MaxBy(p => p.Seq);
-
-    private static long? SourcePlayedAt(EvalContext ctx, Guid sourceCastId) =>
-        ctx.AllCasts.TryGetValue(sourceCastId, out var src) && src.RoundId == ctx.RoundId ? PlayedAt(ctx, src) : null;
 }
 
 internal sealed class Phase4bPreBitterLeech : EvalPhase
