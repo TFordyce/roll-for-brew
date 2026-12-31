@@ -91,7 +91,8 @@ internal sealed class Phase3RollInputs : EvalPhase
                 }
             }
 
-            foreach (var row in RowsFor(ctx, pid))
+            var rows = RowsFor(ctx, pid).ToList();
+            foreach (var row in rows.Where(r => r.Cast.EffectKind != EffectKind.PerRoundDiceTick.ToWire()))
             {
                 var rt = row.Transform;
                 var p = row.Player;
@@ -106,18 +107,6 @@ internal sealed class Phase3RollInputs : EvalPhase
                     continue;
                 }
                 if (row.Cast.Negated) { running ??= p.Before; continue; }
-
-                if (row.Cast.EffectKind == EffectKind.PerRoundDiceTick.ToWire())
-                {
-                    var tb = running ?? roller.Roll;
-                    var sign = (decimal)(rt.Sign ?? -1);
-                    var ta = Math.Max(1, tb + sign * (rt.Rolled ?? 0));
-                    running = ta;
-                    if (ta < tb) roller.DiceReduced = true;
-                    ctx.Emit("dice_tick", Src(row.Cast, row.CardName), pid, TraceValue.Roll(tb), TraceValue.Roll(ta),
-                        ("die", rt.Die), ("rolled", (decimal?)rt.Rolled), ("sign", sign));
-                    continue;
-                }
 
                 before = running ?? p.Before;
                 after = p.After;
@@ -156,6 +145,18 @@ internal sealed class Phase3RollInputs : EvalPhase
                             TraceValue.Roll(before), TraceValue.Roll(after), ("backfire", true));
                     }
                 }
+            }
+
+            // Calami-Tea's d4 comes off the die the player ends up with (#724).
+            foreach (var row in rows.Where(r => r.Cast.EffectKind == EffectKind.PerRoundDiceTick.ToWire() && !r.Cast.Negated))
+            {
+                var before = running ?? roller.Roll;
+                var sign = (decimal)(row.Transform.Sign ?? -1);
+                var after = Math.Max(1, before + sign * (row.Transform.Rolled ?? 0));
+                running = after;
+                if (after < before) roller.DiceReduced = true;
+                ctx.Emit("dice_tick", Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(after),
+                    ("die", row.Transform.Die), ("rolled", (decimal?)row.Transform.Rolled), ("sign", sign));
             }
 
             if (running is { } r) roller.Roll = (int)Math.Round(r, MidpointRounding.AwayFromZero);

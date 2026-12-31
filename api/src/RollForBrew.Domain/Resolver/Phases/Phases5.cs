@@ -76,7 +76,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
 
             foreach (var c in ctx.Casts
                          .Where(c => c.EffectKind == EffectKind.TeaMakerOverride.ToWire()
-                             && (!c.Negated || (c.CastInputs.Has("revolt_pick_abandoned") && !ctx.HasCounters)))
+                             && (!c.Negated || (c.CastInputs.Has("revolt_pick_abandoned") && !ctx.NegatedGroups.Contains(c.CardInstanceId))))
                          .OrderByDescending(c => c.CastAt).ThenByDescending(c => c.Seq))
             {
                 if (ctx.CardOfCast(c) is not { } card) continue;

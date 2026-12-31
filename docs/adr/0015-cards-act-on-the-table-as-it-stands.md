@@ -20,13 +20,16 @@ A card does what its text says, using the modifiers and dice players have when i
 6. **Inscribed Saucer** names whoever's own die last landed on the number (#725). A reroll counts. A die they were given by a flip, swap or link doesn't, nor a roll a card fixed. If several players rolled it, they roll off and the lowest makes tea.
 7. **Wild Brew Surge's 5** picks its highest and lowest modifiers when it's played, and ties roll off once everyone has rolled (#725). Whoever rolls higher comes out ahead at both ends: the lower roll loses the highest modifier, and the higher roll is given it.
 8. **Kettle Crash** (and Wild Brew Surge's 1) resolves with the round, not as soon as it's played (#723). Everyone in the room goes to 0 for the day, as a rest-of-day change each. A cancelled one changes nothing, and Bag for Life and Eternal Steep protect against it.
-9. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
+9. **Calami-Tea's d4** comes off the die the player ends up with, after any reroll, flip, swap or link (#724).
+10. **Cancelling a card cancels all of it**, for everyone it was played on (#724).
+11. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
 
 ## How
 
 - `Phase4aModifiers` is the one place that works out a modifier. It applies every change in order of the source cast's `seq`. A table card's rows are written when the round closes, so they take the `seq` of the row written when it was played.
 - `RoundModifiers` runs the same pass, for this round or for the day, part-way through a round, for a card that needs the answer when it's played.
 - A tie for a card's pick is held as a Tea-Maker Roll-off, whichever card it is. The round stops at the first one it meets and resolves again from Layer 0 once it's rolled. Calami-Tea's d4 is stored at the first stop, so it isn't rolled again. A Revolt Pick stops the round the same way, and the dice are not transformed twice.
+- `CastLog.Settle` works out which cards were cancelled when the window closes, before any dice move. Until then only the row a reaction named is marked, and that can still be overturned.
 - Bitter Leech's ticks are now written before that phase, not after.
 
 ## Consequences
