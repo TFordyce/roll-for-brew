@@ -63,6 +63,9 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             return AsDecision(Finalize(s, round, dice));
         }
 
+        // A pick is all that was left to do: this Layer's rolls were revealed when it was asked for.
+        if (RoundQueries.HasStoppedForRevoltPick(s, round.Id)) return AsDecision(Finalize(s, round, dice));
+
         // The first call to find this Layer complete reveals its raw rolls, before any transform.
         var layerRolls = new LayerRollsDto(layer, RollsOf(s, round.Id, layer));
 
@@ -132,8 +135,9 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         // A Swap or Tea-Maker Roll-off only settles a card's pick, so the round then resolves as its Layer 0.
         var resolving = CardRolloffs.IsAt(s, round.Id, layer) ? 0 : layer;
 
-        // A debt round has no rolls to transform, and a Tea-Maker Roll-off comes after they were transformed.
-        var shim = debt || TeaMakerRolloffs.At(s, round.Id, layer) is not null ? new RollShim.Result(s, []) : RollShim.Apply(s, round, resolving, dice);
+        // A debt round has no rolls to transform. A Tea-Maker Roll-off and a Revolt Pick come after they were transformed.
+        var transformed = TeaMakerRolloffs.At(s, round.Id, layer) is not null || RoundQueries.HasStoppedForRevoltPick(s, round.Id);
+        var shim = debt || transformed ? new RollShim.Result(s, []) : RollShim.Apply(s, round, resolving, dice);
         if (shim.RolloffPlayerIds is { } rollingOff)
             return Tie(shim.Writes, round.Id, layer + 1, rollingOff, rolloff: true);
 
@@ -149,6 +153,9 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
 
         var writes = new List<Write>(shimWrites);
         writes.AddRange(Committer.Commit(resolution));
+
+        if (resolution.PendingPick is not null)
+            return new Finalized(writes, [new RoomEvent("room-changed", [])], Noop("revolt_pick_pending"));
 
         if (resolution.Outcome == "brewer")
         {

@@ -129,12 +129,15 @@ public class SpellDiceTests
             J("""{"mode": "chosen", "picker": "lowest_roller"}"""), null, Now, null, negated, 1, "TABLE", J(inputs),
             null, null, null, 0, null);
 
+    /// <summary>What the round stamps on the card once the dice are final.</summary>
+    private const string PickerB = """{"revolt_picker": "p-b", "revolt_pick_since": "2026-01-01T09:00:00Z"}""";
+
     [Fact]
-    public void The_lowest_roller_picks_and_the_pick_fills_every_outstanding_Revolt()
+    public void The_picker_picks_and_the_pick_fills_every_outstanding_Revolt()
     {
-        var one = RevoltCast();
-        var two = RevoltCast();
-        var abandoned = RevoltCast("""{"revolt_pick_abandoned": true}""");
+        var one = RevoltCast(PickerB);
+        var two = RevoltCast(PickerB);
+        var abandoned = RevoltCast("""{"revolt_picker": "p-b", "revolt_pick_abandoned": true}""");
         var negated = RevoltCast(negated: true);
         var picked = RevoltCast(target: "p-a");
         var s = Snapshot(casts: [one, two, abandoned, negated, picked], rolls: AllRolled());
@@ -148,29 +151,21 @@ public class SpellDiceTests
     }
 
     [Fact]
-    public void A_tied_lowest_roll_goes_to_the_smallest_player_id()
-    {
-        var s = Snapshot(casts: [RevoltCast()], rolls: AllRolled(a: 4, b: 4));
-        Assert.Equal("not_revolt_picker", Code(() => SpellDice.PickRevoltTarget(s, Round, "p-b", "p-c")));
-        Assert.Single(SpellDice.PickRevoltTarget(s, Round, "p-a", "p-c").Writes);
-    }
-
-    [Fact]
     public void The_pick_refuses_with_the_SQL_order_of_checks()
     {
-        var cast = RevoltCast();
+        var cast = RevoltCast(PickerB);
         Assert.Equal("round_not_found", Code(() => SpellDice.PickRevoltTarget(null, Round, "p-b", "p-c")));
         Assert.Equal("round_not_open_for_casting", Code(() => SpellDice.PickRevoltTarget(Snapshot("open", casts: [cast], rolls: AllRolled()), Round, "p-b", "p-c")));
         Assert.Equal("no_revolt_pick_outstanding", Code(() => SpellDice.PickRevoltTarget(Snapshot(rolls: AllRolled()), Round, "p-b", "p-c")));
-        Assert.Equal("revolt_picker_not_ready", Code(() => SpellDice.PickRevoltTarget(Snapshot(casts: [cast], rolls: [Roll("p-b", 4)]), Round, "p-b", "p-c")));
+        Assert.Equal("revolt_picker_not_ready", Code(() => SpellDice.PickRevoltTarget(Snapshot(casts: [RevoltCast()], rolls: AllRolled()), Round, "p-b", "p-c")));
         Assert.Equal("not_revolt_picker", Code(() => SpellDice.PickRevoltTarget(Snapshot(casts: [cast], rolls: AllRolled()), Round, "p-a", "p-c")));
         Assert.Equal("invalid_cast_target", Code(() => SpellDice.PickRevoltTarget(Snapshot(casts: [cast], rolls: AllRolled()), Round, "p-b", "p-z")));
     }
 
     [Fact]
-    public void An_excluded_player_neither_holds_up_the_pick_nor_can_be_picked()
+    public void An_excluded_player_cannot_be_picked()
     {
-        var s = Snapshot(casts: [RevoltCast()], rolls: [Roll("p-a", 9), Roll("p-b", 4)], excluded: ["p-c"]);
+        var s = Snapshot(casts: [RevoltCast(PickerB)], rolls: [Roll("p-a", 9), Roll("p-b", 4)], excluded: ["p-c"]);
         Assert.Equal("invalid_cast_target", Code(() => SpellDice.PickRevoltTarget(s, Round, "p-b", "p-c")));
         Assert.Single(SpellDice.PickRevoltTarget(s, Round, "p-b", "p-a").Writes);
     }

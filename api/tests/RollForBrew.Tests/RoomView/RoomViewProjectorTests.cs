@@ -264,21 +264,25 @@ public class RoomViewProjectorTests
     }
 
     [Fact]
-    public void Tea_party_revolt_panel_needs_a_picker_in_a_closed_layer_zero_round()
+    public void Tea_party_revolt_panel_shows_once_the_dice_are_final_on_any_layer()
     {
-        var closed = new ViewFixture().ClosedRound(0, "ann", "bob");
-        var revolt = closed.AddCard("Tea Party Revolt");
-        closed.AddCast("ann", revolt, "tea_maker_override", effectParams: """{"mode": "chosen", "picker": "lowest_roller"}""");
-        closed.Rolls.Add(Roll("ann", 12));
-        closed.Rolls.Add(Roll("bob", 4));
-        var cv = closed.Project().Viewer;
-        Assert.Equal("bob", cv.TeaPartyRevoltPickerId);
-        Assert.True(cv.Panels.TeaPartyRevolt);
+        ViewerPart View(int layer, string inputs)
+        {
+            var f = new ViewFixture().ClosedRound(layer, "ann", "bob");
+            f.AddCast("ann", f.AddCard("Tea Party Revolt"), "tea_maker_override", castInputs: inputs, effectParams: """{"mode": "chosen", "picker": "lowest_roller"}""");
+            f.Rolls.Add(Roll("ann", 12));
+            f.Rolls.Add(Roll("bob", 4));
+            return f.Project().Viewer;
+        }
 
-        var open = new ViewFixture().OpenRound("ann", "bob");
-        var openRevolt = open.AddCard("Tea Party Revolt");
-        open.AddCast("ann", openRevolt, "tea_maker_override", effectParams: """{"mode": "chosen", "picker": "lowest_roller"}""");
-        Assert.False(open.Project().Viewer.Panels.TeaPartyRevolt);
+        Assert.False(View(0, "{}").Panels.TeaPartyRevolt);
+        foreach (var layer in new[] { 0, 1 })
+        {
+            var v = View(layer, """{"revolt_picker": "bob", "revolt_pick_since": "2026-01-01T09:00:00Z"}""");
+            Assert.Equal("bob", v.TeaPartyRevoltPickerId);
+            Assert.True(v.Panels.TeaPartyRevolt);
+            Assert.False(v.Panels.TieBanner);
+        }
     }
 
     [Fact]

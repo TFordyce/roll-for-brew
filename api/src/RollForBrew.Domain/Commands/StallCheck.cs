@@ -87,7 +87,11 @@ public static class StallCheck
         var layerStart = StallDeadline.LayerStart(new StallClockInput(
             dbNow, round.Status, round.StartedAt, round.ClosedAt, layer, LayerEnteredAt(s, round.Id, layer),
             CompelledStepWaiting: false, CompelledStepEndedAt(s, round.Id), LayerZeroWindowClosedAt(s, round.Id),
-            SkipVotePollStartedAt: null, PendingReplayCreatedAt: null));
+            SkipVotePollStartedAt: null, PendingReplayCreatedAt: null, RevoltPickSince: RoundQueries.RevoltPick(s, round.Id)?.RevoltPickSince));
+        var revolt = readiness.Holds.FirstOrDefault(h => h.Kind == LayerHoldKind.RevoltPick);
+        if (revolt is not null)
+            return Stalled(layerStart) ? new ReleaseStalledHolds(round.Id, [], [], revolt.Casts) : null;
+
         var cardRolloff = CardRolloffs.IsAt(s, round.Id, layer);
         if (!Stalled(layerStart, cardRolloff ? StallDeadline.CardRolloffTimeout : null)) return null;
 
@@ -105,11 +109,8 @@ public static class StallCheck
         IReadOnlyList<Guid> Held(LayerHoldKind kind) => readiness.Holds.FirstOrDefault(h => h.Kind == kind)?.Casts ?? [];
         var dice = Held(LayerHoldKind.PendingDie);
         var deferred = Held(LayerHoldKind.DeferredTarget);
-        // resolve_stalled_revolt_picks also waits for 5 minutes after close; the Layer-0 clock
-        // never starts before close, so that already holds here.
-        var revolt = Held(LayerHoldKind.RevoltPick);
-        if (dice.Count + deferred.Count + revolt.Count > 0)
-            return new ReleaseStalledHolds(round.Id, dice, deferred, revolt);
+        if (dice.Count + deferred.Count > 0)
+            return new ReleaseStalledHolds(round.Id, dice, deferred, []);
 
         if (ReactionWindows.NewestOpen(s, round.Id) is { } window)
         {

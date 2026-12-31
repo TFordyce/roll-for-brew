@@ -158,13 +158,24 @@ public class StallCheckTests
     {
         var die = Cast("dice_modifier", parameters: """{"dice": "2d4", "sign": 1}""");
         var deferred = Cast("forced_reroll", target: null, targetPending: true);
-        var revolt = Cast("tea_maker_override", target: null, parameters: """{"picker": "lowest_roller"}""");
-        var s = Snapshot(rolls: AllRolled(), casts: [die, deferred, revolt]);
+        var s = Snapshot(rolls: AllRolled(), casts: [die, deferred]);
 
         var action = Assert.IsType<ReleaseStalledHolds>(StallCheck.Check(s, Now));
         Assert.Equal([die.Id], action.PendingDieCastIds);
         Assert.Equal([deferred.Id], action.DeferredTargetCastIds);
-        Assert.Equal([revolt.Id], action.RevoltCastIds);
+        Assert.Empty(action.RevoltCastIds);
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    public void A_revolt_pick_is_abandoned_five_minutes_after_it_was_asked_for(int minutes, bool abandoned)
+    {
+        var revolt = Cast("tea_maker_override", target: null, parameters: """{"picker": "lowest_roller"}""",
+            inputs: $$"""{"revolt_picker": "p-a", "revolt_pick_since": "{{Now:O}}"}""");
+        var action = StallCheck.Check(Snapshot(rolls: AllRolled(), casts: [revolt]), Now.AddMinutes(minutes));
+        if (abandoned) Assert.Equal([revolt.Id], Assert.IsType<ReleaseStalledHolds>(action).RevoltCastIds);
+        else Assert.Null(action);
     }
 
     [Fact]
@@ -173,7 +184,7 @@ public class StallCheckTests
         var die = Cast("dice_modifier", parameters: """{"dice": "2d4"}""", inputs: """{"dice_roll": 5}""");
         var picked = Cast("tea_maker_override", target: "p-a", parameters: """{"picker": "lowest_roller"}""");
         var abandoned = Cast("tea_maker_override", target: null, parameters: """{"picker": "lowest_roller"}""",
-            inputs: """{"revolt_pick_abandoned": true}""");
+            inputs: """{"revolt_picker": "p-a", "revolt_pick_abandoned": true}""");
         Assert.Null(StallCheck.Check(Snapshot(rolls: AllRolled(), casts: [die, picked, abandoned]), Now));
     }
 
@@ -262,16 +273,14 @@ public class StallCheckTests
     {
         var die = Cast("dice_modifier", parameters: """{"dice": "2d4", "sign": 1}""");
         var deferred = Cast("forced_reroll", target: null, targetPending: true);
-        var revolt = Cast("tea_maker_override", target: null, parameters: """{"picker": "lowest_roller"}""");
         var dice = new ScriptedDieRoller(3, 4);
 
-        var d = StallEnforcement.Decide(Snapshot(rolls: AllRolled(), casts: [die, deferred, revolt]), Round, dice);
+        var d = StallEnforcement.Decide(Snapshot(rolls: AllRolled(), casts: [die, deferred]), Round, dice);
         Assert.Equal<Write>(
         [
             new SetCastDiceRoll(die.Id, 7),
             new AbandonHeldCasts([deferred.Id], "deferred_target_abandoned", true),
-            new AbandonHeldCasts([revolt.Id], "revolt_pick_abandoned", false),
-        ], d.Writes.Take(3), new WriteComparer());
+        ], d.Writes.Take(2), new WriteComparer());
         Assert.Equal([4, 4], dice.Requests);
         // Single-pass AdvanceRound opens the window, closes it (no reactors), and resolves in the same decision.
         Assert.Contains(d.Writes, w => w is OpenReactionWindow);

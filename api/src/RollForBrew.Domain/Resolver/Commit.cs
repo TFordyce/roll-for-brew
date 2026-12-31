@@ -7,11 +7,18 @@ public static class Committer
     public static IReadOnlyList<Write> Commit(Resolution resolution)
     {
         var d = resolution.Derived;
+        // Calami-Tea's d4 is rolled once, not again when the round resolves after a roll-off or a pick.
+        var dice = d.SynthesizedCasts.Where(c => c.CastInputs.Flag("dice_tick")).Select(c => (Write)new InsertSpellCast(c));
+        if (resolution.PendingPick is { } pick)
+            return
+            [
+                .. dice,
+                new MergeCastInputs(d.RoundId, pick.CardInstanceId, pick.CasterId, DomainJson.ToJson(new RevoltPickInputs(pick.PickerId, d.DbNow))),
+            ];
         if (resolution.PendingRolloff is { } rolloff)
             return
             [
-                // Calami-Tea's d4 is rolled once, not again when the round resolves after the roll-off.
-                .. d.SynthesizedCasts.Where(c => c.CastInputs.Flag("dice_tick")).Select(c => new InsertSpellCast(c)),
+                .. dice,
                 new MergeCastInputs(d.RoundId, rolloff.CardInstanceId, rolloff.CasterId,
                     DomainJson.ToJson(new TeaMakerRolloffInputs(rolloff.Layers))),
                 new AdvanceTieLayer(d.RoundId, resolution.TiedPlayerIds!),

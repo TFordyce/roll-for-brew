@@ -103,6 +103,14 @@ internal sealed class Phase5TeaMaker : EvalPhase
                         });
                     }
                 }
+                else if (picker == "lowest_roller" && !pickAbandoned && c.TargetPlayerId is null && !ctx.IsPreview
+                    && RollRanking.Lowest(Entries(ctx.Rollers)) is { Count: > 0 } lowest)
+                {
+                    if (Rules.RollOff(ctx, c, OverridePick.Chooser, lowest) is not { } chooser) return;
+                    ctx.Outcome = "pick";
+                    ctx.PendingPick = new PendingRevoltPick(c.CardInstanceId, c.CasterId, chooser);
+                    return;
+                }
                 else if (picker == "lowest_roller" && (pickAbandoned || c.TargetPlayerId is null))
                 {
                     inertAfter = "no effect";
@@ -209,7 +217,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                         TraceValue.Status("pending"),
                         TraceValue.Status(modifierGain == 0 ? "brewer (no modifier gain)" : "brewer"),
                         pickedBy is not null
-                            ? [("picked_by", pickedBy)]
+                            ? [("picked_by", pickedBy), .. Rules.RolloffExtras(ctx, winner, OverridePick.Chooser)]
                             : rolloffExtras);
                 }
             }

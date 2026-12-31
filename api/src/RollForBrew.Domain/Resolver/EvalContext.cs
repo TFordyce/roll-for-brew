@@ -188,6 +188,7 @@ internal sealed class EvalContext
     public string? BrewerSource { get; set; }
     public List<string>? TiedPlayers { get; set; }
     public PendingTeaMakerRolloff? PendingRolloff { get; set; }
+    public PendingRevoltPick? PendingPick { get; set; }
     public int? ModifierGain { get; set; }
     public EarlTransfer? EarlTransfer { get; set; }
     public BrewerRecord? BrewerRecord { get; set; }

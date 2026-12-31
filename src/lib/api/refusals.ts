@@ -190,7 +190,7 @@ const SPELL_CAST_REFUSAL_MESSAGES: Record<string, string> = {
   last_tea_maker_absent: "Whoever made tea last round isn't in this round, so there's nobody to pick.",
   heist_target_empty_hand: "That player is not holding a card to steal.",
   not_die_target: "Only the affected player can resolve this die.",
-  revolt_picker_not_ready: "Not everyone has rolled yet.",
+  revolt_picker_not_ready: "The dice aren't final yet, so nobody can choose.",
   not_revolt_picker: "Only the lowest roller can choose who makes tea.",
   compelled_cast_required: "A compelled cast must name its target now.",
   invalid_declared_number: "The declared number must be between 1 and 20.",

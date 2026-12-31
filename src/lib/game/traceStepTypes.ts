@@ -46,7 +46,7 @@ export type RollPairOp = "swap" | "min" | "max";
 
 export type RolloffRoll = { playerId: string; value: number };
 
-export type TeaMakerRolloffPick = "roll" | "modifier" | "bonus";
+export type TeaMakerRolloffPick = "roll" | "modifier" | "bonus" | "chooser";
 
 export type TeaMakerRolloffRolls = { pick: TeaMakerRolloffPick; rolls: RolloffRoll[] };
 

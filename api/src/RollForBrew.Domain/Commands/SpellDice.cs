@@ -50,8 +50,8 @@ public static class SpellDice
         return DiceSpec.Parse(((JsonElement?)cast.EffectParams).Text("dice"), $"{fn}: on cast {castId}");
     }
 
-    /// <summary>set_tea_party_revolt_target: the Revolt Picker (the lowest raw Layer-0 roller,
-    /// ties to the smallest player id) names who makes tea. Fills every outstanding Revolt cast.</summary>
+    /// <summary>set_tea_party_revolt_target: the Revolt Picker (the lowest roller once the
+    /// dice are final, #717) names who makes tea. Fills every outstanding Revolt cast.</summary>
     public static Decision<bool> PickRevoltTarget(RoundSnapshot? s, Guid roundId, string player, string targetPlayerId)
     {
         const string fn = "set_tea_party_revolt_target";
@@ -61,12 +61,13 @@ public static class SpellDice
             throw Refusals.RoundNotOpenForCasting.Exception($"{fn}: round is not awaiting a pick");
 
         var outstanding = RoundQueries.OutstandingRevoltCasts(s!, roundId).Select(c => c.Id).ToList();
+        if (outstanding.Count == 0 && s!.SpellCasts.Any(c => c.RoundId == roundId && !c.Negated && c.TargetPlayerId is null
+                && c.EffectParams.Text("picker") == "lowest_roller" && !c.CastInputs.Has("revolt_pick_abandoned")))
+            throw Refusals.RevoltPickerNotReady.Exception($"{fn}: the dice aren't final yet");
         if (outstanding.Count == 0)
             throw Refusals.NoRevoltPickOutstanding.Exception($"{fn}: no Tea Party Revolt pick is outstanding");
 
-        var picker = RoundQueries.RevoltPicker(s!, roundId)
-            ?? throw Refusals.RevoltPickerNotReady.Exception($"{fn}: not everyone has rolled yet");
-        if (player != picker)
+        if (player != RoundQueries.RevoltPick(s!, roundId)!.RevoltPicker)
             throw Refusals.NotRevoltPicker.Exception($"{fn}: only the lowest roller can choose who makes tea");
         if (!s!.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == targetPlayerId && p.ExcludedAt is null))
             throw Refusals.InvalidCastTarget.Exception($"{fn}: target is not a participant in this round");

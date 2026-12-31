@@ -12,7 +12,8 @@ public sealed record StallClockInput(
     DateTimeOffset? LayerZeroWindowClosedAt,
     DateTimeOffset? SkipVotePollStartedAt,
     DateTimeOffset? PendingReplayCreatedAt,
-    bool IsCardRolloff = false);
+    bool IsCardRolloff = false,
+    DateTimeOffset? RevoltPickSince = null);
 
 public static class StallDeadline
 {
@@ -31,7 +32,7 @@ public static class StallDeadline
                 break;
             case "closed":
                 var layerStart = LayerStart(i);
-                if (layerStart is { } ls) candidates.Add(ls + (i.IsCardRolloff ? CardRolloffTimeout : Timeout));
+                if (layerStart is { } ls) candidates.Add(ls + (i.IsCardRolloff && i.RevoltPickSince is null ? CardRolloffTimeout : Timeout));
                 if (i.CurrentLayer == 0 && i.SkipVotePollStartedAt is { } poll) candidates.Add(poll + Timeout);
                 break;
         }
@@ -45,6 +46,7 @@ public static class StallDeadline
     /// <see cref="Commands.StallCheck"/> reads the same rule (#561).</summary>
     public static DateTimeOffset? LayerStart(StallClockInput i)
     {
+        if (i.RevoltPickSince is not null) return i.RevoltPickSince;
         if (i.CurrentLayer > 0) return i.LayerEnteredAt;
         if (i.CompelledStepWaiting) return i.RoundClosedAt;
         var rollingOpened = i.CompelledStepEndedAt ?? i.RoundClosedAt;

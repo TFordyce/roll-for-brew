@@ -64,6 +64,9 @@ public enum OverridePick
 
     /// <summary>Lowest roller, for Broken Biscuit's bonus (#716).</summary>
     [JsonStringEnumMemberName("bonus")] Bonus,
+
+    /// <summary>Lowest roller, for who chooses under Tea Party Revolt (#717).</summary>
+    [JsonStringEnumMemberName("chooser")] Chooser,
 }
 
 /// <summary>Marks a Layer as a Tea-Maker Roll-off (#709).</summary>
@@ -73,6 +76,9 @@ public sealed record TeaMakerRolloffInputs(IReadOnlyList<TeaMakerRolloffLayer> T
 
 /// <summary>A Tea-Maker Roll-off as its Trace step reports it.</summary>
 public sealed record TeaMakerRolloffTrace(OverridePick Pick, int Layer, IReadOnlyList<CardRolloffRoll> Rolls);
+
+/// <summary>Stamped on a Tea Party Revolt cast once the dice are final: who chooses, and since when.</summary>
+public sealed record RevoltPickInputs(string RevoltPicker, DateTimeOffset RevoltPickSince);
 
 public sealed record WardBlockMarker(
     Guid WardBlockedBy,

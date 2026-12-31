@@ -144,15 +144,16 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         CastRow(t, "Tea Party Revolt", caster, null, "tea_maker_override", """{"mode": "chosen", "picker": "lowest_roller"}""", role: "TABLE");
 
     [Fact]
-    public async Task The_lowest_roller_picks_who_brews_and_the_SQL_hold_releases()
+    public async Task The_lowest_roller_picks_who_brews_once_the_dice_are_final()
     {
         var t = await Round();
         await Rolled(t, 15, 3);
-        var one = await Revolt(t, t.Starter);
-        var two = await Revolt(t, t.Starter);
+        var revolt = await Revolt(t, t.Starter);
         Assert.True(await api.Db.Scalar<bool>($"select {RevoltPickOutstanding(t)}"));
-        var held = await Json(await Advance(t));
+        // Nobody holds a Reaction card, so the window opens and closes at once and the round waits on the pick.
+        var held = (await Json(await Advance(t))).GetProperty("finalization");
         Assert.Equal(("noop", "revolt_pick_pending"), (held.GetProperty("outcome").GetString(), held.GetProperty("reason").GetString()));
+        var broadcasts = (await api.Db.RoomChangedVersions(t.Room)).Length;
 
         Task<HttpResponseMessage> Pick(TestUser who, string target) =>
             As(who).PutAsync($"/rounds/{t.Round}/revolt-pick", JsonContent.Create(new { targetPlayerId = target }));
@@ -163,16 +164,15 @@ public class SpellDiceHttpTests(ApiHost api) : IClassFixture<ApiHost>
         var res = await Pick(t.Guest, t.Starter.PlayerId);
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        foreach (var cast in new[] { one, two })
-            Assert.Equal(1, await api.Db.Scalar<long>(
-                $"select count(*) from public.spell_casts where id = '{cast}' and target_player_id = '{t.Starter.PlayerId}' and cast_inputs ->> 'revolt_picked_by' = '{t.Guest.PlayerId}'"));
+        Assert.Equal(1, await api.Db.Scalar<long>(
+                $"select count(*) from public.spell_casts where id = '{revolt}' and target_player_id = '{t.Starter.PlayerId}' and cast_inputs ->> 'revolt_picked_by' = '{t.Guest.PlayerId}'"));
         Assert.False(await api.Db.Scalar<bool>($"select {RevoltPickOutstanding(t)}"));
-        Assert.Equal(new[] { (await Json(res)).GetProperty("version").GetInt64() }, await api.Db.RoomChangedVersions(t.Room));
+        Assert.Equal(new[] { (await Json(res)).GetProperty("version").GetInt64() }, (await api.Db.RoomChangedVersions(t.Room)).Skip(broadcasts));
 
         Assert.Equal((HttpStatusCode.Conflict, "no_revolt_pick_outstanding"), await Refusal(await Pick(t.Guest, t.Starter.PlayerId)));
 
-        // tea-party-revolt.test.ts: the pick releases the hold (who then brews is golden 05-tea-party-revolt-picked).
-        Assert.Equal("windowOpened", (await Json(await Advance(t))).GetProperty("outcome").GetString());
+        var done = await Json(await Advance(t));
+        Assert.Equal(("brewer", t.Starter.PlayerId), (done.GetProperty("outcome").GetString(), done.GetProperty("brewerId").GetString()));
     }
 
     [Fact]

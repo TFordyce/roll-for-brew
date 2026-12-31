@@ -82,7 +82,7 @@ public static class Evaluator
         foreach (var phase in Pipeline)
         {
             phase.Run(ctx);
-            if (ctx.PendingRolloff is not null) break; // Nothing after this can be settled yet.
+            if (ctx.PendingRolloff is not null || ctx.PendingPick is not null) break; // Nothing after this can be settled yet.
         }
         return Build(ctx);
     }
@@ -142,7 +142,7 @@ public static class Evaluator
 
         return new Resolution(
             ctx.Outcome, 0, ctx.BrewerId, ctx.BrewerSource, ctx.TiedPlayers, ctx.ParticipantCount, ctx.ModifierGain,
-            ctx.ModifierGain == 0, ctx.EarlTransfer, ctx.BrewerRecord, ctx.Trace, ctx.Summary, derived, ctx.PendingRolloff);
+            ctx.ModifierGain == 0, ctx.EarlTransfer, ctx.BrewerRecord, ctx.Trace, ctx.Summary, derived, ctx.PendingRolloff, ctx.PendingPick);
     }
 
     /// <summary>One Earl (_rr_apply_earl_title): the open title rows older than the Earl this
