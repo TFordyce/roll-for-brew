@@ -76,37 +76,13 @@ internal static class Rules
         return result;
     }
 
-    public static string IncomingPolarity(string kind, decimal? delta, decimal? multiplier, decimal? setValue, decimal? baseValue) =>
-        EffectKinds.TryParse(kind) switch
-        {
-            EffectKind.FlatModifier or EffectKind.DiceModifier or EffectKind.RollSwap => delta > 0 ? "positive" : delta < 0 ? "negative" : "neutral",
-            EffectKind.ModifierMultiplier => multiplier > 1 ? "positive" : multiplier < 1 ? "negative" : "neutral",
-            EffectKind.SetModifier => setValue > baseValue ? "positive" : setValue < baseValue ? "negative" : "neutral",
-            EffectKind.Advantage or EffectKind.LowestGainsHighestModifier => "positive",
-            EffectKind.Disadvantage or EffectKind.ForcedReroll => "negative",
-            _ => "neutral",
-        };
-
-    public static string ElPolarity(ModEffect el, decimal baseValue) =>
-        IncomingPolarity(el.Kind, el.Flat, el.Mult, el.Set, baseValue);
+    public static string Polarity(decimal before, decimal after) =>
+        after > before ? "positive" : after < before ? "negative" : "neutral";
 
     public static WardHit? WardHit(EvalContext ctx, string target, string domain, string polarity, long? beforeSeq) =>
         ctx.WardEffects.Count == 0 ? null
         : WardRules.FindHit(ctx.S, ctx.WardEffects, ctx.AllCasts.ToDictionary(kv => kv.Key, kv => kv.Value.ToRow()),
             ctx.RoundId, target, domain, polarity, beforeSeq);
-
-    public static decimal Compose(decimal baseValue, IEnumerable<ModEffect> effects)
-    {
-        decimal? set = null; long setOrd = 0; var haveSet = false;
-        decimal mult = 1, flat = 0;
-        foreach (var e in effects)
-        {
-            if (e.Set is { } sv) { if (!haveSet || e.Ord >= setOrd) { set = sv; setOrd = e.Ord; haveSet = true; } }
-            else if (e.Mult is { } m) mult *= m;
-            else if (e.Flat is { } f) flat += f;
-        }
-        return set ?? baseValue * mult + flat;
-    }
 
     /// <summary>A roll-off Layer's rolls, as a Trace step reports them.</summary>
     public static IReadOnlyList<CardRolloffRoll> RolloffRolls(EvalContext ctx, int layer) =>

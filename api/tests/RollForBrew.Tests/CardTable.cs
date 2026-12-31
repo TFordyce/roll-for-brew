@@ -18,7 +18,7 @@ internal sealed class CardTable
     public SpellCastRow Play(
         string card, string caster, string? kind, string effect = "{}", string? target = null, string inputs = "{}",
         SpellCastRow? on = null, Guid? answering = null, bool reaction = true, int? duration = null, string tier = "rare",
-        string role = "TARGET", bool lasting = false, bool pending = false)
+        string role = "TARGET", bool lasting = false, bool pending = false, Guid? source = null)
     {
         var instance = on?.CardInstanceId ?? Guid.NewGuid();
         if (on is null)
@@ -30,7 +30,7 @@ internal sealed class CardTable
         var seq = ++_seq;
         var cast = new SpellCastRow(
             Guid.NewGuid(), Round, caster, instance, target, pending, kind, Json(effect), answering,
-            Now.AddMinutes(-1).AddSeconds(seq), reaction ? Window : null, false, seq, role, Json(inputs), null, null, null, 0, null);
+            Now.AddMinutes(-1).AddSeconds(seq), reaction ? Window : null, false, seq, role, Json(inputs), null, null, null, 0, source);
         _casts.Add(cast);
         if (lasting)
             _effects.Add(new ActiveEffectRow(Guid.NewGuid(), Room, target ?? caster, caster, cast.Id,

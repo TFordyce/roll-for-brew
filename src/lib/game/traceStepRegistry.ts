@@ -336,7 +336,8 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
   },
   persistent_modifier_transfer: {
     parse: (raw) => ({ kind: "persistent_modifier_transfer", restOfDay: raw.rest_of_day ?? false }),
-    sentence: ({ names: { target, caster, cardName } }) => `${playedBy(caster, cardName)} — ${target}'s modifier changes for the rest of the day`,
+    sentence: ({ detail, names: { target, caster, cardName } }) =>
+      `${playedBy(caster, cardName)} — ${target}'s modifier changes ${detail.restOfDay ? "for the rest of the day" : "this round"}`,
     status: defaultStepStatus,
     recapPhase: castRecapPhase,
     resolverPhase: null,

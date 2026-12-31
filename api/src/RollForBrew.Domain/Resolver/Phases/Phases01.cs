@@ -279,6 +279,6 @@ internal sealed class Phase2WardProjection : EvalPhase
     public override void Run(EvalContext ctx)
     {
         ctx.WardEffects.Clear();
-        ctx.WardEffects.AddRange(ctx.LiveEffects.Where(e => e.EffectKind == EffectKind.Ward.ToWire() && ctx.HasRoller(e.TargetPlayerId)));
+        ctx.WardEffects.AddRange(ctx.LiveEffects.Where(e => e.EffectKind == EffectKind.Ward.ToWire()));
     }
 }

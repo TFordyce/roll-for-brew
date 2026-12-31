@@ -89,7 +89,7 @@ public static class ReactionCasting
             CardCapabilities.SaucerersApprentice or CardCapabilities.BrewMerang =>
                 Invoke(s, roundId, player, card.Name, req.TargetCastId, dice, writer),
             CardCapabilities.TeaTallySpent =>
-                TeaTallySpent(s, round.RoomId, player, req.SpendAmount, writer),
+                TeaTallySpent(s, roundId, player, req.SpendAmount, writer),
             _ => EffectRows(s, roundId, player, card.Id, finalTarget, req.TargetCastId, targetTier, targetGroup, dice, writer, writes),
         };
 
@@ -135,12 +135,12 @@ public static class ReactionCasting
 
     /// <summary>#342: Tea-tally Spent spends some of the caster's stored modifier for good and adds
     /// the same amount to this round's roll only.</summary>
-    private static Guid TeaTallySpent(RoundSnapshot s, Guid roomId, string player, int? amount, CastWriter writer)
+    private static Guid TeaTallySpent(RoundSnapshot s, Guid roundId, string player, int? amount, CastWriter writer)
     {
         const string fn = "cast_reaction_spell_card";
         if (amount is null)
             throw Refusals.SpendAmountRequired.Exception($"{fn}: Tea-tally Spent requires a spend amount");
-        var mod = s.RoomPlayers.FirstOrDefault(rp => rp.RoomId == roomId && rp.PlayerId == player)?.Modifier ?? 0;
+        var mod = RoundQueries.DayModifier(s, roundId, player);
         if (mod <= 0)
             throw Refusals.NoModifierToSpend.Exception($"{fn}: caster has no modifier to spend");
         var spend = Math.Min(Math.Max(amount.Value, 0), mod);

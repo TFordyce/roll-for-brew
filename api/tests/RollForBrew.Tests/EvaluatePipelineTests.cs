@@ -10,11 +10,11 @@ namespace RollForBrew.Tests;
 public class EvaluatePipelineTests
 {
     [Fact]
-    public void Phase_order_is_the_order_SQL_executes_including_4c_before_4b()
+    public void Phase_order_puts_Bitter_Leech_before_the_modifiers_it_counts_towards()
     {
         Assert.Equal(
             ["load-rollers", "roll-frozen", "roll-exemption", "0a", "1", "1-ward-blocked-prepass", "1-brewmageddon-prepass",
-             "0b", "2", "3-pre", "3", "4a", "4c", "4b-pre", "4b", "summary", "5", "6"],
+             "0b", "2", "3-pre", "3", "4b-pre", "4a", "4c", "4b", "summary", "5", "6"],
             Evaluator.PhaseIds);
         Assert.True(Evaluator.PhaseIds.ToList().IndexOf("4c") < Evaluator.PhaseIds.ToList().IndexOf("4b"));
     }

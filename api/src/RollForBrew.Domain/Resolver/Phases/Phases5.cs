@@ -138,7 +138,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                 }
                 else if (mode is "highest_roll" or "highest_modifier")
                 {
-                    var tiedForPick = mode == "highest_roll" ? RollRanking.Highest(Entries(ctx.Rollers)) : HighestModifiers(ctx);
+                    var tiedForPick = mode == "highest_roll" ? RollRanking.Highest(Entries(ctx.Rollers)) : HighestModifiers(ctx, ctx.ModifiersWhenPlayed[c.Id]);
                     // An immune player can't be picked, except the Earl, who passes the title on and brews.
                     bool Pickable(string pid) => Candidate(pid) || (immune[pid].Mode == "earl" && c.CasterId != pid);
                     var pickable = tiedForPick.Where(Pickable).ToList();
@@ -309,14 +309,13 @@ internal sealed class Phase5TeaMaker : EvalPhase
         }
     }
 
-    private static List<string> HighestModifiers(EvalContext ctx)
+    private static List<string> HighestModifiers(EvalContext ctx, IReadOnlyDictionary<string, decimal> modifiers)
     {
-        var raw = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == 0)
-            .OrderByDescending(r => r.ModifierSnapshot).ThenBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
+        var raw = ctx.Rollers.OrderByDescending(r => modifiers[r.PlayerId]).ThenBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
         var pool = raw.Where(r => !ctx.SkipMap.ContainsKey(r.PlayerId)).ToList();
         if (pool.Count == 0) pool = raw;
         else if (ctx.SkipMap.ContainsKey(raw[0].PlayerId)) Rules.EmitTargetingSkip(ctx, raw[0].PlayerId);
-        return [.. pool.Where(r => r.ModifierSnapshot == pool[0].ModifierSnapshot).Select(r => r.PlayerId)];
+        return [.. pool.Where(r => modifiers[r.PlayerId] == modifiers[pool[0].PlayerId]).Select(r => r.PlayerId)];
     }
 
     private static void HoldRolloff(EvalContext ctx, WorkingCast cast, OverridePick pick, IReadOnlyList<string> contenders)

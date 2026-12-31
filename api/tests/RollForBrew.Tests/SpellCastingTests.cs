@@ -692,6 +692,45 @@ public class SpellCastingTests
         Assert.True(Compelled.HasLegalTarget(s, Round, "p-b", instance.Id, new HashSet<Guid>()));
         Assert.False(Compelled.HasLegalTarget(WithoutPreviousRound(s), Round, "p-b", instance.Id, new HashSet<Guid>()));
     }
+
+    // ---- Modifiers as they stand when a card is played (#725)
+
+    private static RoundSnapshot After(RoundSnapshot s, Decision<Guid?> d) => SnapshotPatcher.Apply(s, d.Writes);
+
+    private static List<int> Deltas(Decision<Guid?> d) => [.. Rows(d).Where(r => r.EffectKind == "persistent_modifier_transfer").Select(r => r.EffectParams.Int("delta")!.Value)];
+
+    [Fact]
+    public void Tea_Leaf_and_Bes_Tea_take_the_modifier_the_target_has_by_then()
+    {
+        var s = Snapshot(modifiers: (0, 2, 0)) with { DeckInstances = [new DeckInstanceRow(Instance, BrewersBlessing.Id, "held", "p-a")] };
+        s = After(s, Cast(s, BrewersBlessing, new CastRequest("p-b"), player: "p-c"));
+
+        Assert.Equal(7, Rows(Cast(s, TeaLeaf, new CastRequest("p-b")))[1].EffectParams.Int("delta"));
+        Assert.Equal(3, Rows(Cast(s, Spillage, new CastRequest("p-b")))[1].EffectParams.Int("delta"));
+        Assert.Equal(7, Rows(Cast(s, BesTea, new CastRequest("p-b"))).Single().EffectParams.Int("value"));
+    }
+
+    [Fact]
+    public void A_second_swap_in_a_round_moves_what_the_first_one_left()
+    {
+        var s = Snapshot(modifiers: (0, 5, 2));
+        s = After(s, Cast(s, Chainge, new CastRequest("p-b"))); // p-a 5, p-b 0
+
+        Assert.Equal([3, -3], Deltas(Cast(s, Chainge, new CastRequest("p-a"), player: "p-c")));
+    }
+
+    [Theory]
+    [InlineData(1, 6)] // The swap would raise p-b.
+    [InlineData(6, 1)] // It would lower p-b.
+    public void Bag_for_Life_stops_a_swap_either_way(int target, int caster)
+    {
+        var s = Snapshot(modifiers: (caster, target, 0));
+        var (cast, effect) = WardOn("p-b", """{"domain": ["modifier"], "polarity": ["positive", "negative"]}""");
+        s = s with { SpellCasts = [cast], ActiveEffects = [effect] };
+
+        Assert.All(Rows(Cast(s, Chainge, new CastRequest("p-b"))), r => Assert.True(r.Negated));
+        Assert.All(Rows(Cast(s, Wild, dice: new ScriptedDieRoller(3, 1))).Where(r => r.EffectKind == "persistent_modifier_transfer"), r => Assert.True(r.Negated));
+    }
 }
 
 /// <summary>The domain's own jsonb readers are internal; these are the few the tests need.</summary>
