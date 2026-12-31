@@ -133,6 +133,24 @@ public partial class AdvanceRoundScenarioTests
         Assert.Equal(expectedA, await csharp.Scalar<int>($"select value from public.rolls where round_id = '{Round}' and player_id = 'p-a'"));
     }
 
+    [Theory]
+    [InlineData("Tea Cosy", "brewer_immunity", """{"mode": "tea_cosy", "exempt_from_rolling": true}""", "p-b")]
+    [InlineData("Loaf of Lipton", "tea_maker_override", """{"mode": "chosen", "exempt_from_rolling": true}""", "p-a")]
+    public async Task A_reroll_skips_a_player_who_is_not_rolling_and_the_round_finishes(string card, string kind, string effect, string brewer)
+    {
+        var csharp = await Run(async db =>
+        {
+            await SeedThree(db, a: 2, b: 5, c: 12);
+            await db.Execute($"delete from public.rolls where round_id = '{Round}' and player_id = 'p-a'");
+            await SeedShimCast(db, kind, card, caster: "p-a", target: "p-a", effectParams: effect, id: 1, attached: false);
+            foreach (var (player, id) in new[] { ("p-a", 2), ("p-b", 3), ("p-c", 4) })
+                await SeedShimCast(db, "forced_reroll", "Tea-M Reroll", target: player, id: id);
+        }, Round, AdvanceRound.Entry.Finalize, null, 3, 9);
+
+        Assert.Equal(brewer, await csharp.Scalar<string>($"select brewer_id from public.rounds where id = '{Round}'"));
+        Assert.Equal("3,9", await csharp.Scalar<string>($"select string_agg(value::text, ',' order by player_id) from public.rolls where round_id = '{Round}'"));
+    }
+
     [Fact]
     public async Task A_forced_reroll_takes_its_d20_from_the_die_roller_and_records_it()
     {

@@ -63,12 +63,11 @@ internal sealed class RollShim
 
     private void ForcedRerolls(IDieRoller dice)
     {
-        var all = CastsOf(EffectKind.ForcedReroll).Where(c => c.TargetPlayerId is not null).ToList();
+        // A Roll-Exempt player (Tea Cosy, Loaf of Lipton) has no die to reroll (#720).
+        var all = CastsOf(EffectKind.ForcedReroll).Where(c => c.TargetPlayerId is { } p && _rolls.ContainsKey(p)).ToList();
         foreach (var player in all.Select(c => c.TargetPlayerId!).Distinct().Order(StringComparer.Ordinal))
         {
-            if (!_rolls.TryGetValue(player, out var old))
-                throw new InvalidOperationException($"apply_forced_reroll: no existing roll for {player} at round {_roundId}, layer {_layer}");
-
+            var old = _rolls[player];
             var casts = all.Where(c => c.TargetPlayerId == player).ToList();
             RollTransformPlayer entry;
             if (Ward(player, "negative", MinSeq(casts)) is { } ward)
