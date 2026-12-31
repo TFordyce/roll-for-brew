@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Queries;
 
@@ -65,11 +66,14 @@ internal sealed class Phase0aMaterialiseCopies : EvalPhase
             var invCast = ctx.AllCasts[inv.CastId];
             var byCast = invCast.CastInputs.Read<CopyInputsPayload>("copy_inputs")?.ByCast;
 
-            foreach (var src in ctx.Casts.Where(c => c.CardInstanceId == inv.SourceGroup && !c.IsCourageSpend).OrderBy(c => c.Seq).ToList())
+            var rows = Rules.DistinctRows(ctx.Casts.Where(c => c.CardInstanceId == inv.SourceGroup));
+            if (rows.Count > 0 && CardCapabilities.NeedsSomeoneElse(ctx.CardOfCast(rows[0])?.Name) && CopyBetweenPlayers(ctx, inv, invCast, rows)) continue;
+
+            foreach (var src in rows)
             {
                 var counterLike = EffectKinds.IsCounter(src.EffectKind);
                 CopyCastInput? rowCp = byCast is not null && byCast.TryGetValue(src.Id.ToString(), out var found) ? found : null;
-                var ci = new Dictionary<string, object?> { ["is_copy"] = true, ["copy_of_cast_id"] = src.Id };
+                var ci = new Dictionary<string, object?>();
                 if (src.EffectKind == EffectKind.ContestedNegate.ToWire() && rowCp?.DcD20 is not null)
                 {
                     ci["dc_d20"] = rowCp.DcD20;
@@ -79,23 +83,85 @@ internal sealed class Phase0aMaterialiseCopies : EvalPhase
                 {
                     ci["dice_roll"] = rowCp.DiceRoll;
                 }
-                else if (EffectKinds.IsEagerShim(src.EffectKind) && rowCp?.RollTransform is not null)
+                else if (EffectKinds.IsRollTransform(src.EffectKind) && rowCp?.RollTransform is not null)
                 {
                     ci["roll_transform"] = DomainJson.ToElement(rowCp.RollTransform);
                 }
 
-                ctx.AddCast(seq => new WorkingCast
-                {
-                    Id = DeterministicId(inv.CastId, src.Id, ctx.Gen), RoundId = ctx.RoundId, CasterId = inv.Caster,
-                    CardInstanceId = invCast.CardInstanceId, TargetPlayerId = counterLike ? null : inv.Caster,
-                    TargetPending = false, EffectKind = src.EffectKind, EffectParams = src.EffectParams,
-                    ParentCastId = counterLike ? src.ParentCastId : null, CastAt = ctx.S.DbNow,
-                    ReactionWindowId = src.ReactionWindowId, Seq = seq, TargetRole = counterLike ? "CARD" : "CASTER",
-                    CastInputs = JsonSerializer.SerializeToElement(ci), SourceCastId = inv.CastId, Generation = ctx.Gen,
-                    Synthesized = true,
-                });
+                // A mark is only worth having on someone else, so the copy goes on the same player.
+                var target = counterLike || src.EffectParams.Has("picker") ? null
+                    : src.EffectKind == EffectKind.DrawRedirect.ToWire() ? Partner(inv, rows)
+                    : inv.Caster;
+                Add(ctx, inv, invCast, src, target, src.EffectParams, ci, counterLike ? "CARD" : "CASTER", counterLike ? src.ParentCastId : null);
             }
         }
+    }
+
+    /// <summary>Copies a card that acts between two players: the copier takes the caster's place, against the same target.
+    /// It goes by the table as it stood when the copy was played. False when an ordinary copy does the job.</summary>
+    private static bool CopyBetweenPlayers(EvalContext ctx, Invocation inv, WorkingCast invCast, List<WorkingCast> rows)
+    {
+        var partner = Partner(inv, rows);
+        var first = rows[0];
+        void Emit(WorkingCast src, string target, JsonElement? effect, Dictionary<string, object?>? inputs = null) =>
+            Add(ctx, inv, invCast, src, target, effect, inputs ?? [], target == inv.Caster ? "CASTER" : "TARGET", null);
+
+        switch (ctx.CardOfCast(first)?.Name)
+        {
+            case CardCapabilities.BrewtalSwap or CardCapabilities.SteamingMugBond or CardCapabilities.TeaForTwo or CardCapabilities.StirThePot:
+                Emit(first, partner, first.EffectParams, new() { ["pair"] = new[] { inv.Caster, partner } });
+                return true;
+            case CardCapabilities.BitterLeech:
+                Emit(first, partner, first.EffectParams);
+                return true;
+            case CardCapabilities.TeaLeaf or CardCapabilities.Spillage when rows.Count == 2:
+            {
+                var now = (int)RoundModifiers.When(ctx.S, invCast.ToRow()).GetValueOrDefault(partner);
+                var isTeaLeaf = first.EffectKind == EffectKind.SetModifier.ToWire();
+                var steal = isTeaLeaf ? now : (int)Math.Floor(now / 2.0);
+                Emit(first, partner, isTeaLeaf ? first.EffectParams : DomainJson.ToElement(new DeltaModifierParams(-steal)));
+                Emit(rows[1], inv.Caster, DomainJson.ToElement(new DeltaModifierParams(steal)));
+                return true;
+            }
+            case CardCapabilities.ChaingeOfHeart:
+            {
+                var (mine, theirs) = (RoundModifiers.ForTheDayWhen(ctx.S, invCast.ToRow(), inv.Caster), RoundModifiers.ForTheDayWhen(ctx.S, invCast.ToRow(), partner));
+                bool Blocked(string player, int before, int after) =>
+                    WardRules.FindHit(ctx.S, ctx.RoundId, player, "modifier", Rules.Polarity(before, after), inv.Seq) is not null;
+                if (Blocked(inv.Caster, mine, theirs) || Blocked(partner, theirs, mine)) return true;
+                Emit(first, inv.Caster, DomainJson.ToElement(new DeltaModifierParams(theirs - mine)));
+                Emit(first, partner, DomainJson.ToElement(new DeltaModifierParams(mine - theirs)));
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Who a copy of a card between two players is played on: the card's target, or its caster if that's the copier.</summary>
+    private static string Partner(Invocation inv, List<WorkingCast> rows)
+    {
+        var aimed = rows.SelectMany(r => r.CastInputs.Read<PairTransformInputs>()?.Pair is { } pair ? pair.Reverse() : [r.TargetPlayerId])
+            .FirstOrDefault(p => p is not null && p != inv.Caster && p != inv.SourceCaster);
+        return aimed ?? inv.SourceCaster!;
+    }
+
+    private static void Add(
+        EvalContext ctx, Invocation inv, WorkingCast invCast, WorkingCast src, string? target, JsonElement? effect,
+        Dictionary<string, object?> inputs, string role, Guid? parent)
+    {
+        inputs["is_copy"] = true;
+        inputs["copy_of_cast_id"] = src.Id;
+        ctx.AddCast(seq => new WorkingCast
+        {
+            // One source row can be copied onto two players.
+            Id = target == inv.Caster || target is null ? DeterministicId(inv.CastId, src.Id, ctx.Gen) : Ids.Deterministic($"rfb-copy:{inv.CastId}:{src.Id}:{target}:{ctx.Gen}"),
+            RoundId = ctx.RoundId, CasterId = inv.Caster, CardInstanceId = invCast.CardInstanceId, TargetPlayerId = target,
+            TargetPending = false, EffectKind = src.EffectKind, EffectParams = effect,
+            ParentCastId = parent, CastAt = ctx.S.DbNow, ReactionWindowId = src.ReactionWindowId ?? invCast.ReactionWindowId, Seq = seq, TargetRole = role,
+            CastInputs = JsonSerializer.SerializeToElement(inputs), SourceCastId = inv.CastId, Generation = ctx.Gen,
+            Synthesized = true,
+        });
     }
 
     private static Guid DeterministicId(Guid invocation, Guid source, int gen) =>
@@ -117,11 +183,16 @@ internal sealed class Phase1CastLogResolution : EvalPhase
             foreach (var r in ctx.ClrRows)
             {
                 if (r.CounterKind == EffectKind.ContestedNegate.ToWire() && r.CounterSucceeded && !r.CounterNegated) ctx.NegatedGroups.Add(r.VictimGroup);
-                if (r.RedirectTo is not null) ctx.RedirectMap[r.VictimCastId] = r.RedirectTo;
+                if (r.RedirectTo is null) continue;
+                foreach (var row in Rules.TurnedBackRows(ctx, r)) ctx.RedirectMap[row.Id] = r.RedirectTo;
             }
 
             foreach (var c in ctx.Casts.Where(c => !c.IsCourageSpend))
                 c.Negated = RoundQueries.IsNegated(c.Id, c.CardInstanceId, c.Negated, ctx.NegatedGroups, ctx.ClrRows);
+            foreach (var r in ctx.ClrRows.Where(r => r.RedirectTo is not null))
+                foreach (var c in ctx.Casts.Where(c => c.CardInstanceId == r.VictimGroup && !c.IsCourageSpend))
+                    // Stir the Pot is on two players, so its caster takes the place of the one who turned it back.
+                    if (ctx.CardOfCast(c)?.Name is { } name && CardCapabilities.NeedsSomeoneElse(name) && !CardCapabilities.IsStirThePot(name)) c.Negated = true;
             foreach (var c in ctx.Casts) c.RedirectedToCastId = null;
             foreach (var r in ctx.ClrRows.Where(r => r.RedirectTo is not null))
                 if (!ctx.NegatedGroups.Contains(r.VictimGroup) && ctx.AllCasts.TryGetValue(r.VictimCastId, out var v))
@@ -244,16 +315,18 @@ internal sealed class Phase0bInvocationOutcomes : EvalPhase
                 continue;
             }
 
-            var group = ctx.Casts.Where(c => c.CardInstanceId == inv.SourceGroup && !c.IsCourageSpend).ToList();
+            var group = ctx.Casts.Where(c => c.CardInstanceId == inv.SourceGroup && !c.IsCourageSpend)
+                .OrderBy(c => c.TargetPending ? 1 : 0).ThenBy(c => c.Seq).ToList();
             if (!ctx.Casts.Any(c => c.CardInstanceId == inv.SourceGroup && c.SeizedByCastId == inv.CastId))
             {
                 var ranked = group
                     .GroupBy(c => (c.EffectKind, Params: c.EffectParams.Canon()))
-                    .SelectMany(g => g.OrderBy(c => c.Seq).Select((c, i) => (Cast: c, Rn: i + 1)))
+                    .SelectMany(g => g.Select((c, i) => (Cast: c, Rn: i + 1)))
                     .ToList();
                 foreach (var (c, rn) in ranked)
                 {
-                    var keep = rn == 1 && c.EffectKind is not null && !EffectKinds.IsEagerShim(c.EffectKind);
+                    var keep = rn == 1 && !c.Negated && c.EffectKind is not null && c.EffectKind != EffectKind.RollSwap.ToWire()
+                        && !CardCapabilities.NeedsSomeoneElse(ctx.CardOfCast(c)?.Name);
                     if (keep) { c.TargetPlayerId = inv.SourceCaster; c.TargetRole = "CASTER"; }
                     c.TargetPending = false;
                     if (!keep) c.Negated = true;

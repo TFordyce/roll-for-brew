@@ -251,7 +251,7 @@ The three cards whose whole point is running *another* card's effect (spec #302 
 _Avoid_: effect copy (that's just Saucerer's), spell steal, replay (that's Round replay).
 
 **Seize** (Brew-merang):
-A resolver-derived outcome on a *seized* cast — its effects retargeted to its own caster, every original target dropped (a multi-target cast collapses to just the caster). Derived inside the same recursive, memoised negate fixpoint as `negated` (#308): countering the Brew-merang undoes the seize; Brew-merangs seize Brew-merangs to any depth. Recorded as `spell_casts.seized_by_cast_id` on the seized cast, written by `resolve_round` only. A `block_copy` ward (Bag for Life) on the seized cast's caster blocks the seize — the Brew-merang is still spent, outcome `blocked`.
+A resolver-derived outcome on a *seized* cast — its effects retargeted to its own caster, every original target dropped (a multi-target cast collapses to just the caster). Dice cards and lasting effects move too, and a card that needs two players then does nothing (#722). Derived inside the same recursive, memoised negate fixpoint as `negated` (#308): countering the Brew-merang undoes the seize; Brew-merangs seize Brew-merangs to any depth. Recorded as `spell_casts.seized_by_cast_id` on the seized cast, written by `resolve_round` only. A `block_copy` ward (Bag for Life) on the seized cast's caster blocks the seize — the Brew-merang is still spent, outcome `blocked`.
 _Avoid_: redirect (that's the reactor's own exposure onto the original caster), steal, negate.
 
 **Draw Redirect** (Marked for Brew, Stale Biscuit):

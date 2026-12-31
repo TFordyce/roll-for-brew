@@ -113,6 +113,12 @@ public static partial class SnapshotPatcher
                 return true;
             }
 
+            case ReplaceRoll w:
+                SnapshotPatchState.UpdateEach(state.Rolls(),
+                    r => r.RoundId == w.RoundId && r.Layer == 0 && r.PlayerId == w.PlayerId,
+                    r => r with { Value = w.Value, DiscardedValue = w.DiscardedValue });
+                return true;
+
             case SetRollValue w:
                 SnapshotPatchState.UpdateEach(state.Rolls(),
                     r => r.RoundId == w.RoundId && r.Layer == w.Layer && r.PlayerId == w.PlayerId,

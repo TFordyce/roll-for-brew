@@ -16,6 +16,22 @@ internal static class Rules
             ctx.AllCasts.ToDictionary(kv => kv.Key, kv => kv.Value.ToRow()),
             ctx.CardOfInstance);
 
+    /// <summary>The rows of a card that turning it back moves to its caster (#293): all of them when it's on one player,
+    /// and otherwise only the ones on whoever turned it back.</summary>
+    public static List<WorkingCast> TurnedBackRows(EvalContext ctx, ClrRow redirect)
+    {
+        var aimed = ctx.Casts.Where(c => c.CardInstanceId == redirect.VictimGroup && !c.IsCourageSpend
+            && c.TargetPlayerId is not null && c.TargetRole != "CASTER").ToList();
+        return aimed.Select(c => c.TargetPlayerId).Distinct().Count() == 1 ? aimed
+            : [.. aimed.Where(c => c.TargetPlayerId == redirect.CounterCaster)];
+    }
+
+    /// <summary>One row per effect of a card. A table card has a row for each player it's on, and one from when it was
+    /// played, but it's one effect to whoever copies it.</summary>
+    public static List<WorkingCast> DistinctRows(IEnumerable<WorkingCast> card) =>
+        [.. card.Where(c => !c.IsCourageSpend).OrderBy(c => c.TargetPending ? 1 : 0).ThenBy(c => c.Seq)
+            .DistinctBy(c => (c.EffectKind, c.TargetRole, c.EffectParams.Canon())).OrderBy(c => c.Seq)];
+
     public static List<RollExemption> RollExemptions(EvalContext ctx, List<ClrRow> clr)
     {
         // A counter can itself be countered until the window closes. Only a preview can run

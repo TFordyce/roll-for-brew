@@ -123,9 +123,9 @@ internal static class CastEffectHelpers
             {
                 output = new CopyCastInput(DiceRoll: TryRollDiceModifier(row.EffectParams, dice, fallback: new DiceSpec(1, 6)));
             }
-            else if (kind is { } k && EffectKinds.IsCopyableEager(row.EffectKind) && apprRoll is { } before)
+            else if (kind is { } k && (EffectKinds.IsCopyableEager(row.EffectKind) || k == EffectKind.FixedRoll) && apprRoll is { } before)
             {
-                output = new CopyCastInput(RollTransform: BuildCopyTransform(k, apprentice, before, dice));
+                output = new CopyCastInput(RollTransform: BuildCopyTransform(k, row.EffectParams, apprentice, before, dice));
             }
             if (output is not null) byCast[row.Id.ToString()] = output;
         }
@@ -138,7 +138,7 @@ internal static class CastEffectHelpers
     {
         var group = OrderedCastGroup(s, victimGroup).ToList();
         var transforms = new List<BackfireTransform>();
-        foreach (var row in group.Where(c => EffectKinds.IsCopyableEager(c.EffectKind)))
+        foreach (var row in group.Where(c => EffectKinds.IsCopyableEager(c.EffectKind)).DistinctBy(c => (c.EffectKind, c.EffectParams.Canon())))
             transforms.Add(BuildBackfireTransform(EffectKinds.Parse(row.EffectKind!), dice));
 
         var diceRolls = new Dictionary<string, int>();
@@ -150,7 +150,7 @@ internal static class CastEffectHelpers
         return new BackfirePayload(transforms, diceRolls);
     }
 
-    private static RollTransformPayload BuildCopyTransform(EffectKind kind, string player, int before, IDieRoller dice)
+    private static RollTransformPayload BuildCopyTransform(EffectKind kind, JsonElement? effectParams, string player, int before, IDieRoller dice)
     {
         var (after, rolled) = kind switch
         {
@@ -158,6 +158,7 @@ internal static class CastEffectHelpers
             EffectKind.Disadvantage => RollCompare(before, dice.Roll(20), Math.Min),
             EffectKind.ForcedReroll => (dice.Roll(20), (IReadOnlyList<int>?)null),
             EffectKind.RollFlip => (21 - before, null),
+            EffectKind.FixedRoll => (effectParams.Int("value") ?? before, null),
             // roll_swap: a zero-impact copy; there is no coherent swap on one player.
             _ => (before, null),
         };

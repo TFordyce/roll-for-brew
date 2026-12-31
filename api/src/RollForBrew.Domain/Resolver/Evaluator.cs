@@ -74,6 +74,14 @@ public static class Evaluator
         return ctx;
     }
 
+    /// <summary>The round's cards once every cancel, turn-back and copy is settled, before any dice move (#722).</summary>
+    internal static EvalContext Cards(RoundSnapshot snapshot, Guid roundId)
+    {
+        var ctx = new EvalContext(snapshot, snapshot.Rounds.First(r => r.Id == roundId), new NoDiceRoller()) { IsPreview = true };
+        foreach (var phase in ModifierPipeline.TakeWhile(p => p is not Phase2WardProjection)) phase.Run(ctx);
+        return ctx;
+    }
+
     private static Resolution Run(EvalContext ctx)
     {
         if (ctx.Round.CurrentLayer > 0) return TieLayer(ctx);

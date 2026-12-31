@@ -90,8 +90,11 @@ internal sealed class RollShim
         var casts = CastsOf(EffectKind.RollFlip);
         var before = MinSeq(casts);
         var players = new List<RollTransformPlayer>();
+        var spared = Spared(casts);
         foreach (var (player, value) in _rolls.OrderBy(r => r.Key, StringComparer.Ordinal).ToList())
         {
+            // Seized, it only flips its own caster's die.
+            if (spared.Contains(player) || casts.All(c => c.TargetPlayerId is not null && c.TargetPlayerId != player)) continue;
             // 21 - v > v exactly when v <= 10, so that is a raise.
             var polarity = value <= 10 ? "positive" : "negative";
             if (Ward(player, polarity, before) is { } ward)
@@ -105,13 +108,17 @@ internal sealed class RollShim
         Record(casts, EffectKind.RollFlip, players);
     }
 
+    private static HashSet<string> Spared(IEnumerable<SpellCastRow> casts) =>
+        [.. casts.SelectMany(c => c.CastInputs.Read<SparedInputs>()?.Spared ?? [])];
+
     /// <summary>Returns who must roll off on <paramref name="nextLayer"/> first, or null once swapped.</summary>
     private IReadOnlyList<string>? SwapOrRollOff(IReadOnlyList<SwapRolloffLayer> rolloffs, int nextLayer)
     {
         if (_rolls.Count == 0) return null;
         // The highest and lowest rollers go by total, but only their d20s swap (ADR 0014).
         var modifiers = RoundModifiers.When(_s, CastsOf(EffectKind.RollSwap).MinBy(c => c.Seq)!);
-        RollEntry[] entries = [.. _rolls.Select(r => new RollEntry(r.Key, r.Value, modifiers.GetValueOrDefault(r.Key)))];
+        var spared = Spared(CastsOf(EffectKind.RollSwap));
+        RollEntry[] entries = [.. _rolls.Where(r => !spared.Contains(r.Key)).Select(r => new RollEntry(r.Key, r.Value, modifiers.GetValueOrDefault(r.Key)))];
         var top = RollRanking.Highest(entries);
         if (top.Count == entries.Length) return null;
 
