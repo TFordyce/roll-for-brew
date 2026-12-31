@@ -147,16 +147,43 @@ public class RollSubmissionTests
         Assert.DoesNotContain(d.Writes.OfType<SetCastRollTransform>(), w => w.CastId == adv.Id);
     }
 
-    [Fact]
-    public void A_negated_fixed_roll_does_not_pin()
+    [Theory]
+    [InlineData(1)] // Sleeping Camomile
+    [InlineData(10)] // Steady Hand
+    public void A_fixed_roll_pins_a_die_the_player_typed_in(int pinned)
     {
-        var d = RollSubmission.Auto(Snapshot(casts: [Cast("fixed_roll", effectParams: """{"value": 12}""", negated: true)]), Round, "p-b", new ScriptedDieRoller(3));
+        var pin = Cast("fixed_roll", effectParams: $$"""{"value": {{pinned}}}""");
 
-        Assert.Equal(3, d.Result);
+        var d = RollSubmission.Manual(Snapshot(modifier: 2, casts: [pin]), Round, "p-b", 14);
+
+        Assert.Equal(pinned, d.Result);
+        Assert.Equal(("manual", pinned, 2), (TheRoll(d).InputMode, TheRoll(d).Value, TheRoll(d).ModifierSnapshot));
+        var entry = Transform(d, pin).GetProperty("players")[0];
+        Assert.Equal((14, pinned), (entry.GetProperty("before").GetInt32(), entry.GetProperty("after").GetInt32()));
     }
 
     [Fact]
-    public void A_roll_ward_blocks_a_fixed_roll_that_would_raise_the_die()
+    public void A_fixed_roll_does_not_reach_a_typed_reroll()
+    {
+        var d = RollSubmission.Manual(Snapshot(layer: 1, casts: [Cast("fixed_roll", effectParams: """{"value": 1}""")]), Round, "p-b", 14);
+
+        Assert.Equal(14, d.Result);
+        Assert.Single(d.Writes);
+    }
+
+    [Fact]
+    public void A_negated_fixed_roll_does_not_pin()
+    {
+        var s = Snapshot(casts: [Cast("fixed_roll", effectParams: """{"value": 12}""", negated: true)]);
+
+        Assert.Equal(3, RollSubmission.Auto(s, Round, "p-b", new ScriptedDieRoller(3)).Result);
+        Assert.Equal(3, RollSubmission.Manual(s, Round, "p-b", 3).Result);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_roll_ward_blocks_a_fixed_roll_that_would_raise_the_die(bool typed)
     {
         var pin = Cast("fixed_roll", effectParams: """{"value": 12}""", seq: 5);
         var wardCast = Guid.NewGuid();
@@ -166,7 +193,8 @@ public class RollSubmissionTests
 
         var wardSource = Cast("ward", seq: 1) with { Id = wardCast };
 
-        var d = RollSubmission.Auto(Snapshot(casts: [wardSource, pin], effects: [ward]), Round, "p-b", new ScriptedDieRoller(3));
+        var s = Snapshot(casts: [wardSource, pin], effects: [ward]);
+        var d = typed ? RollSubmission.Manual(s, Round, "p-b", 3) : RollSubmission.Auto(s, Round, "p-b", new ScriptedDieRoller(3));
 
         Assert.Equal(3, d.Result);
         var entry = Transform(d, pin).GetProperty("players")[0];

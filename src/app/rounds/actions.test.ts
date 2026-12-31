@@ -100,6 +100,17 @@ describe("rounds server actions stale-round guards & pipelines", () => {
     await expect(confirmRoundReplayAction(form({ roundId: "r1" }))).rejects.toThrow("replay_not_caster");
   });
 
+  it("submitManualRollAction draws for what the die counts as, not the number typed in (issue #721)", async () => {
+    api.submitManualRoll.mockResolvedValue({ value: 1, version: 4 });
+    await submitManualRollAction(form({ roundId: "r1", value: "12" }));
+    expect(api.recordPendingSpellDraw).toHaveBeenCalledWith("r1", "nat1");
+
+    api.recordPendingSpellDraw.mockReset();
+    api.submitManualRoll.mockResolvedValue({ value: 10, version: 5 });
+    await submitManualRollAction(form({ roundId: "r1", value: "20" }));
+    expect(api.recordPendingSpellDraw).not.toHaveBeenCalled();
+  });
+
   it("submitRollAction and submitManualRollAction share the crit draw + advance pipeline", async () => {
     api.submitRoll.mockResolvedValue({ value: 20, version: 3 });
     await submitRollAction(form({ roundId: "r1" }));

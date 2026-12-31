@@ -41,6 +41,12 @@ describe("test-room server actions", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/admin/test-room");
   });
 
+  it("submitManualRollAsAction draws for what the die counts as, not the number typed in (issue #721)", async () => {
+    api.submitManualRollAs.mockResolvedValue({ value: 1, version: 3 });
+    await submitManualRollAsAction(form({ roundId: "r1", playerId: "p2", value: "12" }));
+    expect(api.drawSpellCardAs).toHaveBeenCalledWith("r1", "nat1", "p2", undefined);
+  });
+
   it("submitManualRollAsAction skips crit draws on non-crit values and handles stale rounds", async () => {
     api.submitManualRollAs.mockResolvedValue({ value: 14, version: 3 });
     await submitManualRollAsAction(form({ roundId: "r1", playerId: "p2", value: "14" }));
