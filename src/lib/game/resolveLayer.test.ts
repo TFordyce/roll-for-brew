@@ -28,7 +28,7 @@ describe("resolveLayer", () => {
     expect(result).toEqual({ outcome: "brewer", playerId: "a" });
   });
 
-  it("tie-breaks multiple nat-1s on modifier alone", () => {
+  it("ties every nat-1, whatever their modifiers", () => {
     const result = resolveLayer([
       entry("a", 1, 5),
       entry("b", 1, 2),
@@ -36,17 +36,7 @@ describe("resolveLayer", () => {
       entry("d", 10, -100),
     ]);
 
-    expect(result).toEqual({ outcome: "brewer", playerId: "b" });
-  });
-
-  it("recurses into a further layer when nat-1 modifiers also tie", () => {
-    const result = resolveLayer([
-      entry("a", 1, 3),
-      entry("b", 1, 3),
-      entry("c", 1, 8),
-    ]);
-
-    expect(result).toEqual({ outcome: "tie", tiedPlayerIds: ["a", "b"] });
+    expect(result).toEqual({ outcome: "tie", tiedPlayerIds: ["a", "b", "c"] });
   });
 
   it("excludes nat-20s in the normal (not-all-nat-20) case", () => {
@@ -59,24 +49,14 @@ describe("resolveLayer", () => {
     expect(result).toEqual({ outcome: "brewer", playerId: "b" });
   });
 
-  it("falls back to modifier-only comparison when every entry is nat-20", () => {
+  it("ties everyone when every entry is nat-20, whatever their modifiers", () => {
     const result = resolveLayer([
       entry("a", 20, 4),
       entry("b", 20, 1),
       entry("c", 20, 7),
     ]);
 
-    expect(result).toEqual({ outcome: "brewer", playerId: "b" });
-  });
-
-  it("ties an all-nat-20 round when modifiers also tie", () => {
-    const result = resolveLayer([
-      entry("a", 20, 4),
-      entry("b", 20, 4),
-      entry("c", 20, 7),
-    ]);
-
-    expect(result).toEqual({ outcome: "tie", tiedPlayerIds: ["a", "b"] });
+    expect(result).toEqual({ outcome: "tie", tiedPlayerIds: ["a", "b", "c"] });
   });
 
   it("ties a non-nat roll+modifier total", () => {
@@ -98,14 +78,14 @@ describe("resolveLayer", () => {
     expect(layer0).toEqual({ outcome: "tie", tiedPlayerIds: ["b", "c"] });
 
     const layer1 = resolveLayer([
-      entry("b", 5, 3),
-      entry("c", 2, 6),
+      entry("b", 5, 0),
+      entry("c", 5, 0),
     ]);
     expect(layer1).toEqual({ outcome: "tie", tiedPlayerIds: ["b", "c"] });
 
     const layer2 = resolveLayer([
-      entry("b", 9, 3),
-      entry("c", 1, 6),
+      entry("b", 9, 0),
+      entry("c", 6, 0),
     ]);
     expect(layer2).toEqual({ outcome: "brewer", playerId: "c" });
   });

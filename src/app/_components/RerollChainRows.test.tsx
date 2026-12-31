@@ -19,4 +19,12 @@ describe("RerollChainRows", () => {
     expect(html).toContain("Reroll 1");
     expect(html).not.toContain("Reroll 2");
   });
+
+  it("shows a reroll's bare die, but keeps the modifier an older round was decided with (ADR 0014)", () => {
+    const level = { layer: 1, roll: 6, nat: null, tied: false };
+    const html = (modifier: number) =>
+      renderToStaticMarkup(<RerollChainRows chain={[{ ...level, modifier, badgeValue: 6 + modifier }]} />);
+    expect(html(0)).not.toContain(" = ");
+    expect(html(3)).toContain(" = ");
+  });
 });

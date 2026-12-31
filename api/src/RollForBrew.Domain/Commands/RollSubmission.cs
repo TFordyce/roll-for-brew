@@ -97,7 +97,7 @@ public static class RollSubmission
             value = effAdvantage ? Math.Max(value, second.Value) : Math.Min(value, second.Value);
         }
 
-        writes.Add(new InsertRoll(roundId, player, layer, value, "in_app", Modifier(s, round.RoomId, player), discarded));
+        writes.Add(new InsertRoll(roundId, player, layer, value, "in_app", Modifier(s, round, player), discarded));
 
         var warded = advWard is not null || disWard is not null;
         if (!fixedApplied && (effAdvantage || effDisadvantage || condition is not null || warded))
@@ -128,7 +128,7 @@ public static class RollSubmission
     {
         CheckValue(value);
         var round = Rollable(s, roundId, player, asAdmin);
-        return new Decision<bool>([new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s!, round.RoomId, player))], Changed, true);
+        return new Decision<bool>([new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s!, round, player))], Changed, true);
     }
 
     /// <summary>An admin enters the number a player at the table read out, folding them into a
@@ -149,7 +149,7 @@ public static class RollSubmission
         [
             new EnsureRoomPlayer(round.RoomId, player),
             new InsertRoundParticipant(roundId, player),
-            new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s, round.RoomId, player), EnteredByAdmin: true),
+            new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s, round, player), EnteredByAdmin: true),
         ];
         if (value is 1 or 20)
             writes.AddRange(DrawLanding.RecordCritDraw(s, roundId, player, value == 1 ? "nat1" : "nat20").Writes);
@@ -180,8 +180,9 @@ public static class RollSubmission
         return round;
     }
 
-    private static int Modifier(RoundSnapshot s, Guid roomId, string player) =>
-        s.RoomPlayers.FirstOrDefault(p => p.RoomId == roomId && p.PlayerId == player)?.Modifier ?? 0;
+    /// <summary>A roll-off compares bare d20s (ADR 0014), so only a first roll carries a modifier.</summary>
+    private static int Modifier(RoundSnapshot s, RoundRow round, string player) =>
+        round.CurrentLayer > 0 ? 0 : s.RoomPlayers.FirstOrDefault(p => p.RoomId == round.RoomId && p.PlayerId == player)?.Modifier ?? 0;
 
     private static SetCastRollTransform Transform(
         Guid castId, EffectKind kind, RollTransformPlayer player, bool? cancelled = null,

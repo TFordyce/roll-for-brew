@@ -28,7 +28,7 @@ export function RerollChainRows({ chain }: { chain: RerollChainLevel[] }) {
               ) : null}
             </span>
             <div className="flex items-center gap-2">
-              {level.rolloff ? (
+              {level.modifier === 0 && !level.nat ? (
                 <DieIcon shape="d20" value={level.roll} className="h-5 w-5" />
               ) : (
                 <RollCalculation roll={level.roll} modifier={level.modifier} rich discardedRoll={null} />

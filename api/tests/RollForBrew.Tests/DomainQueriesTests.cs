@@ -202,20 +202,7 @@ public class DomainQueriesTests
         Assert.True(Compelled.HasLegalTarget(snap, Round1, "p-a", genieInst.Id, withBlessingInDeck));
     }
 
-    // ---- RoundQueries: PickLowest, FreeHandSlot, RollExemptions open-window guard
-
-    [Fact]
-    public void PickLowest_handles_nat1_reduced_nat1_all_nat20_and_ordinal_ties()
-    {
-        Assert.Equal(["p-a"], RoundQueries.PickLowest([new("p-b", 12, 0m), new("p-a", 5, 0m)]));
-        Assert.Equal(["p-a", "p-b"], RoundQueries.PickLowest([new("p-b", 6, 0m), new("p-a", 6, 0m)]));
-        Assert.Equal(["p-b"], RoundQueries.PickLowest([new("p-a", 1, 3m), new("p-b", 1, 1m)]));
-        // Dice-reduced 1 is not a natural 1.
-        Assert.Equal(["p-b"], RoundQueries.PickLowest([new("p-a", 1, 5m, DiceReduced: true), new("p-b", 2, 0m)]));
-        // All natural 20s fall to lowest modifier.
-        Assert.Equal(["p-b"], RoundQueries.PickLowest([new("p-a", 20, 4m), new("p-b", 20, 1m)]));
-        Assert.Empty(RoundQueries.PickLowest([]));
-    }
+    // ---- RoundQueries: FreeHandSlot, RollExemptions open-window guard
 
     [Fact]
     public void FreeHandSlot_returns_held_then_pending_swap_then_null()
