@@ -13,7 +13,6 @@ export function CompelledCastPanel({
   selfPlayerId,
   dispellableEffects,
   heistTargetIds,
-  castBlocked = null,
 }: {
   roundId: string;
   compelled: CompelledCast | null;
@@ -24,7 +23,6 @@ export function CompelledCastPanel({
   selfPlayerId: string;
   dispellableEffects: DispellableEffect[];
   heistTargetIds: string[];
-  castBlocked?: string | null;
 }) {
   if (!compelled && waitingOnNames.length === 0) return null;
 
@@ -51,7 +49,6 @@ export function CompelledCastPanel({
                   selfPlayerId={selfPlayerId}
                   heistTargetIds={heistTargetIds}
                   compelled
-                  castBlocked={castBlocked}
                 />
               )
             ) : null}

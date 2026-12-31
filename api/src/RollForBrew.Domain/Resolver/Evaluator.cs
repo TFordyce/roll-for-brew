@@ -105,16 +105,34 @@ public static class Evaluator
         var tied = RollRanking.Lowest([.. rolls.Select(r => new RollEntry(r.PlayerId, r.Value, Modifier: 0))]);
         var one = tied.Count == 1;
         var outcome = one ? "brewer" : "tie";
-        var supersededEarls = SupersededEarlEffectIds(ctx.S, ctx.Round, outcome, [], null);
+        var earlTransfer = one ? LooseLeafEarlTransfer(ctx, tied[0]) : null;
+        var supersededEarls = SupersededEarlEffectIds(ctx.S, ctx.Round, outcome, [], earlTransfer);
         return new Resolution(
             outcome, layer, one ? tied[0] : null, one ? "default" : null, one ? null : tied,
-            ctx.ParticipantCount, null, false, null, null, [], null,
+            ctx.ParticipantCount, null, false, earlTransfer, null, [], null,
             new DerivedCastState([], [], new Dictionary<string, int>(), ctx.RoomId, ctx.RoundId, ctx.S.DbNow,
                 // The Trace stays empty (#219), but a Tie-Break Reroll Layer's Tea Maker commit
                 // still moves the Heist cards and records the replay, as finalize_layer does.
                 one ? Phase6HeistsAndMarks.Moves(ctx) : [],
                 PendingReplayCaster(ctx),
                 supersededEarls));
+    }
+
+    /// <summary>An Earl who loses a Loose Leaf roll-off makes tea, and passes the title to whoever played it (#727).</summary>
+    private static EarlTransfer? LooseLeafEarlTransfer(EvalContext ctx, string loser)
+    {
+        if (ctx.LiveEffects.FirstOrDefault(e => ActiveEffects.IsEarl(e) && e.TargetPlayerId == loser) is not { } title) return null;
+        // A holder who can't make tea is only here because nobody could, which forces nothing on the Earl.
+        var rolledOff = ctx.S.RoundLayerParticipants
+            .Where(p => p.RoundId == ctx.RoundId && p.Layer > 0)
+            .Select(p => p.PlayerId).ToHashSet();
+        return ctx.Casts
+            .Where(c => c.EffectKind == EffectKind.NamedTeaMakerRolloff.ToWire() && !c.Negated && c.TargetPlayerId is { } holder
+                && holder != loser && rolledOff.Contains(holder)
+                && !ctx.LiveEffects.Any(e => e.EffectKind == EffectKind.BrewerImmunity.ToWire() && e.TargetPlayerId == holder))
+            .OrderBy(c => c.CastAt).ThenBy(c => c.Seq)
+            .Select(c => new EarlTransfer(title.Id, loser, c.TargetPlayerId!, c.Id))
+            .FirstOrDefault();
     }
 
     /// <summary>Who a pending Round Replay would be recorded for (record_pending_round_replay).

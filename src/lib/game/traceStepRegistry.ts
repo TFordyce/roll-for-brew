@@ -486,12 +486,14 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
     resolverPhase: "5",
   },
   named_tea_maker_rolloff: {
-    parse: (raw) => ({ kind: "named_tea_maker_rolloff", rolloffOpponents: raw.rolloff_opponent_ids ?? [] }),
+    parse: (raw) => ({ kind: "named_tea_maker_rolloff", rolloffOpponents: raw.rolloff_opponent_ids ?? [], earlOpponent: raw.earl_opponent_id ?? null }),
     sentence: ({ detail, names: { target, caster, cardName }, displayName }) => {
       const played = playedBy(caster, cardName);
       const opponents = detail.rolloffOpponents.map(displayName);
       return opponents.length > 0
-        ? `${played} — ${target} is named Tea Maker, so ${joinNames([target, ...opponents], "")} roll off; the ${opponents.length > 1 ? "lowest" : "lower"} roll brews`
+        ? `${played} — ${target} is named Tea Maker, so ${joinNames([target, ...opponents], "")} roll off; the ${opponents.length > 1 ? "lowest" : "lower"} roll brews${
+            detail.earlOpponent ? `. If ${displayName(detail.earlOpponent)} does, the Earl title passes to ${target}` : ""
+          }`
         : `${played} — no effect: there's no second-lowest roller to roll off against`;
     },
     status: defaultStepStatus,

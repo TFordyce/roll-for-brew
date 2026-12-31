@@ -107,6 +107,9 @@ public static class Refusals
     public static readonly Refusal SpendAmountRequired = new("spend_amount_required", RefusalKind.Input, "A spend amount is required.");
     public static readonly Refusal NoPreviousRound = new("no_previous_round", RefusalKind.Rule, "There is no previous round to pick a tea maker from.");
     public static readonly Refusal LastTeaMakerAbsent = new("last_tea_maker_absent", RefusalKind.Rule, "Last round's tea maker is not in this round.");
+    public static readonly Refusal NoValidTarget = new("no_valid_target", RefusalKind.Rule, "That card has nobody to act on right now.");
+    public static readonly Refusal TargetCannotMakeTea = new("target_cannot_make_tea", RefusalKind.Rule, "That player cannot be made to brew.");
+    public static readonly Refusal TargetNotRolling = new("target_not_rolling", RefusalKind.Rule, "That player is not rolling this round.");
     public static readonly Refusal HeistTargetEmptyHand = new("heist_target_empty_hand", RefusalKind.Rule, "That player is not holding a card to steal.");
     public static readonly Refusal NotDieTarget = new("not_die_target", RefusalKind.Auth, "Only the affected player can resolve this die.");
     public static readonly Refusal NoPendingSpellDie = new("no_pending_spell_die", RefusalKind.State, "This cast has no pending die to resolve.");

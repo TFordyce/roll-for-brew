@@ -60,7 +60,8 @@ public static class SpellDice
         if (round.Status != "closed")
             throw Refusals.RoundNotOpenForCasting.Exception($"{fn}: round is not awaiting a pick");
 
-        var outstanding = RoundQueries.OutstandingRevoltCasts(s!, roundId).Select(c => c.Id).ToList();
+        var casts = RoundQueries.OutstandingRevoltCasts(s!, roundId);
+        var outstanding = casts.Select(c => c.Id).ToList();
         if (outstanding.Count == 0 && s!.SpellCasts.Any(c => c.RoundId == roundId && !c.Negated && c.TargetPlayerId is null
                 && c.EffectParams.Text("picker") == "lowest_roller" && !c.CastInputs.Has("revolt_pick_abandoned")))
             throw Refusals.RevoltPickerNotReady.Exception($"{fn}: the dice aren't final yet");
@@ -71,6 +72,10 @@ public static class SpellDice
             throw Refusals.NotRevoltPicker.Exception($"{fn}: only the lowest roller can choose who makes tea");
         if (!s!.RoundParticipants.Any(p => p.RoundId == roundId && p.PlayerId == targetPlayerId && p.ExcludedAt is null))
             throw Refusals.InvalidCastTarget.Exception($"{fn}: target is not a participant in this round");
+        // The newest one decides who makes tea.
+        var deciding = casts.OrderBy(c => c.CastAt).ThenBy(c => c.Seq).Last();
+        if (CardPlayability.RefusesTarget(s, roundId, deciding.CasterId, "TABLE", deciding.EffectKind, deciding.EffectParams, targetPlayerId) is { } refused)
+            throw refused.Exception();
 
         return new Decision<bool>([new PickRevoltTarget(outstanding, targetPlayerId, player)], Changed, true);
     }

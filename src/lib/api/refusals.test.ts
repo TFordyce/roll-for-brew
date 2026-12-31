@@ -157,6 +157,7 @@ describe("castBlockedMessage", () => {
     expect(castBlockedMessage(null)).toBeNull();
     expect(castBlockedMessage("last_tea_maker_absent")).toContain("isn't in this round");
     expect(castBlockedMessage("no_previous_round")).toContain("no earlier round today");
+    expect(castBlockedMessage("no_valid_target")).toContain("nobody this card can be used on");
     expect(castBlockedMessage("something_new")).toBe("You can't play this card right now.");
   });
 });

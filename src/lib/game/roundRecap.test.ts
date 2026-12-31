@@ -499,7 +499,7 @@ describe("buildRoundRecap", () => {
   describe("Loose Leaf roll-off (issue #431)", () => {
     const rolloff = (over: Partial<ResolutionTraceStep> = {}) =>
       step({
-        detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"] },
+        detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"], earlOpponent: null },
         sourceCast: { castId: "C0", activeEffectId: null, cardName: "Loose Leaf", casterPlayerId: "ada" },
         targetPlayer: "ada",
         before: { type: "status", value: "brewer" },
@@ -520,9 +520,16 @@ describe("buildRoundRecap", () => {
     });
 
     it("names every roller tied at second-lowest when they all roll off", () => {
-      const [s] = render([rolloff({ detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben", "cass"] } })]).phases.flatMap((p) => p.steps);
+      const [s] = render([rolloff({ detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben", "cass"], earlOpponent: null } })]).phases.flatMap((p) => p.steps);
       expect(s!.sentence).toBe(
         "Ada played Loose Leaf — Ada is named Tea Maker, so Ada, Ben and Cass roll off; the lowest roll brews",
+      );
+    });
+
+    it("says who gets the Earl title if the Earl loses the roll-off (#727)", () => {
+      const [s] = render([rolloff({ detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"], earlOpponent: "ben" } })]).phases.flatMap((p) => p.steps);
+      expect(s!.sentence).toBe(
+        "Ada played Loose Leaf — Ada is named Tea Maker, so Ada and Ben roll off; the lower roll brews. If Ben does, the Earl title passes to Ada",
       );
     });
 
@@ -531,7 +538,7 @@ describe("buildRoundRecap", () => {
         rolloff({
           outcome: "no-op",
           after: { type: "status", value: "no effect" },
-          detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: [] },
+          detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: [], earlOpponent: null },
         }),
       ]).phases.flatMap((p) => p.steps);
       expect(s!.sentence).toBe("Ada played Loose Leaf — no effect: there's no second-lowest roller to roll off against");
@@ -545,7 +552,7 @@ describe("buildRoundRecap", () => {
             rolloff({
               outcome: "no-op",
               after: { type: "status", value: "no effect" },
-              detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: [] },
+              detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: [], earlOpponent: null },
             }),
           ],
           { layerZeroOutcome: "tie" },
@@ -566,7 +573,7 @@ describe("buildRoundRecap", () => {
           rolloff_opponent_ids: ["ben", "cass"],
         },
       ]);
-      expect(parsed!.detail).toEqual({ kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben", "cass"] });
+      expect(parsed!.detail).toEqual({ kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben", "cass"], earlOpponent: null });
       expect(parseResolutionTrace([{ ...step(), display_kind: "flat_modifier" }])[0]!.detail).toEqual({
         kind: "flat_modifier",
         courageToken: false,
@@ -2506,7 +2513,7 @@ describe("buildRoundRecap: reads kind-specific payloads from step.detail (issue 
           }),
           step({
             displayKind: "named_tea_maker_rolloff",
-            detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"] },
+            detail: { kind: "named_tea_maker_rolloff", rolloffOpponents: ["ben"], earlOpponent: null },
             sourceCast: { castId: "C3", activeEffectId: null, cardName: "Mug-off", casterPlayerId: "cass" },
             targetPlayer: "ada",
             before: { type: "status", value: "brewer" },

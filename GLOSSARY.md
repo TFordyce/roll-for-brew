@@ -76,7 +76,7 @@ _Avoid_: no-modifier-gain (the retired yes/no), cups made (that's the default va
 The fixed order in which a round's Tea Maker is picked when several cards compete (ADR 0005, #425). The first rung that names someone wins:
 1. **Declared number** — Inscribed Saucer's number matched by a roll.
 2. **Tea-maker override** — the last cast wins. Its mode is one of `highest_modifier`, `highest_roll`, `chosen`, `prev_round_highest` or `conditional_chosen`; an override whose condition fails never enters. Last Drip (`prev_round_highest`) names whoever made tea in the previous round (#715). With no previous round, or if they aren't in this one, it can't be played; if they leave after it was played, it never enters.
-3. **Loose Leaf roll-off** — applied once a Tea Maker is named, whichever rung named them. If the named player cast Loose Leaf this round, they and the second-lowest roller (ranked as in ADR 0014) go to a Tie-Break Reroll, and the lowest roll brews with the normal Modifier Gain. Everyone tied for second-lowest joins the roll-off; player id never breaks that tie. With no distinct second-lowest roller — fewer than three in the running, as in a two-player round, or the holder alone is second-lowest — the card does nothing.
+3. **Loose Leaf roll-off** — applied once a Tea Maker is named, whichever rung named them. If the named player cast Loose Leaf this round, they and the second-lowest roller (ranked as in ADR 0014) go to a Tie-Break Reroll, and the lowest roll brews with the normal Modifier Gain. Everyone tied for second-lowest joins the roll-off; player id never breaks that tie. Players who can't be Tea Maker are skipped, except the Earl, who passes the title to the holder if they lose (#727). With no distinct second-lowest roller — a two-player round, or the holder alone is second-lowest — the card does nothing.
 4. **Default** — the lowest roller (ADR 0014).
 
 **Brewer Immunity** isn't a rung of its own. It filters every rung: an immune candidate counts as no match, and selection falls through to the next candidate. A round with a payable Brew Debt skips the ladder entirely. Cloud of Cream's targeting skip isn't part of the ladder: it only steers the `highest_modifier` override's pick, and doesn't interact with the other override modes.
@@ -84,6 +84,7 @@ _Avoid_: override order, brewer priority.
 
 **Brewer Immunity**:
 A Participant who can't be Tea Maker (a `brewer_immunity` active effect). The Last Cuppa grants it for the rest of the day, and no card can get past it or dispel it; the **Earl** title grants it until the title passes on or is dispelled; Tea Cosy grants it for the one round it is cast in, and a dispel can end it. If every Participant is immune and no override lands, immunity gives way to a Tie-Break Reroll among them all.
+A card that makes someone brew can't be aimed at an immune player, and can't be played when it has nobody else to act on (#727). The Earl can still be forced.
 _Avoid_: exempt (that's Roll Exemption — not rolling, which is separate), protected, warded (wards guard values, not the brew).
 
 **Earl** (Earl of Earl Grey):

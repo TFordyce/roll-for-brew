@@ -25,6 +25,7 @@ A card does what its text says, using the modifiers and dice players have when i
 11. **Turning a card back moves the whole card to its caster** (Mug Mirror, Brew-merang), dice cards and lasting ones included (#722). If the card was on several players, Mug Mirror only saves whoever played it. A roll the card had changed is put back, using the dice already rolled, and its caster's roll is changed instead. A card that needs two players, such as Chai-nge of Heart or Brew-tal Swap, does nothing once turned on its caster.
 12. **A copy resolves right after the original, once** (Saucerer's Apprentice, #722). It lands on the copier. A copy of a card that needs two players puts the copier in the caster's place, against the same target. Saving Steep's nat 1 also repeats a card once, however many players it was on.
 13. **Protection covers every change to a modifier**, up or down, for both sides of a swap. It only covers what is played after it.
+14. **A card with nobody to act on can't be played** (#727). The player keeps it and is told why (`CardPlayability`). A player who can't make tea can't be picked by a card that makes someone brew, except the Earl, who passes the title to the caster. A player who isn't rolling can't be made to reroll. Genie in the Teapot follows the same checks, and Brewmageddon forfeits the card. What only becomes true after the card is played doesn't stop the round: the card does nothing.
 
 ## How
 

@@ -389,8 +389,10 @@ public static class RoomViewProjector
         IReadOnlyList<string> heist = castWindowOpenForAction && Holds("Tea Heist")
             ? BuildHeistTargets(ctx.S, ctx.Active!.Id, ctx.Me)
             : [];
-        var castBlocked = castWindowOpenForAction && heldInstance is not null && ctx.CardsById.TryGetValue(heldInstance.CardId, out var inHand)
-            ? CardPlayability.BlockedBy(ctx.S, ctx.Active!.Id, inHand)?.Code
+        // A compelled card with nobody to act on was forfeited, so one still owed has to be playable.
+        var castBlocked = ctx.Active is not null && compelled.MyCompelled is null && heldInstance is not null && ctx.CardsById.TryGetValue(heldInstance.CardId, out var inHand)
+            && (inHand.CastingTime == "R" ? ReactionWindows.NewestOpen(ctx.S, ctx.Active.Id) is not null : ctx.IsOpen)
+            ? CardPlayability.BlockedBy(ctx.S, ctx.Active.Id, inHand, ctx.Me)?.Code
             : null;
 
         return new HandState(held, heldCard, heldReaction, pendingDraw, pendingCasts, pendingDice, spellDieMode, dispellable, heist, castBlocked);

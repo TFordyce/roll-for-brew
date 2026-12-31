@@ -233,7 +233,6 @@ export function RoomScreen({
           selfPlayerId={selfPlayerId}
           dispellableEffects={selected.dispellableEffects}
           heistTargetIds={viewer.heistTargetIds}
-          castBlocked={castBlocked}
         />
       ) : null}
 
@@ -409,6 +408,7 @@ export function RoomScreen({
           compelled={reaction.compelled}
           courageTokens={reaction.courageTokens}
           selfModifier={roster.find((r) => r.playerId === selfPlayerId)?.modifier ?? 0}
+          castBlocked={castBlocked}
         />
       ) : null}
 

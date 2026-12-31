@@ -177,6 +177,7 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
     expect(steps[2]!.detail).toEqual({
       kind: "named_tea_maker_rolloff",
       rolloffOpponents: ["ben", "cass"],
+      earlOpponent: null,
     });
     expect(steps[3]!.detail).toEqual({
       kind: "tea_maker_override",

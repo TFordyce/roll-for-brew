@@ -30,6 +30,9 @@ public sealed record CastRequest(
 /// </summary>
 public static class SpellCasting
 {
+    /// <summary>Wild Brew Surge's 6: the caster chooses who makes tea.</summary>
+    private static readonly JsonElement WildChoice = DomainJson.ToElement(new TeaMakerOverrideParams("chosen"));
+
     private delegate Guid? CardCastHandler(
         CastContext ctx, string cardName, Guid cardId, string? target, IReadOnlyList<string>? chosen);
 
@@ -75,14 +78,20 @@ public static class SpellCasting
         var isGenie = CardCapabilities.IsGenie(card.Name);
         if (isGenie)
         {
-            var named = GenieTarget(s, roundId, req, s.InDeck.ToHashSet());
+            var named = GenieTarget(s, roundId, player, req, s.InDeck.ToHashSet());
             cardId = named.Id;
             stamp = named.Target;
         }
-        else if (CardPlayability.BlockedBy(s, roundId, card) is { } blocked)
+        else if (!compelled && CardPlayability.BlockedBy(s, roundId, card, player) is { } blocked)
             throw blocked.Exception();
 
         var (target, pending, chosen) = ResolveCastTarget(s, roundId, player, stamp, req, compelled);
+        if (target is not null)
+            foreach (var e in s.SpellCardEffects.Where(e => e.CardId == cardId && e.TargetRole == "TARGET"))
+                CheckTarget(s, roundId, player, stamp, e.EffectKind, e.EffectParams, target);
+        // Checked before the die, so a refusal can't give away what it landed on.
+        if (stamp == "WILD" && req.TargetPlayerId is { } wildTarget)
+            CheckTarget(s, roundId, player, stamp, EffectKind.TeaMakerOverride.ToWire(), WildChoice, wildTarget);
 
         var writes = new List<Write> { new ReturnCardToDeck(held.InstanceId) };
         var writer = new CastWriter(writes, roundId, player, held.InstanceId, s.DbNow, newId: newId);
@@ -120,6 +129,8 @@ public static class SpellCasting
             throw Target("set_spell_cast_target: this card cannot target yourself");
         if (!IsParticipant(s, roundId, targetPlayerId))
             throw Target("set_spell_cast_target: target is not a participant in this round");
+
+        CheckTarget(s, roundId, player, stamp, cast.EffectKind, cast.EffectParams, targetPlayerId);
 
         var writes = new List<Write> { new SetCastTarget(castId, targetPlayerId) };
         var afterTarget = SnapshotPatcher.Apply(s, writes);
@@ -190,7 +201,7 @@ public static class SpellCasting
 
     /// <summary>Genie in the Teapot names any other non-Epic Action card whose instance is in the
     /// deck; its effect resolves as if played, and the named instance stays where it is.</summary>
-    private static SpellCardRow GenieTarget(RoundSnapshot s, Guid roundId, CastRequest req, IReadOnlySet<Guid> inDeckCardIds)
+    private static SpellCardRow GenieTarget(RoundSnapshot s, Guid roundId, string player, CastRequest req, IReadOnlySet<Guid> inDeckCardIds)
     {
         var name = req.InvokedCardName
             ?? throw Choice("cast_spell_card: Genie in the Teapot must name a card");
@@ -198,11 +209,18 @@ public static class SpellCasting
             ?? throw Choice($"cast_spell_card: no card named {name}");
         if (RoundQueries.GenieRefusalReason(s, named, inDeckCardIds) is { } refusal)
             throw Choice(refusal);
-        if (CardPlayability.BlockedBy(s, roundId, named) is { } blocked)
+        if (CardPlayability.BlockedBy(s, roundId, named, player) is { } blocked)
             throw blocked.Exception();
         if (named.Target is "OPPONENT" or "PLAYER" && req.TargetPlayerId is null)
             throw Choice($"cast_spell_card: Genie must choose the target for {name} now");
         return named;
+    }
+
+    private static void CheckTarget(
+        RoundSnapshot s, Guid roundId, string player, string stamp, string? effectKind, JsonElement? effectParams, string target)
+    {
+        if (CardPlayability.RefusesTarget(s, roundId, player, stamp, effectKind, effectParams, target) is { } refused)
+            throw refused.Exception();
     }
 
     private static (string? Target, bool Pending, IReadOnlyList<string>? Chosen) ResolveCastTarget(
@@ -458,7 +476,7 @@ public static class SpellCasting
                 var chosen = ctx.Writer.Emit(
                     EffectKind.TeaMakerOverride,
                     targetPlayerId: requestedTarget,
-                    effectParams: DomainJson.ToElement(new TeaMakerOverrideParams("chosen")),
+                    effectParams: WildChoice,
                     targetRole: "WILD",
                     targetPending: requestedTarget is null);
                 ctx.Writer.Emit(
