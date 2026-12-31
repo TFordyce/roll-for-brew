@@ -14,6 +14,7 @@ const wireRecap: RoundRecapResponse = {
   layerParticipants: [],
   reactionSkips: [{ playerId: "q", reason: "vote" }],
   swapRolloffs: [],
+  teaMakerRolloffLayers: [],
 };
 
 describe("getRoundRecap", () => {

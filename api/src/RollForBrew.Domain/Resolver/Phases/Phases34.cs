@@ -169,9 +169,7 @@ internal sealed class Phase3RollInputs : EvalPhase
         if (row.Cast.EffectKind != EffectKind.RollSwap.ToWire()) return [];
         var end = (row.Player.WouldBeAfter ?? row.Player.After) < row.Player.Before ? SwapEnd.High : SwapEnd.Low;
         var held = SwapRolloffs.Of(ctx.S, ctx.RoundId).Where(r => r.End == end)
-            .Select(r => new SwapRolloffTrace(r.End, r.Layer,
-                [.. ctx.S.Rolls.Where(x => x.RoundId == ctx.RoundId && x.Layer == r.Layer)
-                    .OrderBy(x => x.PlayerId, StringComparer.Ordinal).Select(x => new SwapRolloffRoll(x.PlayerId, x.Value))]))
+            .Select(r => new SwapRolloffTrace(r.End, r.Layer, Rules.RolloffRolls(ctx, r.Layer)))
             .ToList();
         return held.Count == 0 ? [] : [(SwapRolloffs.InputsKey, DomainJson.ToElement(held))];
     }

@@ -1,3 +1,5 @@
+using RollForBrew.Domain.Protocols;
+
 namespace RollForBrew.Domain.Resolver;
 
 public static class Committer
@@ -5,6 +7,14 @@ public static class Committer
     public static IReadOnlyList<Write> Commit(Resolution resolution)
     {
         var d = resolution.Derived;
+        if (resolution.PendingRolloff is { } rolloff)
+            return
+            [
+                new MergeCastInputs(d.RoundId, rolloff.CardInstanceId, rolloff.CasterId,
+                    DomainJson.ToJson(new TeaMakerRolloffInputs(rolloff.Layers))),
+                new AdvanceTieLayer(d.RoundId, resolution.TiedPlayerIds!),
+            ];
+
         var writes = new List<Write>();
 
         foreach (var row in d.SynthesizedCasts.OrderBy(c => c.Seq))

@@ -46,9 +46,9 @@ public sealed record ExcludeStalledRollers(Guid RoundId, int Layer, IReadOnlyLis
     public override bool Advances => !CancelsRound;
 }
 
-/// <summary>A Swap Roll-off (#707) rolls for whoever is missing. Excluding them, as a Tie-Break Reroll
-/// does, would let a player escape the swap by not rolling.</summary>
-public sealed record RollStalledSwapRolloff(Guid RoundId, int Layer, IReadOnlyList<string> PlayerIds) : StallAction(RoundId);
+/// <summary>A Swap or Tea-Maker Roll-off rolls for whoever is missing. Excluding them, as a Tie-Break
+/// Reroll does, would let a player escape the card by not rolling.</summary>
+public sealed record RollStalledCardRolloff(Guid RoundId, int Layer, IReadOnlyList<string> PlayerIds) : StallAction(RoundId);
 
 /// <summary>The room's Round Replay decision outran the timeout: it is auto-declined, so the round
 /// stands (auto_decline_stalled_round_replays, scoped to this room).</summary>
@@ -88,13 +88,13 @@ public static class StallCheck
             dbNow, round.Status, round.StartedAt, round.ClosedAt, layer, LayerEnteredAt(s, round.Id, layer),
             CompelledStepWaiting: false, CompelledStepEndedAt(s, round.Id), LayerZeroWindowClosedAt(s, round.Id),
             SkipVotePollStartedAt: null, PendingReplayCreatedAt: null));
-        var swapRolloff = SwapRolloffs.At(s, round.Id, layer) is not null;
-        if (!Stalled(layerStart, swapRolloff ? StallDeadline.SwapRolloffTimeout : null)) return null;
+        var cardRolloff = CardRolloffs.IsAt(s, round.Id, layer);
+        if (!Stalled(layerStart, cardRolloff ? StallDeadline.CardRolloffTimeout : null)) return null;
 
         var stalled = readiness.ExpectedRollerIds.Where(p => !readiness.RolledIds.Contains(p)).ToList();
         if (stalled.Count > 0)
         {
-            if (swapRolloff) return new RollStalledSwapRolloff(round.Id, layer, stalled);
+            if (cardRolloff) return new RollStalledCardRolloff(round.Id, layer, stalled);
             var left = layer == 0
                 ? s.RoundParticipants.Count(p => p.RoundId == round.Id && p.ExcludedAt is null && !stalled.Contains(p.PlayerId))
                 : int.MaxValue;
@@ -175,7 +175,7 @@ public static class StallEnforcement
             .. x.PlayerIds.SelectMany(p => RoundLifecycle.Exclude(s, roundId, p, x.Layer).Writes),
             .. x.CancelsRound ? [new CancelRound(roundId)] : Array.Empty<Write>(),
         ],
-        RollStalledSwapRolloff r => RollFor(s, roundId, r.PlayerIds, dice),
+        RollStalledCardRolloff r => RollFor(s, roundId, r.PlayerIds, dice),
         ReleaseStalledHolds h =>
         [
             .. h.PendingDieCastIds.Select(id => (Write)new SetCastDiceRoll(id, Roll(s, id, dice))),

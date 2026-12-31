@@ -14,7 +14,9 @@ import type {
   StepCastPhaseLookup,
   StepNames,
   StepStatus,
+  RolloffRoll,
   SwapRolloffRolls,
+  TeaMakerRolloffRolls,
   TraceStepCondition,
   TraceStepKindTable,
 } from "./traceStepTypes";
@@ -71,20 +73,28 @@ function parsePairOp(raw: string | null | undefined): RollPairOp | null {
   return raw === "swap" || raw === "min" || raw === "max" ? raw : null;
 }
 
-function parseSwapRolloffs(raw: RawTraceStep["swap_rolloffs"]): SwapRolloffRolls[] {
-  return (raw ?? []).map((r) => ({
-    end: r.end,
-    rolls: r.rolls.map((roll) => ({ playerId: roll.player_id, value: roll.value })),
-  }));
+function parseRolloffRolls(raw: { player_id: string; value: number }[]): RolloffRoll[] {
+  return raw.map((roll) => ({ playerId: roll.player_id, value: roll.value }));
 }
 
-function swapRolloffClause(rolloffs: SwapRolloffRolls[], displayName: (playerId: string) => string): string {
-  const first = rolloffs[0];
-  if (!first) return "";
+function parseSwapRolloffs(raw: RawTraceStep["swap_rolloffs"]): SwapRolloffRolls[] {
+  return (raw ?? []).map((r) => ({ end: r.end, rolls: parseRolloffRolls(r.rolls) }));
+}
+
+function parseTeaMakerRolloffs(raw: RawTraceStep["tea_maker_rolloffs"]): TeaMakerRolloffRolls[] {
+  return (raw ?? []).map((r) => ({ pick: r.pick, rolls: parseRolloffRolls(r.rolls) }));
+}
+
+function rolloffClause(
+  tiedFor: string,
+  rolloffs: { rolls: RolloffRoll[] }[],
+  displayName: (playerId: string) => string,
+): string {
+  if (rolloffs.length === 0) return "";
   const rolls = rolloffs
     .map((r) => joinNames(r.rolls.map((roll) => `${displayName(roll.playerId)} (${roll.value})`), ""))
     .join(", then ");
-  return `tied for ${first.end === "high" ? "highest" : "lowest"}, ${rolls} rolled off; `;
+  return `tied for ${tiedFor}, ${rolls} rolled off; `;
 }
 
 export function humanKind(kind: string): string {
@@ -254,7 +264,7 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
   roll_swap: {
     parse: (raw) => ({ kind: "roll_swap", rolloffs: parseSwapRolloffs(raw.swap_rolloffs) }),
     sentence: ({ detail, names: { target, caster, cardName }, displayName }) =>
-      `${playedBy(caster, cardName)} — ${swapRolloffClause(detail.rolloffs, displayName)}${target}'s die is swapped`,
+      `${playedBy(caster, cardName)} — ${rolloffClause(detail.rolloffs[0]?.end === "low" ? "lowest" : "highest", detail.rolloffs, displayName)}${target}'s die is swapped`,
     status: defaultStepStatus,
     recapPhase: castRecapPhase,
     resolverPhase: "3",
@@ -503,6 +513,7 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
       failedOverrideCondition: parseFailedOverrideCondition(raw),
       pickedBy: raw.picked_by ?? null,
       passedOver: parseLastDripPassedOver(raw.passed_over),
+      rolloffs: parseTeaMakerRolloffs(raw.tea_maker_rolloffs),
     }),
     sentence: ({ step, detail, names: { target, caster, cardName }, displayName }) => {
       const played = playedBy(caster, cardName);
@@ -524,7 +535,8 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
       const noGain = String(step.after.value ?? "").includes("no modifier");
       const brews = `brews${noGain ? " (no modifier gain)" : ""}`;
       if (passedOver) return `${played} — ${passedOver}, so it falls to ${target}, who ${brews}`;
-      return `${played} — ${target} ${brews}`;
+      const tiedFor = detail.rolloffs[0]?.pick === "modifier" ? "highest modifier" : "highest";
+      return `${played} — ${rolloffClause(tiedFor, detail.rolloffs, displayName)}${target} ${brews}`;
     },
     status: ({ step, detail }) =>
       detail.failedOverrideCondition ? { label: "condition not met", kind: "no-op" } : defaultStepStatus({ step }),

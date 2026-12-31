@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RollForBrew.Domain.Commands;
 using RollForBrew.Domain.Protocols;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.Snapshot;
 
@@ -105,7 +106,8 @@ public sealed record RecapScrappedGeneration(
     IReadOnlyList<RecapSummaryEntry>? Summary,
     IReadOnlyList<RecapLayerRoll> Layers,
     IReadOnlyList<RecapLayerParticipant> LayerParticipants,
-    IReadOnlyList<RecapSwapRolloff> SwapRolloffs);
+    IReadOnlyList<RecapSwapRolloff> SwapRolloffs,
+    IReadOnlyList<int> TeaMakerRolloffLayers);
 
 /// <summary>Typed wire contract for <c>GET /rounds/{roundId}/recap</c>.</summary>
 public sealed record RoundRecapResponse(
@@ -119,7 +121,8 @@ public sealed record RoundRecapResponse(
     IReadOnlyList<RecapLayerRoll> Layers,
     IReadOnlyList<RecapLayerParticipant> LayerParticipants,
     IReadOnlyList<ReactionSkip> ReactionSkips,
-    IReadOnlyList<RecapSwapRolloff> SwapRolloffs);
+    IReadOnlyList<RecapSwapRolloff> SwapRolloffs,
+    IReadOnlyList<int> TeaMakerRolloffLayers);
 
 /// <summary>
 /// The Round Recap (the Ledger): typed response for <c>GET /rounds/{roundId}/recap</c>.
@@ -169,7 +172,6 @@ public static class RoundRecapPreview
         var trace = ParseStoredTrace(stored.Trace);
         var summary = ParseStoredSummary(stored.Summary);
         var provisional = IsProvisional(s, round, stored);
-        var swapRolloffs = Queries.SwapRolloffs.Of(s, round.Id);
         if (provisional)
         {
             var preview = Evaluator.Preview(s, round.Id);
@@ -182,7 +184,7 @@ public static class RoundRecapPreview
         return new RoundRecapResponse(
             Resolved: round.Status == "resolved",
             LayerZeroOutcome: round.Status != "resolved" ? null
-                : s.Rolls.Any(r => r.RoundId == round.Id && r.Layer > 0 && swapRolloffs.All(x => x.Layer != r.Layer))
+                : s.Rolls.Any(r => r.RoundId == round.Id && r.Layer > 0 && !CardRolloffs.IsAt(s, round.Id, r.Layer))
                     ? LayerZeroOutcomeKind.Tie
                     : LayerZeroOutcomeKind.Brewer,
             Trace: trace,
@@ -194,7 +196,8 @@ public static class RoundRecapPreview
             LayerParticipants: [.. s.RoundLayerParticipants.Where(p => p.RoundId == round.Id)
                 .Select(p => new RecapLayerParticipant(p.Layer, p.PlayerId))],
             ReactionSkips: skips,
-            SwapRolloffs: [.. swapRolloffs.Select(r => new RecapSwapRolloff(r.Layer, r.End))]);
+            SwapRolloffs: [.. SwapRolloffs.Of(s, round.Id).Select(r => new RecapSwapRolloff(r.Layer, r.End))],
+            TeaMakerRolloffLayers: [.. TeaMakerRolloffs.Of(s, round.Id).Select(r => r.Layer)]);
     }
 
     private static NatKind? ParseNat(string? nat) => nat switch
@@ -298,17 +301,18 @@ public static class RoundRecapPreview
                 Summary: el.TryGetProperty("players", out var pl) ? ParseStoredSummary(pl) : null,
                 Layers: rolls,
                 LayerParticipants: participants,
-                SwapRolloffs: SwapRolloffsIn(trace)));
+                SwapRolloffs: [.. RolloffsIn<SwapRolloffTrace>(trace, SwapRolloffs.InputsKey)
+                    .Select(r => new RecapSwapRolloff(r.Layer, r.End)).Distinct().OrderBy(r => r.Layer)],
+                TeaMakerRolloffLayers: [.. RolloffsIn<TeaMakerRolloffTrace>(trace, TeaMakerRolloffs.InputsKey).Select(r => r.Layer)]));
         }
         return list;
     }
 
-    /// <summary>A scrapped attempt's casts are gone, so its Swap Roll-offs are read off its Trace.</summary>
-    private static IReadOnlyList<RecapSwapRolloff> SwapRolloffsIn(IReadOnlyList<RecapTraceStep> trace) =>
-        [.. trace.SelectMany(t => t.Extras is not null && t.Extras.TryGetValue(Queries.SwapRolloffs.InputsKey, out var held)
-                ? held.Deserialize<List<SwapRolloffTrace>>(DomainJson.Snake) ?? []
-                : [])
-            .Select(r => new RecapSwapRolloff(r.Layer, r.End)).Distinct().OrderBy(r => r.Layer)];
+    /// <summary>A scrapped attempt's casts are gone, so its roll-offs are read off its Trace.</summary>
+    private static IEnumerable<T> RolloffsIn<T>(IReadOnlyList<RecapTraceStep> trace, string key) =>
+        trace.SelectMany(t => t.Extras is not null && t.Extras.TryGetValue(key, out var held)
+            ? held.Deserialize<List<T>>(DomainJson.Snake) ?? []
+            : []);
 
     private static IReadOnlyList<RecapSummaryEntry>? ParseStoredSummary(JsonElement? stored)
     {

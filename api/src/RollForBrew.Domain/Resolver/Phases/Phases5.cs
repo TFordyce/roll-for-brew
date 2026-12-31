@@ -138,24 +138,22 @@ internal sealed class Phase5TeaMaker : EvalPhase
                         });
                     }
                 }
-                else if (mode == "highest_roll")
+                else if (mode is "highest_roll" or "highest_modifier")
                 {
-                    target = ctx.Rollers
-                        .OrderByDescending(r => r.Roll).ThenBy(r => r.PlayerId, StringComparer.Ordinal)
-                        .Select(r => r.PlayerId).FirstOrDefault();
-                }
-                else if (mode == "highest_modifier")
-                {
-                    var raw = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == 0)
-                        .OrderByDescending(r => r.ModifierSnapshot).ThenBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
-                    var plainHigh = raw.FirstOrDefault();
-                    var high = raw.FirstOrDefault(r => !ctx.SkipMap.ContainsKey(r.PlayerId)) ?? plainHigh;
-                    if (high is not null)
+                    var tiedForPick = mode == "highest_roll" ? HighestRollers(ctx) : HighestModifiers(ctx);
+                    // An immune player can't be picked, except the Earl, who passes the title on and brews.
+                    bool Pickable(string pid) => Candidate(pid) || (immune[pid].Mode == "earl" && c.CasterId != pid);
+                    var pickable = tiedForPick.Where(Pickable).ToList();
+                    var contenders = TeaMakerRolloffs.Contenders(ctx.S, ctx.RoundId, pickable);
+                    if (contenders.Count > 1)
                     {
-                        target = high.PlayerId;
-                        if (plainHigh is not null && plainHigh.PlayerId != high.PlayerId && ctx.SkipMap.ContainsKey(plainHigh.PlayerId))
-                            Rules.EmitTargetingSkip(ctx, plainHigh.PlayerId);
+                        HoldRolloff(ctx, c, mode == "highest_roll" ? OverridePick.Roll : OverridePick.Modifier, contenders);
+                        return;
                     }
+                    target = contenders.FirstOrDefault() ?? tiedForPick.FirstOrDefault();
+                    if (pickable.Count > 0)
+                        foreach (var pid in tiedForPick.Except(pickable))
+                            EmitImmunitySkip(ctx, immune, pid, "tea_maker_override", card.Name);
                 }
                 else
                 {
@@ -213,7 +211,7 @@ internal sealed class Phase5TeaMaker : EvalPhase
                             ? [("picked_by", pickedBy)]
                             : passedOver.Count > 0
                                 ? [("passed_over", DomainJson.ToElement(passedOver))]
-                                : []);
+                                : RolloffExtras(ctx));
                 }
             }
         }
@@ -323,6 +321,38 @@ internal sealed class Phase5TeaMaker : EvalPhase
                     ("target", w), ("would_be_before", "brewer"), ("would_be_after", "brewer (no modifier gain)"), ("outcome", "blocked"));
             ctx.ModifierGain = 0;
         }
+    }
+
+    private static List<string> HighestRollers(EvalContext ctx)
+    {
+        var top = ctx.Rollers.Select(r => (int?)r.Roll).Max();
+        return [.. ctx.Rollers.Where(r => r.Roll == top).Select(r => r.PlayerId).Order(StringComparer.Ordinal)];
+    }
+
+    private static List<string> HighestModifiers(EvalContext ctx)
+    {
+        var raw = ctx.S.Rolls.Where(r => r.RoundId == ctx.RoundId && r.Layer == 0)
+            .OrderByDescending(r => r.ModifierSnapshot).ThenBy(r => r.PlayerId, StringComparer.Ordinal).ToList();
+        var pool = raw.Where(r => !ctx.SkipMap.ContainsKey(r.PlayerId)).ToList();
+        if (pool.Count == 0) pool = raw;
+        else if (ctx.SkipMap.ContainsKey(raw[0].PlayerId)) Rules.EmitTargetingSkip(ctx, raw[0].PlayerId);
+        return [.. pool.Where(r => r.ModifierSnapshot == pool[0].ModifierSnapshot).Select(r => r.PlayerId)];
+    }
+
+    private static void HoldRolloff(EvalContext ctx, WorkingCast cast, OverridePick pick, IReadOnlyList<string> contenders)
+    {
+        var lastLayer = ctx.S.RoundLayerParticipants.Where(p => p.RoundId == ctx.RoundId).Select(p => p.Layer).DefaultIfEmpty(0).Max();
+        ctx.Outcome = "rolloff";
+        ctx.TiedPlayers = [.. contenders];
+        ctx.PendingRolloff = new PendingTeaMakerRolloff(cast.CardInstanceId, cast.CasterId,
+            [.. TeaMakerRolloffs.Of(ctx.S, ctx.RoundId), new TeaMakerRolloffLayer(pick, lastLayer + 1)]);
+    }
+
+    private static (string, object?)[] RolloffExtras(EvalContext ctx)
+    {
+        var held = TeaMakerRolloffs.Of(ctx.S, ctx.RoundId)
+            .Select(r => new TeaMakerRolloffTrace(r.Pick, r.Layer, Rules.RolloffRolls(ctx, r.Layer))).ToList();
+        return held.Count == 0 ? [] : [(TeaMakerRolloffs.InputsKey, DomainJson.ToElement(held))];
     }
 
     private static List<string> PickLowest(IReadOnlyList<RollerState> rollers) =>

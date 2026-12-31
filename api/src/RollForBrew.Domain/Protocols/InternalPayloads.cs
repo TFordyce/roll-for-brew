@@ -51,9 +51,25 @@ public sealed record SwapRolloffLayer(SwapEnd End, int Layer);
 public sealed record SwapRolloffInputs(IReadOnlyList<SwapRolloffLayer> SwapRolloffs);
 
 /// <summary>A Swap Roll-off as its Trace step reports it.</summary>
-public sealed record SwapRolloffTrace(SwapEnd End, int Layer, IReadOnlyList<SwapRolloffRoll> Rolls);
+public sealed record SwapRolloffTrace(SwapEnd End, int Layer, IReadOnlyList<CardRolloffRoll> Rolls);
 
-public sealed record SwapRolloffRoll(string PlayerId, int Value);
+public sealed record CardRolloffRoll(string PlayerId, int Value);
+
+/// <summary>What a <c>tea_maker_override</c> picks the highest of.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<OverridePick>))]
+public enum OverridePick
+{
+    [JsonStringEnumMemberName("roll")] Roll,
+    [JsonStringEnumMemberName("modifier")] Modifier,
+}
+
+/// <summary>Marks a Layer as a Tea-Maker Roll-off (#709).</summary>
+public sealed record TeaMakerRolloffLayer(OverridePick Pick, int Layer);
+
+public sealed record TeaMakerRolloffInputs(IReadOnlyList<TeaMakerRolloffLayer> TeaMakerRolloffs);
+
+/// <summary>A Tea-Maker Roll-off as its Trace step reports it.</summary>
+public sealed record TeaMakerRolloffTrace(OverridePick Pick, int Layer, IReadOnlyList<CardRolloffRoll> Rolls);
 
 public sealed record WardBlockMarker(
     Guid WardBlockedBy,

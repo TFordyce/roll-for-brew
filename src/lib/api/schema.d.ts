@@ -1326,6 +1326,7 @@ export interface components {
             rolledPlayerIds: string[];
             expectedRollerIds: string[];
             swapRolloff?: null | components["schemas"]["SwapRolloffView"];
+            teaMakerRolloff?: null | components["schemas"]["TeaMakerRolloffView"];
         };
         AddWhitelistRequest: {
             emails: null | string[];
@@ -1634,6 +1635,8 @@ export interface components {
         };
         /** @enum {unknown} */
         NatKind: "nat1" | "nat20" | null;
+        /** @enum {unknown} */
+        OverridePick: "roll" | "modifier";
         Panels: {
             brewRating: boolean;
             menu: boolean;
@@ -1829,6 +1832,7 @@ export interface components {
             layers: components["schemas"]["RecapLayerRoll"][];
             layerParticipants: components["schemas"]["RecapLayerParticipant"][];
             swapRolloffs: components["schemas"]["RecapSwapRolloff"][];
+            teaMakerRolloffLayers: number[];
         };
         RecapSummaryEntry: {
             playerId: string;
@@ -2036,6 +2040,7 @@ export interface components {
             layerParticipants: components["schemas"]["RecapLayerParticipant"][];
             reactionSkips: components["schemas"]["ReactionSkip"][];
             swapRolloffs: components["schemas"]["RecapSwapRolloff"][];
+            teaMakerRolloffLayers: number[];
         };
         RoundsLostEntry: {
             playerId: string;
@@ -2113,6 +2118,10 @@ export interface components {
         SwapEnd: "high" | "low";
         SwapRolloffView: {
             end: components["schemas"]["SwapEnd"];
+            cardName: string;
+        };
+        TeaMakerRolloffView: {
+            pick: components["schemas"]["OverridePick"];
             cardName: string;
         };
         TestRoomResponse: {

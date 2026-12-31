@@ -129,11 +129,11 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         var readiness = LayerReadiness.Of(s, round.Id, layer);
         if (!readiness.IsComplete) return new Finalized([], [], Noop(readiness.HoldReason));
 
-        // A Swap Roll-off (#707) only names who is swapped, so the round then resolves as its Layer 0.
-        var resolving = SwapRolloffs.At(s, round.Id, layer) is null ? layer : 0;
+        // A Swap or Tea-Maker Roll-off only settles a card's pick, so the round then resolves as its Layer 0.
+        var resolving = CardRolloffs.IsAt(s, round.Id, layer) ? 0 : layer;
 
-        // A debt round has no rolls to transform.
-        var shim = debt ? new RollShim.Result(s, []) : RollShim.Apply(s, round, resolving, dice);
+        // A debt round has no rolls to transform, and a Tea-Maker Roll-off comes after they were transformed.
+        var shim = debt || TeaMakerRolloffs.At(s, round.Id, layer) is not null ? new RollShim.Result(s, []) : RollShim.Apply(s, round, resolving, dice);
         if (shim.RolloffPlayerIds is { } rollingOff)
             return Tie(shim.Writes, round.Id, layer + 1, rollingOff, rolloff: true);
 

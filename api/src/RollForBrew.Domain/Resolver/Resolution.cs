@@ -1,3 +1,4 @@
+using RollForBrew.Domain.Protocols;
 using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Resolver;
@@ -15,7 +16,12 @@ public sealed record Resolution(
     BrewerRecord? BrewerRecord,
     IReadOnlyList<TraceStep> Trace,
     IReadOnlyList<SummaryEntry>? Players,
-    DerivedCastState Derived);
+    DerivedCastState Derived,
+    PendingTeaMakerRolloff? PendingRolloff = null);
+
+/// <summary>An override whose pick is tied: nothing resolves until <c>TiedPlayerIds</c> have rolled off.
+/// The cast's card and caster find its stored row, or its copier's when the cast is a copy.</summary>
+public sealed record PendingTeaMakerRolloff(Guid CardInstanceId, string CasterId, IReadOnlyList<TeaMakerRolloffLayer> Layers);
 
 public sealed record EarlTransfer(Guid ActiveEffectId, string FromPlayerId, string ToPlayerId, Guid CastId);
 

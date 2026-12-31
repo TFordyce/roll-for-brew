@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { RoomActiveRound } from "@/lib/room/viewTypes";
+import { cardRolloffOf } from "./cardRolloff";
 
 vi.mock("@/app/rounds/RollInputPicker", () => ({
   RollInputPicker: () => <div>ROLL_PICKER</div>,
@@ -33,14 +35,16 @@ describe("TieRollBar (issue #592)", () => {
   });
 
   it.each([
-    ["high" as const, "tied for highest with Test 2", "gives the low roll to whoever rolls lowest"],
-    ["low" as const, "tied for lowest with Test 2", "gives the high roll to whoever rolls highest"],
-  ])("a Swap Roll-off for the %s end says what the roll decides (issue #707)", (end, tied, stakes) => {
+    [{ swapRolloff: { end: "high", cardName: "Card" } }, "tied for highest with Test 2", "gives the low roll to whoever rolls lowest"],
+    [{ swapRolloff: { end: "low", cardName: "Card" } }, "tied for lowest with Test 2", "gives the high roll to whoever rolls highest"],
+    [{ teaMakerRolloff: { pick: "roll", cardName: "Card" } }, "tied for highest with Test 2", "makes whoever rolls lowest brew"],
+    [{ teaMakerRolloff: { pick: "modifier", cardName: "Card" } }, "tied for highest modifier with Test 2", "makes whoever rolls lowest brew"],
+  ] as [Partial<RoomActiveRound>, string, string][])("a card's roll-off %j says what the roll decides (issues #707, #709)", (active, tied, stakes) => {
     const html = renderToStaticMarkup(
-      <TieRollBar {...base} ownRoll={null} rollInputMode="in_app_only" swapRolloff={{ end, cardName: "Dunkin Disaster" }} />,
+      <TieRollBar {...base} ownRoll={null} rollInputMode="in_app_only" rolloff={cardRolloffOf(active as RoomActiveRound)} />,
     );
     expect(html).toContain(tied);
-    expect(html).toContain(`Dunkin Disaster ${stakes}`);
+    expect(html).toContain(`Card ${stakes}.`);
     expect(html).not.toContain("break the tie");
   });
 });
