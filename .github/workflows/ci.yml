@@ -3,8 +3,6 @@ name: ci
 # One path-filtered workflow. `ci-ok` is the single required check on master: it passes when
 # every job that ran succeeded, and trivially when nothing relevant changed (docs-only PRs).
 # No secrets are used here. Deploys happen in GCP Cloud Build / Vercel / Supabase, not Actions.
-# Lint is intentionally absent: `npm run lint` is broken (ESLint 9, no eslint.config.*).
-# Add a `lint` step to the `ts` job when that is fixed.
 
 on:
   pull_request:
@@ -71,6 +69,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run verify:migrations

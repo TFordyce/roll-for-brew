@@ -34,7 +34,7 @@ const ICOSAHEDRON_EDGES: [number, number][] = [
   [7, 10], [7, 11],
   [8, 9],
   [10, 11],
-]; // eslint-disable-line prettier/prettier
+];
 
 function DieOutline({ shape }: { shape: DieShape }) {
   if (shape === "d4") return <polygon points="12,3 21,20 3,20" />;
