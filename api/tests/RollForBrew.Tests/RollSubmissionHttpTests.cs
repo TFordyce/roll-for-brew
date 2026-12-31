@@ -198,6 +198,29 @@ public class RollSubmissionHttpTests(ApiHost api) : IClassFixture<ApiHost>
         Assert.Equal("round_not_in_test_room", await Code(res));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_typed_roll_under_Sleeping_Camomile_is_stored_and_returned_as_a_1(bool asAdmin)
+    {
+        var t = await Round(testRoom: asAdmin);
+        await api.Db.Execute($$"""
+            with inst as (
+              insert into public.spell_deck_instances (card_id, location)
+                select id, 'in_deck' from public.spell_cards where name = 'Sleeping Camomile' returning id
+            )
+            insert into public.spell_casts (round_id, caster_id, card_instance_id, target_player_id, effect_kind, effect_params, cast_inputs)
+              select '{{t.Round}}', '{{t.Starter.PlayerId}}', id, '{{t.Guest.PlayerId}}', 'fixed_roll', '{"value": 1}', '{}' from inst;
+            """);
+
+        var res = asAdmin
+            ? await Send(await User("admin", admin: true), $"/rounds/{t.Round}/rolls/manual/as", new { playerId = t.Guest.PlayerId, value = 12 })
+            : await Send(t.Guest, $"/rounds/{t.Round}/rolls/manual", new { value = 12 });
+
+        Assert.Equal(1, JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("value").GetInt32());
+        Assert.Equal(1, await api.Db.Scalar<int>($"select value from public.rolls where round_id = '{t.Round}' and player_id = '{t.Guest.PlayerId}'"));
+    }
+
     [Fact]
     public async Task An_admin_rolls_for_a_Test_Room_player()
     {

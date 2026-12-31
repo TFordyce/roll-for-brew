@@ -49,7 +49,7 @@ public static class RollEndpoints
             var outcome = await store.Command(roundId, http.GetCaller(),
                 (snap, player) => RollSubmission.Manual(snap, roundId, player, body.Value, asAdmin: false)
                     .AndThenAdvance(snap, roundId, AdvanceRound.Entry.Advance, new RandomDieRoller()), ct: ct);
-            return Results.Ok(new RollResponse(body.Value, outcome.Version));
+            return Results.Ok(new RollResponse(outcome.Result, outcome.Version));
         })
         .Produces<RollResponse>().WithName("submitManualRoll");
 
@@ -62,7 +62,7 @@ public static class RollEndpoints
                 return RollSubmission.Manual(ctx.Snapshot, roundId, body.PlayerId, body.Value, asAdmin: true)
                     .AndThenAdvance(ctx.Snapshot, roundId, AdvanceRound.Entry.Advance, new RandomDieRoller());
             }, new CommandOptions(ResolveActor: false), ct);
-            return Results.Ok(new RollResponse(body.Value, outcome.Version));
+            return Results.Ok(new RollResponse(outcome.Result, outcome.Version));
         })
         .Produces<RollResponse>().WithName("submitManualRollAs");
 

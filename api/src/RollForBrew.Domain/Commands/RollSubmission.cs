@@ -59,21 +59,9 @@ public static class RollSubmission
 
         var writes = new List<Write>();
         var first = dice.Roll(20);
-        var value = first;
-        var fixedApplied = false;
-
-        // Fixed Roll (Steady Hand, Sleeping Camomile): pins the die unless a ward blocks it.
-        var fixedCasts = mine.Where(c => c.EffectKind == EffectKind.FixedRoll.ToWire() && !c.Negated).OrderBy(c => c.Seq).ToList();
-        if (layer == 0 && fixedCasts.FirstOrDefault() is { } pin && ((JsonElement?)pin.EffectParams).Int("value") is { } pinned)
-        {
-            var polarity = pinned > first ? "positive" : pinned < first ? "negative" : "neutral";
-            var ward = WardRules.FindHit(s, live, casts, roundId, player, "roll", polarity, pin.Seq);
-            var entry = ward is { } w
-                ? new RollTransformPlayer(player, first, first, Warded: true, WouldBeAfter: pinned, WardCastId: w.CastId.ToString(), WardCardName: w.CardName)
-                : new RollTransformPlayer(player, first, pinned);
-            foreach (var c in fixedCasts) writes.Add(Transform(c.Id, EffectKind.FixedRoll, entry));
-            if (ward is null) { value = pinned; fixedApplied = true; }
-        }
+        var pin = FixedRoll(s, round, player, first, writes);
+        var value = pin ?? first;
+        var fixedApplied = pin is not null;
 
         string? branch = null;
         int condAdv = 15, condDis = 5;
@@ -123,12 +111,35 @@ public static class RollSubmission
         return new Decision<int>(writes, Changed, value);
     }
 
-    /// <summary>The roller reads the number off a physical die.</summary>
-    public static Decision<bool> Manual(RoundSnapshot? s, Guid roundId, string player, int value, bool asAdmin = false)
+    /// <summary>The roller reads the number off a physical die. The result is what it counts as after a Fixed Roll.</summary>
+    public static Decision<int> Manual(RoundSnapshot? s, Guid roundId, string player, int value, bool asAdmin = false)
     {
         CheckValue(value);
         var round = Rollable(s, roundId, player, asAdmin);
-        return new Decision<bool>([new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s!, round, player))], Changed, true);
+        var writes = new List<Write>();
+        value = FixedRoll(s!, round, player, value, writes) ?? value;
+        writes.Add(new InsertRoll(roundId, player, round.CurrentLayer, value, "manual", Modifier(s!, round, player)));
+        return new Decision<int>(writes, Changed, value);
+    }
+
+    /// <summary>What a Fixed Roll (Steady Hand, Sleeping Camomile) pins a first roll to, or null when there is none
+    /// or a ward blocks it. Either way the outcome is recorded on the cast.</summary>
+    private static int? FixedRoll(RoundSnapshot s, RoundRow round, string player, int rolled, List<Write> writes)
+    {
+        if (round.CurrentLayer > 0) return null;
+        var casts = s.SpellCasts
+            .Where(c => c.RoundId == round.Id && c.TargetPlayerId == player && !c.TargetPending
+                && c.EffectKind == EffectKind.FixedRoll.ToWire() && !c.Negated)
+            .OrderBy(c => c.Seq).ToList();
+        if (casts.FirstOrDefault() is not { } first || ((JsonElement?)first.EffectParams).Int("value") is not { } pinned) return null;
+
+        var polarity = pinned > rolled ? "positive" : pinned < rolled ? "negative" : "neutral";
+        var ward = WardRules.FindHit(s, round.Id, player, "roll", polarity, first.Seq);
+        var entry = ward is { } w
+            ? new RollTransformPlayer(player, rolled, rolled, Warded: true, WouldBeAfter: pinned, WardCastId: w.CastId.ToString(), WardCardName: w.CardName)
+            : new RollTransformPlayer(player, rolled, pinned);
+        foreach (var c in casts) writes.Add(Transform(c.Id, EffectKind.FixedRoll, entry));
+        return ward is null ? pinned : null;
     }
 
     /// <summary>An admin enters the number a player at the table read out, folding them into a

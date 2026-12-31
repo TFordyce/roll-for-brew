@@ -131,10 +131,7 @@ export async function submitManualRollAction(formData: FormData) {
   await runRollPipeline({
     api,
     roundId,
-    submit: async () => {
-      await api.submitManualRoll(roundId, value);
-      return value;
-    },
+    submit: async () => (await api.submitManualRoll(roundId, value)).value,
     onCrit: (trigger) => api.recordPendingSpellDraw(roundId, trigger),
   });
 }
