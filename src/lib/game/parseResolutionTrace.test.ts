@@ -191,11 +191,28 @@ describe("parseResolutionTrace: contracted ResolutionTraceStep + TraceStepDetail
     });
   });
 
+  it("parses the Swap Roll-offs a roll_swap step carries, and none when it carries none", () => {
+    const raw = {
+      index: 1,
+      display_kind: "roll_swap",
+      source_cast: { cast_id: null, active_effect_id: null, card_name: null, caster_player_id: null },
+      target_player: "ada",
+      before: { type: "roll", value: 17 },
+      after: { type: "roll", value: 1 },
+      outcome: "applied",
+    };
+    expect(parseResolutionTrace([raw])[0]!.detail).toEqual({ kind: "roll_swap", rolloffs: [] });
+    const swap_rolloffs = [{ end: "high", layer: 1, rolls: [{ player_id: "ada", value: 8 }] }];
+    expect(parseResolutionTrace([{ ...raw, swap_rolloffs }])[0]!.detail).toEqual({
+      kind: "roll_swap",
+      rolloffs: [{ end: "high", rolls: [{ playerId: "ada", value: 8 }] }],
+    });
+  });
+
   it("parses all payload-less emitted display_kinds into their matching detail variants", () => {
     const simpleKinds = [
       "forced_reroll",
       "roll_flip",
-      "roll_swap",
       "fixed_roll",
       "modifier_multiplier",
       "set_modifier",

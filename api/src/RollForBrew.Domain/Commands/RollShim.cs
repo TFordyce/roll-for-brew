@@ -12,7 +12,8 @@ namespace RollForBrew.Domain.Commands;
 /// The eager roll-input shim (ADR 0005): forced rerolls, then flip, then swap, then chosen
 /// pair, each recording its before and after on the cast. Ported from apply_forced_reroll,
 /// apply_roll_flip, apply_roll_swap and apply_roll_pair_transform. Runs before
-/// <see cref="Evaluator"/>, which only reads transforms already recorded.
+/// <see cref="Evaluator"/>, which only reads transforms already recorded. It stops
+/// at a swap that needs a Swap Roll-off (#707), and runs again from there once that is rolled.
 /// </summary>
 internal sealed class RollShim
 {
@@ -37,14 +38,23 @@ internal sealed class RollShim
         _casts = s.SpellCasts.ToDictionary(c => c.Id);
     }
 
-    public static (RoundSnapshot Snapshot, IReadOnlyList<Write> Writes) Apply(RoundSnapshot s, RoundRow round, int layer, IDieRoller dice)
+    /// <summary><paramref name="RolloffPlayerIds"/> is null when every transform is applied.</summary>
+    public sealed record Result(RoundSnapshot Snapshot, IReadOnlyList<Write> Writes, IReadOnlyList<string>? RolloffPlayerIds = null);
+
+    public static Result Apply(RoundSnapshot s, RoundRow round, int layer, IDieRoller dice)
     {
         var shim = new RollShim(s, round, layer);
-        shim.ForcedRerolls(dice);
-        if (shim.CastsOf(EffectKind.RollFlip).Count > 0) shim.Flip();
-        if (shim.CastsOf(EffectKind.RollSwap).Count > 0) shim.Swap();
-        shim.ChosenPairs();
-        return (SnapshotPatcher.Apply(s, shim._writes), shim._writes);
+        var rolloffs = SwapRolloffs.Of(s, round.Id);
+        // Once a roll-off is marked, the rerolls and the flip are already in the rolls.
+        if (rolloffs.Count == 0)
+        {
+            shim.ForcedRerolls(dice);
+            if (shim.CastsOf(EffectKind.RollFlip).Count > 0) shim.Flip();
+        }
+        IReadOnlyList<string>? rolloff = null;
+        if (shim.CastsOf(EffectKind.RollSwap).Count > 0) rolloff = shim.SwapOrRollOff(rolloffs, round.CurrentLayer + 1);
+        if (rolloff is null) shim.ChosenPairs();
+        return new Result(SnapshotPatcher.Apply(s, shim._writes), shim._writes, rolloff);
     }
 
     private List<SpellCastRow> CastsOf(EffectKind kind) => [.. _windowCasts.Where(c => c.EffectKind == kind.ToWire())];
@@ -95,14 +105,38 @@ internal sealed class RollShim
         Record(casts, EffectKind.RollFlip, players);
     }
 
-    private void Swap()
+    /// <summary>Returns who must roll off on <paramref name="nextLayer"/> first, or null once swapped.</summary>
+    private IReadOnlyList<string>? SwapOrRollOff(IReadOnlyList<SwapRolloffLayer> rolloffs, int nextLayer)
     {
-        var ranked = _rolls.ToList();
-        if (ranked.Count == 0) return;
-        var high = ranked.OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).First();
-        var low = ranked.OrderBy(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).First();
-        if (high.Key == low.Key) return;
+        if (_rolls.Count == 0) return null;
+        var top = _rolls.Values.Max();
+        var bottom = _rolls.Values.Min();
+        if (top == bottom) return null;
 
+        IReadOnlyList<string> Contenders(SwapEnd end, int value) => SwapRolloffs.Contenders(
+            _s, _roundId, end, [.. _rolls.Where(r => r.Value == value).Select(r => r.Key).Order(StringComparer.Ordinal)], rolloffs);
+
+        var highest = Contenders(SwapEnd.High, top);
+        if (highest.Count > 1) return RollOff(SwapEnd.High, highest, rolloffs, nextLayer);
+        var lowest = Contenders(SwapEnd.Low, bottom);
+        if (lowest.Count > 1) return RollOff(SwapEnd.Low, lowest, rolloffs, nextLayer);
+
+        Swap((highest[0], top), (lowest[0], bottom));
+        return null;
+    }
+
+    private IReadOnlyList<string> RollOff(
+        SwapEnd end, IReadOnlyList<string> contenders, IReadOnlyList<SwapRolloffLayer> rolloffs, int layer)
+    {
+        var patch = DomainJson.ToJson(new SwapRolloffInputs([.. rolloffs, new SwapRolloffLayer(end, layer)]));
+        foreach (var (instance, caster) in CastsOf(EffectKind.RollSwap).Select(c => (c.CardInstanceId, c.CasterId)).Distinct())
+            _writes.Add(new MergeCastInputs(_roundId, instance, caster, patch));
+        _writes.Add(new AdvanceTieLayer(_roundId, contenders));
+        return contenders;
+    }
+
+    private void Swap((string Key, int Value) high, (string Key, int Value) low)
+    {
         var casts = CastsOf(EffectKind.RollSwap);
         var before = MinSeq(casts);
         // A swap can't conserve values with one end warded, so a ward on either cancels it.

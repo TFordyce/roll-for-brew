@@ -4,6 +4,7 @@ import type {
   RoundRecapCast,
   RoundRecapData,
   ScrappedGeneration,
+  SwapRolloff,
 } from "@/lib/api/roundRecap";
 import type { CompletedLayer, LayerRoll } from "@/lib/api/types";
 import { classifyRollCalculation } from "@/lib/game/rollCalculation";
@@ -33,6 +34,7 @@ export type RerollChainLevel = {
   nat: "nat1" | "nat20" | null;
   badgeValue: number;
   tied: boolean;
+  swapRolloff?: true;
 };
 
 function tieLayerStanding(roll: number, modifier: number): { nat: "nat1" | "nat20" | null; badgeValue: number } {
@@ -44,22 +46,33 @@ export function buildRerollChain(
   playerId: string,
   layers: CompletedLayer[],
   layerParticipants: LayerParticipant[],
+  swapRolloffs: SwapRolloff[] = [],
 ): RerollChainLevel[] {
   const rollsByLayer = new Map(layers.map((l) => [l.layer, l.rolls]));
   const inLayer = (layer: number) =>
     layerParticipants.some((lp) => lp.layer === layer && lp.playerId === playerId);
 
+  const endByLayer = new Map(swapRolloffs.map((r) => [r.layer, r.end]));
+
+  // A player can sit out a Swap Roll-off and still be in a later Layer.
+  const lastLayer = Math.max(0, ...layerParticipants.map((lp) => lp.layer));
   const chain: RerollChainLevel[] = [];
-  for (let layer = 1; inLayer(layer); layer += 1) {
-    const own = rollsByLayer.get(layer)?.find((r) => r.playerId === playerId);
-    if (!own) break;
-    chain.push({
-      layer,
-      roll: own.value,
-      modifier: own.modifierSnapshot,
-      ...tieLayerStanding(own.value, own.modifierSnapshot),
-      tied: inLayer(layer + 1),
-    });
+  for (let layer = 1; layer <= lastLayer; layer += 1) {
+    const own = inLayer(layer) ? rollsByLayer.get(layer)?.find((r) => r.playerId === playerId) : undefined;
+    if (!own) continue;
+    const end = endByLayer.get(layer);
+    const tied = inLayer(layer + 1) && endByLayer.get(layer + 1) === end;
+    chain.push(
+      end === undefined
+        ? {
+            layer,
+            roll: own.value,
+            modifier: own.modifierSnapshot,
+            ...tieLayerStanding(own.value, own.modifierSnapshot),
+            tied,
+          }
+        : { layer, roll: own.value, modifier: 0, nat: null, badgeValue: own.value, tied, swapRolloff: true },
+    );
   }
   return chain;
 }
@@ -497,7 +510,8 @@ export function buildScrappedGenerationRecap(
   displayName: (playerId: string) => string,
   roster: string[] = [],
 ): ScrappedGenerationRecap {
-  const wentToTieBreak = gen.layers.some((l) => l.layer > 0);
+  const swapLayers = new Set(gen.swapRolloffs.map((r) => r.layer));
+  const wentToTieBreak = gen.layers.some((l) => l.layer > 0 && !swapLayers.has(l.layer));
   const recap = buildRoundRecap({
     data: {
       resolved: true,
@@ -510,6 +524,7 @@ export function buildScrappedGenerationRecap(
       layers: gen.layers,
       layerParticipants: gen.layerParticipants,
       reactionSkips: [],
+      swapRolloffs: gen.swapRolloffs,
     },
     displayName,
     traceOnly: true,
@@ -534,7 +549,7 @@ export function buildScrappedGenerationRecap(
         playerId,
         row,
         isBrewer: gen.brewerId === playerId,
-        rerollChain: buildRerollChain(playerId, gen.layers, gen.layerParticipants),
+        rerollChain: buildRerollChain(playerId, gen.layers, gen.layerParticipants, gen.swapRolloffs),
       },
     ];
   });

@@ -197,7 +197,7 @@ public class CastingAndWindowPropertyTests
                 ActiveEffects = activeEffects,
             };
 
-            var (patched, _) = RollShim.Apply(snap, round, 0, new NoDiceRoller());
+            var (patched, _, _) = RollShim.Apply(snap, round, 0, new NoDiceRoller());
             var newR0 = patched.Rolls.First(r => r.PlayerId == "p0").Value;
             var newR1 = patched.Rolls.First(r => r.PlayerId == "p1").Value;
 

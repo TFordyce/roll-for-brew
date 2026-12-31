@@ -1,5 +1,6 @@
 import type { RollInputMode } from "@/lib/api/types";
 import { joinNames } from "@/lib/game/displayName";
+import type { RoomSwapRolloff } from "@/lib/room/viewTypes";
 import { RollInputPicker } from "@/app/rounds/RollInputPicker";
 
 export function TieRollBar({
@@ -7,11 +8,13 @@ export function TieRollBar({
   ownRoll,
   rollInputMode,
   otherTiedNames,
+  swapRolloff = null,
 }: {
   roundId: string;
   ownRoll: number | null;
   rollInputMode: RollInputMode | null;
   otherTiedNames: string[];
+  swapRolloff?: RoomSwapRolloff | null;
 }) {
   const othersLabel = joinNames(otherTiedNames, "the other tied player");
 
@@ -21,7 +24,17 @@ export function TieRollBar({
         <>
           <p className="mb-1 font-display text-sm uppercase tracking-widest text-gilt-bright">Tied!</p>
           <p className="mb-2 font-body text-xs leading-relaxed text-parchment-dim">
-            You&rsquo;re tied with {othersLabel}. Roll again to break the tie.
+            {swapRolloff ? (
+              <>
+                You&rsquo;re tied for {swapRolloff.end === "high" ? "highest" : "lowest"} with {othersLabel}. Roll off:{" "}
+                {swapRolloff.cardName}{" "}
+                {swapRolloff.end === "high"
+                  ? "gives the low roll to whoever rolls lowest."
+                  : "gives the high roll to whoever rolls highest."}
+              </>
+            ) : (
+              <>You&rsquo;re tied with {othersLabel}. Roll again to break the tie.</>
+            )}
           </p>
           {rollInputMode ? <RollInputPicker mode={rollInputMode} roundId={roundId} /> : null}
         </>

@@ -1,3 +1,5 @@
+using RollForBrew.Domain.Protocols;
+
 namespace RollForBrew.Domain.RoomView;
 
 
@@ -27,13 +29,17 @@ public sealed record ParticipantView(
 public sealed record TiedParticipantView(
     string PlayerId, string? DisplayName, string? Email, string? AvatarUrl, int Modifier, DateTimeOffset? ExcludedAt, bool HasRolled);
 
+/// <summary>Set while the current Layer is a Swap Roll-off (#707).</summary>
+public sealed record SwapRolloffView(SwapEnd End, string CardName);
+
 public sealed record ActiveRoundView(
     Guid RoundId, string StartedBy, string Status, DateTimeOffset StartedAt, DateTimeOffset? ClosedAt,
     int CurrentLayer, bool IsTiePhase,
     IReadOnlyList<ParticipantView> Participants,
     IReadOnlyList<TiedParticipantView> TiedParticipants,
     IReadOnlyList<string> RolledPlayerIds,
-    IReadOnlyList<string> ExpectedRollerIds);
+    IReadOnlyList<string> ExpectedRollerIds,
+    SwapRolloffView? SwapRolloff = null);
 
 public sealed record HistoryEntry(
     Guid RoundId, DateTimeOffset? ResolvedAt, int? CupsMade, string? BrewerId, string? BrewerName);

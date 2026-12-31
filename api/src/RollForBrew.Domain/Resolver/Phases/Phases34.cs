@@ -1,5 +1,6 @@
 using System.Text.Json;
 using RollForBrew.Domain.Protocols;
+using RollForBrew.Domain.Queries;
 
 namespace RollForBrew.Domain.Resolver.Phases;
 
@@ -100,8 +101,9 @@ internal sealed class Phase3RollInputs : EvalPhase
                 {
                     before = running ?? p.Before;
                     ctx.Emit("warded", Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(before),
-                        ("blocked_cast_id", row.Cast.Id), ("ward_cast_id", p.WardCastId), ("ward_card_name", p.WardCardName),
-                        ("target", pid), ("would_be_before", before), ("would_be_after", p.WouldBeAfter ?? before), ("outcome", "blocked"));
+                        [("blocked_cast_id", row.Cast.Id), ("ward_cast_id", p.WardCastId), ("ward_card_name", p.WardCardName),
+                        ("target", pid), ("would_be_before", before), ("would_be_after", p.WouldBeAfter ?? before), ("outcome", "blocked"),
+                        .. SwapRolloffExtras(ctx, row)]);
                     continue;
                 }
                 if (row.Cast.Negated) { running ??= p.Before; continue; }
@@ -126,7 +128,7 @@ internal sealed class Phase3RollInputs : EvalPhase
                     kind = rt.Condition.Branch switch { "advantage" => "advantage", "disadvantage" => "disadvantage", _ => "conditional_advantage" };
                 var extras = rt.Op is not null ? new (string, object?)[] { ("op", rt.Op) }
                     : rt.Condition is not null ? [("condition", DomainJson.ToElement(rt.Condition))]
-                    : [];
+                    : SwapRolloffExtras(ctx, row);
                 ctx.Emit(kind, Src(row.Cast, row.CardName), pid, TraceValue.Roll(before), TraceValue.Roll(after), extras);
             }
 
@@ -159,6 +161,19 @@ internal sealed class Phase3RollInputs : EvalPhase
 
             if (running is { } r) roller.Roll = (int)Math.Round(r, MidpointRounding.AwayFromZero);
         }
+    }
+
+    /// <summary>The Swap Roll-offs (#707) that picked this player.</summary>
+    private static (string, object?)[] SwapRolloffExtras(EvalContext ctx, Row row)
+    {
+        if (row.Cast.EffectKind != EffectKind.RollSwap.ToWire()) return [];
+        var end = (row.Player.WouldBeAfter ?? row.Player.After) < row.Player.Before ? SwapEnd.High : SwapEnd.Low;
+        var held = SwapRolloffs.Of(ctx.S, ctx.RoundId).Where(r => r.End == end)
+            .Select(r => new SwapRolloffTrace(r.End, r.Layer,
+                [.. ctx.S.Rolls.Where(x => x.RoundId == ctx.RoundId && x.Layer == r.Layer)
+                    .OrderBy(x => x.PlayerId, StringComparer.Ordinal).Select(x => new SwapRolloffRoll(x.PlayerId, x.Value))]))
+            .ToList();
+        return held.Count == 0 ? [] : [(SwapRolloffs.InputsKey, DomainJson.ToElement(held))];
     }
 
     private static IEnumerable<Row> RowsFor(EvalContext ctx, string pid)

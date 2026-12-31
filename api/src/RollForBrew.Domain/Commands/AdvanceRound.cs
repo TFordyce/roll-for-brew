@@ -129,9 +129,21 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         var readiness = LayerReadiness.Of(s, round.Id, layer);
         if (!readiness.IsComplete) return new Finalized([], [], Noop(readiness.HoldReason));
 
+        // A Swap Roll-off (#707) only names who is swapped, so the round then resolves as its Layer 0.
+        var resolving = SwapRolloffs.At(s, round.Id, layer) is null ? layer : 0;
+
         // A debt round has no rolls to transform.
-        var (shimmed, shimWrites) = debt ? (s, (IReadOnlyList<Write>)[]) : RollShim.Apply(s, round, layer, dice);
-        var resolution = Evaluator.Evaluate(shimmed, round.Id, dice);
+        var shim = debt ? new RollShim.Result(s, []) : RollShim.Apply(s, round, resolving, dice);
+        if (shim.RolloffPlayerIds is { } rollingOff)
+            return Tie(shim.Writes, round.Id, layer + 1, rollingOff, rolloff: true);
+
+        var (shimmed, shimWrites) = (shim.Snapshot, shim.Writes);
+        var resolution = Evaluator.Evaluate(
+            resolving == layer ? shimmed : shimmed with
+            {
+                Rounds = [.. shimmed.Rounds.Select(r => r.Id == round.Id ? r with { CurrentLayer = resolving } : r)],
+            },
+            round.Id, dice);
         if (resolution.Outcome == "brewer" && !shimmed.RoundParticipants.Any(p => p.RoundId == round.Id && p.PlayerId == resolution.BrewerId))
             throw Refusals.ResolveRoundNotParticipant.Exception("resolve_round: brewer is not a participant in this round");
 
@@ -141,10 +153,10 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
         if (resolution.Outcome == "brewer")
         {
             var replayPending = resolution.Derived.PendingReplayCaster is not null;
-            var rolls = RollsOf(shimmed, round.Id, layer);
+            var rolls = RollsOf(shimmed, round.Id, resolving);
             var payload = new AdvanceOutcome(
                 Outcome: "brewer",
-                Layer: layer,
+                Layer: resolving,
                 BrewerId: resolution.BrewerId,
                 CupsMade: resolution.CupsMade,
                 Rolls: rolls,
@@ -152,7 +164,7 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             var revealed = new RoomEvent("round-revealed", new JsonObject
             {
                 ["roundId"] = round.Id.ToString(),
-                ["layer"] = layer,
+                ["layer"] = resolving,
                 ["brewerId"] = resolution.BrewerId,
                 ["cupsMade"] = resolution.CupsMade,
                 ["rolls"] = BroadcastRolls(rolls),
@@ -160,20 +172,22 @@ public sealed class AdvanceRound(IDieRoller dice, Func<Guid>? newId = null)
             return new Finalized(writes, replayPending ? [revealed, new RoomEvent("room-changed", [])] : [revealed], payload);
         }
 
-        var tied = resolution.TiedPlayerIds!;
-        return new Finalized(writes,
+        return Tie(writes, round.Id, layer + 1, resolution.TiedPlayerIds!, rolloff: resolution.Outcome == "rolloff");
+    }
+
+    private static Finalized Tie(IReadOnlyList<Write> writes, Guid roundId, int nextLayer, IReadOnlyList<string> tied, bool rolloff) =>
+        new(writes,
             [new RoomEvent("layer-tied", new JsonObject
             {
-                ["roundId"] = round.Id.ToString(),
-                ["layer"] = layer + 1,
+                ["roundId"] = roundId.ToString(),
+                ["layer"] = nextLayer,
                 ["tiedPlayerIds"] = new JsonArray([.. tied.Select(p => (JsonNode?)p)]),
             })],
             new AdvanceOutcome(
                 Outcome: "tie",
-                Layer: layer + 1,
+                Layer: nextLayer,
                 TiedPlayerIds: tied,
-                Rolloff: resolution.Outcome == "rolloff"));
-    }
+                Rolloff: rolloff));
 
     private static bool IsDebtRound(RoundSnapshot s, RoundRow round) =>
         round.CurrentLayer == 0 && RoundQueries.BrewDebtDue(s, round.Id) is not null;

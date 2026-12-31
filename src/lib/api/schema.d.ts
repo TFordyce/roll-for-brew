@@ -1325,6 +1325,7 @@ export interface components {
             tiedParticipants: components["schemas"]["TiedParticipantView"][];
             rolledPlayerIds: string[];
             expectedRollerIds: string[];
+            swapRolloff?: null | components["schemas"]["SwapRolloffView"];
         };
         AddWhitelistRequest: {
             emails: null | string[];
@@ -1827,6 +1828,7 @@ export interface components {
             summary: null | components["schemas"]["RecapSummaryEntry"][];
             layers: components["schemas"]["RecapLayerRoll"][];
             layerParticipants: components["schemas"]["RecapLayerParticipant"][];
+            swapRolloffs: components["schemas"]["RecapSwapRolloff"][];
         };
         RecapSummaryEntry: {
             playerId: string;
@@ -1840,6 +1842,11 @@ export interface components {
             total: number;
             nat: null | components["schemas"]["NatKind"];
             diceReduced: boolean;
+        };
+        RecapSwapRolloff: {
+            /** Format: int32 */
+            layer: number;
+            end: components["schemas"]["SwapEnd"];
         };
         RecapTraceSourceCast: {
             /** Format: uuid */
@@ -2028,6 +2035,7 @@ export interface components {
             layers: components["schemas"]["RecapLayerRoll"][];
             layerParticipants: components["schemas"]["RecapLayerParticipant"][];
             reactionSkips: components["schemas"]["ReactionSkip"][];
+            swapRolloffs: components["schemas"]["RecapSwapRolloff"][];
         };
         RoundsLostEntry: {
             playerId: string;
@@ -2100,6 +2108,12 @@ export interface components {
         };
         SubmitOrderRequest: {
             drinkType: null | string;
+        };
+        /** @enum {unknown} */
+        SwapEnd: "high" | "low";
+        SwapRolloffView: {
+            end: components["schemas"]["SwapEnd"];
+            cardName: string;
         };
         TestRoomResponse: {
             /** Format: uuid */

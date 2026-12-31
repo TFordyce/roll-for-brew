@@ -25,6 +25,7 @@ export function TieBanner({
   const active = view.room.activeRound;
   if (!active || active.roundId !== roundId || !view.viewer.panels.tieBanner) return null;
 
+  const swapRolloff = active.swapRolloff ?? null;
   const activeTied = tiedParticipants.filter((p) => !p.excludedAt);
   const isTied = activeTied.some((p) => p.playerId === selfPlayerId);
   const tiedNames = activeTied.map((p) => firstNameOrFallback(p.displayName, p.email));
@@ -35,7 +36,10 @@ export function TieBanner({
   return (
     <>
       <p className="mb-2 text-center font-body text-sm text-parchment-dim">
-        {joinNames(tiedNames, "Someone")} tied &mdash; rerolling&hellip;
+        {joinNames(tiedNames, "Someone")} tied
+        {swapRolloff
+          ? ` for ${swapRolloff.end === "high" ? "highest" : "lowest"} — rolling off for ${swapRolloff.cardName}…`
+          : " — rerolling…"}
       </p>
 
       {isTied ? (
@@ -44,6 +48,7 @@ export function TieBanner({
           ownRoll={ownRoll}
           rollInputMode={rollInputMode}
           otherTiedNames={otherTiedNames}
+          swapRolloff={swapRolloff}
         />
       ) : null}
     </>

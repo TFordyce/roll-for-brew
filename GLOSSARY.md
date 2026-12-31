@@ -107,15 +107,19 @@ A player's count of resolved rounds they have taken part in (a `round_participan
 _Avoid_: round clock, room clock (the old room-wide count of every resolved round).
 
 **Layer**:
-A round's roll attempt number, starting at 0 (`rounds.current_layer`, `rolls.layer`): layer 0 is the original roll, layer 1+ is a Tie-Break Reroll. Advantage/disadvantage spell effects are scoped to layer 0 only.
+A round's roll attempt number, starting at 0 (`rounds.current_layer`, `rolls.layer`): layer 0 is the original roll, layer 1+ is a Tie-Break Reroll, or a Swap Roll-off where the swap cast marks it as one. Advantage/disadvantage spell effects are scoped to layer 0 only.
 _Avoid_: round (a round can span several layers), attempt, phase.
+
+**Swap Roll-off**:
+A roll-off that decides who a `roll_swap` (Dunkin Disaster) swaps when players tie for the highest or lowest roll; player id never breaks that tie (#707). Whoever rolls higher wins: the lowest roll among the tied highest takes the low die, and the highest roll among the tied lowest takes the high die. It compares bare d20s, and only the players still tied on the deciding roll go again. It is held once the reaction window has closed, after any forced reroll and flip, on a Layer of its own that `cast_inputs.swap_rolloffs` marks; the highest end is settled first. It names no Tea Maker: the swap is then applied to the Layer 0 rolls and the round resolves from them. A player who has not rolled after 3 minutes has their d20 rolled for them rather than being excluded. A nat 1 or nat 20 in the roll-off earns a Pending Spell Draw as any roll does, including one rolled for a missing player. If everyone is on the same roll there is nothing to swap, so no roll-off.
+_Avoid_: tie-break, Tie-Break Reroll (that one decides who brews), Loose Leaf roll-off.
 
 **Tie-Break Reroll**:
 A reroll forced when two or more players tie at the current Layer; it always draws a single unmodified d20 — spells and reactions are exempt at any layer above 0.
 _Avoid_: tie-break (ambiguous between the event and the whole resolution phase), reroll (too generic — doesn't imply the spell/reaction exemption).
 
 **Layer finalization**:
-The moment a Layer's outcome becomes final: its rolls are locked in, the roll-input transforms (forced reroll, flip, swap, chosen-pair) are applied, the resolver runs, and the result — a brewer, or a Tie-Break Reroll into the next Layer — is committed and revealed. Layer 0 finalizes only once its reaction window has closed and nothing is still pending (no unresolved Pending Spell Die, no unnamed Deferred Forced-Reroll Target, no outstanding Revolt Pick); a Layer above 0 has no reaction window and finalizes as soon as every expected roller has rolled. Happens exactly once per Layer, and never while that Layer's reaction window is open — resolving a pending die only unblocks it.
+The moment a Layer's outcome becomes final: its rolls are locked in, the roll-input transforms (forced reroll, flip, swap, chosen-pair) are applied, the resolver runs, and the result — a brewer, or a Tie-Break Reroll into the next Layer — is committed and revealed. Layer 0 finalizes only once its reaction window has closed and nothing is still pending (no unresolved Pending Spell Die, no unnamed Deferred Forced-Reroll Target, no outstanding Revolt Pick); a Layer above 0 has no reaction window and finalizes as soon as every expected roller has rolled. A swap that needs a Swap Roll-off pauses Layer 0 there, and Layer 0 finalizes once the roll-off is settled. Happens exactly once per Layer, and never while that Layer's reaction window is open — resolving a pending die only unblocks it.
 _Avoid_: reaction-window finalize (Layers above 0 finalize with no window), resolve (that's the resolver's pure evaluation, which can also run without finalizing — e.g. a Provisional Recap).
 
 **Reroll Chain**:

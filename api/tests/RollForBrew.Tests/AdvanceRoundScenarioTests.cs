@@ -90,6 +90,34 @@ public partial class AdvanceRoundScenarioTests
         Assert.Equal(6, await csharp.Scalar<int>($"select value from public.rolls where round_id = '{Round}' and player_id = 'p-a'"));
     }
 
+    [Fact]
+    public async Task A_swap_with_two_tied_for_highest_rolls_off_on_its_own_layer_then_resolves_layer_0()
+    {
+        var db = await Run(async db =>
+        {
+            await SeedThree(db, a: 17, b: 1, c: 17);
+            await SeedShimCast(db, "roll_swap", "Dunkin Disaster", caster: "p-b");
+        }, Round, AdvanceRound.Entry.Finalize, p =>
+        {
+            Assert.Equal("tie", p.Outcome);
+            Assert.Equal(["p-a", "p-c"], p.TiedPlayerIds);
+        });
+        Assert.Equal(1, await db.Scalar<int>($"select current_layer from public.rounds where id = '{Round}'"));
+        Assert.Equal(1, await db.Scalar<int>($"select value from public.rolls where round_id = '{Round}' and player_id = 'p-b'"));
+
+        await db.Execute($"""
+            insert into public.rolls (round_id, player_id, layer, value, input_mode, modifier_snapshot) values
+              ('{Round}', 'p-a', 1, 14, 'in_app', 0), ('{Round}', 'p-c', 1, 8, 'in_app', 0);
+            """);
+        var (payload, _) = await RunCSharp(db, Round, AdvanceRound.Entry.Advance, new NoDiceRoller());
+
+        Assert.Equal("brewer", payload.Outcome);
+        Assert.Equal("p-c", payload.BrewerId);
+        Assert.Equal("17,17,1", await db.Scalar<string>($"select string_agg(value::text, ',' order by player_id) from public.rolls where round_id = '{Round}' and layer = 0"));
+        Assert.Equal("""[{"end": "high", "layer": 1}]""", await db.Scalar<string>("select (cast_inputs -> 'swap_rolloffs')::text from public.spell_casts where effect_kind = 'roll_swap'"));
+        Assert.True(await db.Scalar<bool>($"select resolution_trace is not null from public.rounds where id = '{Round}'"));
+    }
+
     [Theory]
     [InlineData("swap", 12)]
     [InlineData("min", 12)]

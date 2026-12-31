@@ -180,6 +180,7 @@ describe("TRACE_STEP_KINDS step-kind table (issue #469)", () => {
         layers: [],
         layerParticipants: [],
         reactionSkips: [],
+        swapRolloffs: [],
       },
       displayName: (id) => ({ ada: "Ada", ben: "Ben" })[id] ?? id,
     });
@@ -216,6 +217,7 @@ describe("TRACE_STEP_KINDS step-kind table (issue #469)", () => {
           layers: [],
           layerParticipants: [],
           reactionSkips: [],
+          swapRolloffs: [],
         },
         displayName: (id) => id,
         traceOnly: true,

@@ -1,5 +1,6 @@
 using RollForBrew.Domain.Dice;
 using RollForBrew.Domain.Protocols;
+using RollForBrew.Domain.Queries;
 using RollForBrew.Domain.Resolver;
 using RollForBrew.Domain.RoomView;
 using RollForBrew.Domain.Snapshot;
@@ -45,6 +46,10 @@ public sealed record ExcludeStalledRollers(Guid RoundId, int Layer, IReadOnlyLis
     public override bool Advances => !CancelsRound;
 }
 
+/// <summary>A Swap Roll-off (#707) rolls for whoever is missing. Excluding them, as a Tie-Break Reroll
+/// does, would let a player escape the swap by not rolling.</summary>
+public sealed record RollStalledSwapRolloff(Guid RoundId, int Layer, IReadOnlyList<string> PlayerIds) : StallAction(RoundId);
+
 /// <summary>The room's Round Replay decision outran the timeout: it is auto-declined, so the round
 /// stands (auto_decline_stalled_round_replays, scoped to this room).</summary>
 public sealed record AutoDeclineStalledReplay(Guid RoundId) : StallAction(RoundId)
@@ -64,7 +69,7 @@ public static class StallCheck
 {
     public static StallAction? Check(RoundSnapshot s, DateTimeOffset dbNow)
     {
-        bool Stalled(DateTimeOffset? since) => since is { } t && dbNow - t >= StallDeadline.Timeout;
+        bool Stalled(DateTimeOffset? since, TimeSpan? timeout = null) => since is { } t && dbNow - t >= (timeout ?? StallDeadline.Timeout);
 
         var replay = s.PendingReplays.Where(r => r.RoomId == s.RoomId).OrderBy(r => r.CreatedAt).FirstOrDefault();
         if (replay is not null && Stalled(replay.CreatedAt)) return new AutoDeclineStalledReplay(replay.RoundId);
@@ -83,11 +88,13 @@ public static class StallCheck
             dbNow, round.Status, round.StartedAt, round.ClosedAt, layer, LayerEnteredAt(s, round.Id, layer),
             CompelledStepWaiting: false, CompelledStepEndedAt(s, round.Id), LayerZeroWindowClosedAt(s, round.Id),
             SkipVotePollStartedAt: null, PendingReplayCreatedAt: null));
-        if (!Stalled(layerStart)) return null;
+        var swapRolloff = SwapRolloffs.At(s, round.Id, layer) is not null;
+        if (!Stalled(layerStart, swapRolloff ? StallDeadline.SwapRolloffTimeout : null)) return null;
 
         var stalled = readiness.ExpectedRollerIds.Where(p => !readiness.RolledIds.Contains(p)).ToList();
         if (stalled.Count > 0)
         {
+            if (swapRolloff) return new RollStalledSwapRolloff(round.Id, layer, stalled);
             var left = layer == 0
                 ? s.RoundParticipants.Count(p => p.RoundId == round.Id && p.ExcludedAt is null && !stalled.Contains(p.PlayerId))
                 : int.MaxValue;
@@ -168,6 +175,7 @@ public static class StallEnforcement
             .. x.PlayerIds.SelectMany(p => RoundLifecycle.Exclude(s, roundId, p, x.Layer).Writes),
             .. x.CancelsRound ? [new CancelRound(roundId)] : Array.Empty<Write>(),
         ],
+        RollStalledSwapRolloff r => RollFor(s, roundId, r.PlayerIds, dice),
         ReleaseStalledHolds h =>
         [
             .. h.PendingDieCastIds.Select(id => (Write)new SetCastDiceRoll(id, Roll(s, id, dice))),
@@ -182,6 +190,22 @@ public static class StallEnforcement
         TimeOutStalledReactionWindow => ReactionWindows.TimeOut(s, roundId).Writes,
         _ => throw new NotSupportedException($"no writes for stall action {action.GetType().Name}"),
     };
+
+    /// <summary>Rolls each player's d20, with the crit draw a nat 1 or nat 20 earns.</summary>
+    private static List<Write> RollFor(RoundSnapshot s, Guid roundId, IReadOnlyList<string> players, IDieRoller dice)
+    {
+        var writes = new List<Write>();
+        foreach (var player in players)
+        {
+            // One crit can change who the next one's draw goes to.
+            var current = SnapshotPatcher.Apply(s, writes);
+            var roll = RollSubmission.Auto(current, roundId, player, dice);
+            writes.AddRange(roll.Writes);
+            if (roll.Result is 1 or 20)
+                writes.AddRange(DrawLanding.RecordCritDraw(current, roundId, player, roll.Result == 1 ? "nat1" : "nat20").Writes);
+        }
+        return writes;
+    }
 
     /// <summary>The raw, unsigned total of the cast's dice, as resolve_stalled_pending_spell_dice rolled it.</summary>
     private static int Roll(RoundSnapshot s, Guid castId, IDieRoller dice)
