@@ -34,7 +34,7 @@ public class SeededCatalogAndConstraintTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_catalog_is_71_cards_in_the_documented_tier_split_with_one_deck_instance_each_and_none_benched()
+    public async Task The_catalog_is_71_cards_in_the_documented_tier_split_with_one_deck_instance_each()
     {
         Assert.Equal("common=22,epic=14,rare=35", await Text(
             "select string_agg(tier || '=' || n, ',' order by tier) from (select tier::text, count(*) n from public.spell_cards group by tier) t"));
@@ -43,11 +43,16 @@ public class SeededCatalogAndConstraintTests : IAsyncLifetime
             "select count(*) from (select card_id from public.spell_deck_instances group by card_id having count(*) <> 1) d"));
         Assert.Equal(0L, await _db.Scalar<long>(
             "select count(*) from public.spell_cards c where not exists (select 1 from public.spell_deck_instances i where i.card_id = c.id)"));
-        Assert.Equal(0L, await _db.Scalar<long>("select count(*) from public.spell_deck_instances where location = 'benched'"));
     }
 
+    [Fact]
+    public async Task Yorkshire_Terror_is_the_only_benched_card() =>
+        Assert.Equal("Yorkshire Terror", await Text("""
+            select string_agg(c.name, ',') from public.spell_deck_instances i join public.spell_cards c on c.id = i.card_id
+             where i.location = 'benched'
+            """));
+
     [Theory]
-    [InlineData("Yorkshire Terror")]
     [InlineData("Bes-Tea")]
     [InlineData("Tea Leaf")]
     [InlineData("Spillage")]

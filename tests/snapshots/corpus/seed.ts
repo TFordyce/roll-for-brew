@@ -641,11 +641,12 @@ export async function seedPastRound(
  * Stale Biscuit (Draw Redirect, #437, migration 0145) — and Liquid Courage
  * (Courage Token, #439, migration 0147) — are now live. Kettle Crash was
  * un-benched long ago (#285, migration 0076) but lingered on this list, so
- * releaseHeldCards re-benched it after any test that held it. None remain.
+ * releaseHeldCards re-benched it after any test that held it. Yorkshire Terror
+ * is benched for good (#728): it is cast before the roll, so it does nothing.
  * A test that force-holds one of these must return it to the bench, not the
  * deck, on cleanup — releaseHeldCards below does that.
  */
-export const BENCHED_SPELL_CARDS: readonly string[] = [];
+export const BENCHED_SPELL_CARDS: readonly string[] = ["Yorkshire Terror"];
 
 /**
  * Forces a specific catalog card into a player's hand directly (admin
