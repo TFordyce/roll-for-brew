@@ -243,6 +243,17 @@ public static class RoundQueries
         return sum;
     }
 
+    /// <summary>What <paramref name="playerId"/>'s rest-of-day modifier stands at part-way through a round: the stored
+    /// modifier, plus this round's lasting changes, which are only stored once it resolves.</summary>
+    public static int DayModifier(RoundSnapshot s, Guid roundId, string playerId)
+    {
+        var round = s.Rounds.First(r => r.Id == roundId);
+        var stored = s.RoomPlayers.FirstOrDefault(rp => rp.RoomId == round.RoomId && rp.PlayerId == playerId)?.Modifier ?? 0;
+        return stored + (int)s.SpellCasts
+            .Where(c => c.RoundId == roundId && c.TargetPlayerId == playerId && !c.Negated && EffectKinds.IsPersistentTransfer(c.EffectKind))
+            .Sum(c => c.EffectParams.Dec("delta") ?? 0);
+    }
+
     /// <summary>Recomputed <c>room_players.modifier</c> cache: BaseModifier + rounded SpellModifierDelta.</summary>
     public static int ModifierCache(RoundSnapshot s, Guid roomId, string playerId)
     {

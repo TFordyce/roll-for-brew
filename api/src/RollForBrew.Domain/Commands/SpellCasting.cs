@@ -282,13 +282,14 @@ public static class SpellCasting
     private static Guid CastModifierSnapshot(CastContext ctx, string name, string? target)
     {
         if (target is null) throw Target("cast_spell_card: this card requires a target chosen at cast time");
-        var tm = ctx.StoredModifier(target) ?? 0;
+        var now = RoundModifiers.Now(ctx.Snapshot, ctx.Round.Id);
+        var tm = (int)now.GetValueOrDefault(target);
 
         if (name == CardCapabilities.BesTea)
         {
             var ward = WardRules.FindBlockCopy(ctx.Snapshot, ctx.Round.Id, target);
             var marker = ward is { } w
-                ? new WardBlockMarker(w.CastId, w.CardName, target, ctx.StoredModifier(ctx.Player) ?? 0, tm)
+                ? new WardBlockMarker(w.CastId, w.CardName, target, (int)now.GetValueOrDefault(ctx.Player), tm)
                 : null;
             return ctx.Writer.Emit(
                 EffectKind.SetModifier,
@@ -301,7 +302,7 @@ public static class SpellCasting
 
         var isTeaLeaf = name == CardCapabilities.TeaLeaf;
         var steal = isTeaLeaf ? tm : (int)Math.Floor(tm / 2.0);
-        var gate = steal > 0 ? ctx.FindNegativeModifierWard(target) : null;
+        var gate = ctx.FindModifierWard(target, 0, -steal);
         var blockMarker = gate is { } g
             ? new WardBlockMarker(g.CastId, g.CardName, target, tm, isTeaLeaf ? 0 : tm - steal)
             : null;
@@ -336,20 +337,16 @@ public static class SpellCasting
     }
 
     /// <summary>#342: the caster's and target's modifiers swap for the rest of the day, unless
-    /// the losing side holds a negative modifier ward (#344).</summary>
+    /// either side is protected from the change it would make to them (#344, #725).</summary>
     private static Guid CastChaingeOfHeart(CastContext ctx, string? target)
     {
         if (target is null) throw Target("cast_spell_card: Chai-nge of Heart requires an explicit target");
-        var cm = ctx.StoredModifier(ctx.Player) ?? 0;
-        var tm = ctx.StoredModifier(target) ?? 0;
-        (string Loser, int Before, int After)? loss = tm < cm ? (ctx.Player, cm, tm) : cm < tm ? (target, tm, cm) : null;
-        var gate = loss is { } l ? ctx.FindNegativeModifierWard(l.Loser) : null;
-        var marker = gate is { } g && loss is { } lo
-            ? new WardBlockMarker(g.CastId, g.CardName, lo.Loser, lo.Before, lo.After)
-            : null;
+        var cm = ctx.DayModifier(ctx.Player);
+        var tm = ctx.DayModifier(target);
+        var marker = ctx.SwapBlock(ctx.Player, target);
 
         var baseInputs = new ModifierSwapInputs(cm, tm);
-        var blocked = gate is not null;
+        var blocked = marker is not null;
 
         var first = ctx.Writer.Emit(
             EffectKind.PersistentModifierTransfer,
@@ -406,11 +403,13 @@ public static class SpellCasting
                 ctx.Writes.Add(new ResetRoomModifiers(ctx.RoomId));
                 break;
             case 2:
+                var block = ctx.Block(ctx.Player, 3);
                 ctx.Writer.Emit(
                     EffectKind.PersistentModifierTransfer,
                     targetPlayerId: ctx.Player,
                     effectParams: DomainJson.ToElement(new DeltaModifierParams(3)),
-                    castInputs: DomainJson.EmptyObject);
+                    castInputs: block is null ? DomainJson.EmptyObject : DomainJson.ToElement(block),
+                    negated: block is not null);
                 result = new WildDispatchParams(Delta: 3);
                 break;
             case 3:
@@ -434,10 +433,10 @@ public static class SpellCasting
                     targetPending: true);
                 break;
             case 5:
+                var now = RoundModifiers.Now(ctx.Snapshot, ctx.Round.Id);
                 var ranked = ctx.Snapshot.RoundParticipants
-                    .Where(p => p.RoundId == ctx.Round.Id)
-                    .Select(p => (p.PlayerId, Mod: ctx.StoredModifier(p.PlayerId)))
-                    .Where(p => p.Mod is not null)
+                    .Where(p => p.RoundId == ctx.Round.Id && now.ContainsKey(p.PlayerId))
+                    .Select(p => (p.PlayerId, Mod: now[p.PlayerId]))
                     .ToList();
                 if (ranked.Count > 0)
                 {
@@ -474,19 +473,22 @@ public static class SpellCasting
     /// with a cast-time snapshot of both stored modifiers.</summary>
     private static void EmitWildSwapPair(CastContext ctx, string p1, string p2)
     {
-        var m1 = ctx.StoredModifier(p1);
-        var m2 = ctx.StoredModifier(p2);
+        var m1 = ctx.DayModifier(p1);
+        var m2 = ctx.DayModifier(p2);
+        var marker = ctx.SwapBlock(p1, p2);
         var snapshot = DomainJson.ToElement(new WildSwapPairInputs(m1, m2));
         var first = ctx.Writer.Emit(
             EffectKind.PersistentModifierTransfer,
             targetPlayerId: p1,
             effectParams: DomainJson.ToElement(new DeltaModifierParams(m2 - m1)),
-            castInputs: snapshot);
+            castInputs: marker is null ? snapshot : DomainJson.ToElement(marker),
+            negated: marker is not null);
         ctx.Writer.Emit(
             EffectKind.PersistentModifierTransfer,
             targetPlayerId: p2,
             effectParams: DomainJson.ToElement(new DeltaModifierParams(m1 - m2)),
             castInputs: snapshot,
+            negated: marker is not null,
             sourceCastId: first);
     }
 
@@ -590,8 +592,7 @@ public static class SpellCasting
 
         public bool IsParticipant(string id) => SpellCasting.IsParticipant(Snapshot, Round.Id, id);
 
-        public int? StoredModifier(string id) =>
-            Snapshot.RoomPlayers.FirstOrDefault(rp => rp.RoomId == RoomId && rp.PlayerId == id)?.Modifier;
+        public int DayModifier(string id) => RoundQueries.DayModifier(Snapshot, Round.Id, id);
 
         public void Persist(string target, Guid cardId, string kind, JsonElement? effectParams, Guid castId)
         {
@@ -599,7 +600,23 @@ public static class SpellCasting
                 Writes.Add(effect);
         }
 
-        public WardHit? FindNegativeModifierWard(string target) =>
-            WardRules.FindHit(Snapshot, Round.Id, target, "modifier", "negative", beforeSeq: null);
+        public WardHit? FindModifierWard(string target, decimal before, decimal after) =>
+            WardRules.FindHit(Snapshot, Round.Id, target, "modifier", Rules.Polarity(before, after), beforeSeq: null);
+
+        /// <summary>Why <paramref name="target"/>'s modifier can't move by <paramref name="delta"/>, or null if it can.</summary>
+        public WardBlockMarker? Block(string target, int delta)
+        {
+            var before = DayModifier(target);
+            return FindModifierWard(target, before, before + delta) is { } ward
+                ? new WardBlockMarker(ward.CastId, ward.CardName, target, before, before + delta)
+                : null;
+        }
+
+        /// <summary>Protection on either side stops a swap. The side it would cost is reported first.</summary>
+        public WardBlockMarker? SwapBlock(string a, string b)
+        {
+            var gain = DayModifier(b) - DayModifier(a);
+            return gain < 0 ? Block(a, gain) ?? Block(b, -gain) : Block(b, -gain) ?? Block(a, gain);
+        }
     }
 }

@@ -63,8 +63,8 @@ internal sealed class RollerState(string playerId, int roll, decimal snapshotMod
 }
 
 internal sealed record ModEffect(
-    long Ord, string Kind, Guid? CastId, Guid? ActiveEffectId, string? CardName, string? CasterPlayerId,
-    string TargetPlayer, decimal? Flat, decimal? Mult, decimal? Set, bool Backfire, bool CourageToken);
+    long? PlayedAt, string Kind, Guid? CastId, Guid? ActiveEffectId, string? CardName, string? CasterPlayerId,
+    string TargetPlayer, decimal? Flat = null, decimal? Mult = null, decimal? Set = null, bool Backfire = false, bool CourageToken = false);
 
 internal sealed class EvalContext
 {
@@ -143,13 +143,17 @@ internal sealed class EvalContext
 
     private readonly Dictionary<string, RollerState> _rollersById = new(StringComparer.Ordinal);
     public List<RollerState> Rollers { get; } = [];
-    public Dictionary<string, List<ModEffect>> Effects { get; } = [];
+
+    /// <summary>What each player's modifier counts as this round, cards included. Players who don't roll are here too.</summary>
+    public Dictionary<string, decimal> Modifiers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary><see cref="Modifiers"/> as they stood when a card that picks by modifier was played, by cast.</summary>
+    public Dictionary<Guid, IReadOnlyDictionary<string, decimal>> ModifiersWhenPlayed { get; } = [];
 
     public void AddRoller(RollerState roller)
     {
         Rollers.Add(roller);
         _rollersById[roller.PlayerId] = roller;
-        Effects[roller.PlayerId] = [];
     }
 
     public RollerState? FindRoller(string? playerId) =>

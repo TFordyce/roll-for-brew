@@ -133,7 +133,7 @@ public class Phase4bTests
 
         var res = Evaluator.Evaluate(snapshot, fx.RoundId, new ScriptedDieRoller());
 
-        var step = res.Trace.Single(s => s.DisplayKind == "persistent_modifier_transfer");
+        var step = res.Trace.Single(s => s.DisplayKind == "persistent_modifier_transfer" && s.Extras.ContainsKey("rest_of_day"));
         Assert.Equal(7m, step.Before.Value);
         Assert.Equal(10m, step.After.Value);
         Assert.Equal(3m, step.Extras["delta"]);

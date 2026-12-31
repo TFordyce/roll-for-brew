@@ -5,113 +5,184 @@ using RollForBrew.Domain.Snapshot;
 
 namespace RollForBrew.Domain.Resolver.Phases;
 
+/// <summary>Every change to a modifier that counts this round, in the order the cards were played (#725): a set
+/// replaces what came before it, and nothing that comes after.</summary>
 internal sealed class Phase4aModifiers : EvalPhase
 {
     public override string Id => "4a";
 
-    private sealed record Eff(
-        long? Ord, DateTimeOffset Ts, string? Target, string Kind, JsonElement? Params, JsonElement? Inputs,
-        Guid? CastId, Guid? AeId, string CardName, string Caster);
+    /// <summary><paramref name="PlayedAt"/> is null for what was already in force when the round started.</summary>
+    private sealed record Change(long? PlayedAt, DateTimeOffset Ts, Action Apply);
 
     public override void Run(EvalContext ctx)
     {
-        var rows = new List<Eff>();
-        foreach (var c in ctx.Casts.Where(c => !c.TargetPending && !c.Negated && EffectKinds.IsModifier(c.EffectKind)))
-            if (ctx.CardOfCast(c) is { DurationRounds: null } card)
-                rows.Add(new Eff(c.Seq, c.CastAt, c.TargetPlayerId, c.EffectKind!, c.EffectParams, c.CastInputs, c.Id, null, card.Name, c.CasterId));
-        foreach (var e in ctx.LiveEffects.Where(e => EffectKinds.IsModifier(e.EffectKind)))
-            if (ctx.Card(e.CardId) is { } card)
-                rows.Add(new Eff(null, e.CreatedAt, e.TargetPlayerId, e.EffectKind, e.EffectParams, null, null, e.Id, card.Name, e.CasterId));
+        foreach (var rp in ctx.S.RoomPlayers.Where(rp => rp.RoomId == ctx.RoomId)) ctx.Modifiers[rp.PlayerId] = rp.Modifier;
+        foreach (var r in ctx.Rollers) ctx.Modifiers[r.PlayerId] = r.SnapshotModifier;
 
-        foreach (var row in rows.OrderBy(r => r.Ord is null ? 0 : 1).ThenBy(r => r.Ord ?? 0).ThenBy(r => r.Ts))
-        {
-            var target = row.CastId is { } cid && ctx.RedirectMap.TryGetValue(cid, out var redirected) ? redirected : row.Target;
-            if (!ctx.HasRoller(target)) continue;
-
-            var el = new ModEffect(row.Ord ?? 0, row.Kind, row.CastId, row.AeId, row.CardName, row.Caster, target!,
-                Flat: row.Kind switch
-                {
-                    "flat_modifier" => row.Params.Dec("delta") ?? 0,
-                    "dice_modifier" => row.Inputs.Has("dice_roll") ? (row.Inputs.Dec("dice_roll") ?? 0) * (row.Params.Dec("sign") ?? 1) : 0,
-                    _ => null,
-                },
-                Mult: row.Kind == "modifier_multiplier" ? row.Params.Dec("multiplier") ?? 1 : null,
-                Set: row.Kind == "set_modifier" ? row.Params.Dec("value") ?? 0 : null,
-                Backfire: false, CourageToken: row.Inputs.Has("courage_token_cast_id"));
-
-            if (WardBlocks(ctx, el, target!, row.Ord)) continue;
-            ctx.Effects[target!].Add(el);
-        }
-
-        if (ctx.HasCounters)
-        {
-            foreach (var bf in ctx.ClrRows.Where(r => r.CounterBackfired).OrderBy(r => r.CounterSeq))
-            {
-                var counter = ctx.AllCasts[bf.CounterCastId];
-                if (ctx.CardOfCast(counter) is not { } ccard) continue;
-                var diceRolls = counter.CastInputs.Read<BackfirePayload>("backfire")?.DiceRolls;
-                var parents = ctx.AllCasts.Values
-                    .Where(p => p.CardInstanceId == bf.VictimGroup && EffectKinds.IsModifier(p.EffectKind) && !p.IsCourageSpend)
-                    .OrderBy(p => p.Seq);
-                foreach (var pr in parents)
-                {
-                    if (!ctx.HasRoller(bf.CounterCaster)) continue;
-                    var diceVal = diceRolls is not null && diceRolls.TryGetValue(pr.Id.ToString(), out var dv) ? (decimal)dv : 0m;
-                    var el = new ModEffect(bf.CounterSeq, pr.EffectKind!, counter.Id, null, ccard.Name, counter.CasterId, bf.CounterCaster,
-                        Flat: pr.EffectKind switch
-                        {
-                            "flat_modifier" => pr.EffectParams.Dec("delta") ?? 0,
-                            "dice_modifier" => diceVal * (pr.EffectParams.Dec("sign") ?? 1),
-                            _ => null,
-                        },
-                        Mult: pr.EffectKind == "modifier_multiplier" ? pr.EffectParams.Dec("multiplier") ?? 1 : null,
-                        Set: pr.EffectKind == "set_modifier" ? pr.EffectParams.Dec("value") ?? 0 : null,
-                        Backfire: true, CourageToken: false);
-                    if (WardBlocks(ctx, el, bf.CounterCaster, bf.CounterSeq)) continue;
-                    ctx.Effects[bf.CounterCaster].Add(el);
-                }
-            }
-        }
+        // Each player's steps are reported together, in roller order.
+        var steps = ctx.Rollers.ToDictionary(r => r.PlayerId, _ => new List<Action>());
+        var changes = new List<Change>();
+        changes.AddRange(CardModifiers(ctx, steps));
+        changes.AddRange(LastingModifiers(ctx, steps));
+        changes.AddRange(Backfires(ctx, steps));
+        changes.AddRange(Transfers(ctx, steps));
+        changes.AddRange(HighestModifierPicks(ctx));
+        foreach (var change in changes.OrderBy(c => c.PlayedAt is null ? 0 : 1).ThenBy(c => c.PlayedAt ?? 0).ThenBy(c => c.Ts)) change.Apply();
 
         foreach (var roller in ctx.Rollers)
         {
-            var pid = roller.PlayerId;
-            var list = ctx.Effects[pid];
-            var after = roller.SnapshotModifier;
-            for (var k = 0; k < list.Count; k++)
-            {
-                var el = list[k];
-                var before = after;
-                after = Rules.Compose(roller.SnapshotModifier, list.Take(k + 1));
-                var extras = el.Backfire ? new (string, object?)[] { ("backfire", true) }
-                    : el.CourageToken ? [("courage_token", true)]
-                    : [];
-                ctx.Emit(el.Kind, new SourceCast(el.CastId, el.ActiveEffectId, el.CardName, el.CasterPlayerId), pid,
-                    TraceValue.Modifier(before), TraceValue.Modifier(after), extras);
-            }
-            roller.ComposedModifier = after;
+            foreach (var step in steps[roller.PlayerId]) step();
+            roller.ComposedModifier = ctx.Modifiers[roller.PlayerId];
         }
     }
 
-    private static bool WardBlocks(EvalContext ctx, ModEffect el, string target, long? ord)
+    private static IEnumerable<Change> CardModifiers(EvalContext ctx, Dictionary<string, List<Action>> steps)
     {
-        if (ctx.WardEffects.Count == 0) return false;
-        var roller = ctx.FindRoller(target)!;
-        var hit = Rules.WardHit(ctx, target, "modifier", Rules.ElPolarity(el, roller.SnapshotModifier), ord);
-        if (hit is null) return false;
+        foreach (var c in ctx.Casts.Where(c => !c.TargetPending && !c.Negated && EffectKinds.IsModifier(c.EffectKind)))
+        {
+            if (ctx.CardOfCast(c) is not { DurationRounds: null } card) continue;
+            var target = ctx.RedirectMap.TryGetValue(c.Id, out var redirected) ? redirected : c.TargetPlayerId;
+            var dice = c.CastInputs.Has("dice_roll") ? c.CastInputs.Dec("dice_roll") ?? 0 : 0;
+            var playedAt = PlayedAt(ctx, c);
+            yield return new Change(playedAt, c.CastAt, () => Apply(ctx, steps,
+                Effect(playedAt, c.EffectKind!, c.EffectParams, dice, target, c.Id, null, card.Name, c.CasterId) with
+                {
+                    CourageToken = c.IsCourageSpend,
+                }));
+        }
 
-        var wbBefore = roller.SnapshotModifier;
-        var wbAfter = Rules.Compose(wbBefore, [el]);
+        // A table card played before the round closed has no row per player yet.
+        foreach (var c in ctx.Casts.Where(c => c.TargetPending && !c.Negated && EffectKinds.IsModifier(c.EffectKind)
+                     && c.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS"))
+        {
+            if (ctx.CardOfCast(c) is not { } card || ctx.Casts.Any(r => !r.TargetPending && PlaceholderOf(ctx, r)?.Id == c.Id)) continue;
+            foreach (var p in ctx.S.RoundParticipants.Where(p => p.RoundId == ctx.RoundId && (c.TargetRole == "TABLE" || p.PlayerId != c.CasterId)))
+                yield return new Change(c.Seq, c.CastAt, () => Apply(ctx, steps,
+                    Effect(c.Seq, c.EffectKind!, c.EffectParams, 0, p.PlayerId, c.Id, null, card.Name, c.CasterId)));
+        }
+    }
+
+    private static IEnumerable<Change> LastingModifiers(EvalContext ctx, Dictionary<string, List<Action>> steps)
+    {
+        foreach (var e in ctx.LiveEffects.Where(e => EffectKinds.IsModifier(e.EffectKind)))
+        {
+            if (ctx.Card(e.CardId) is not { } card) continue;
+            var playedAt = SourcePlayedAt(ctx, e.SourceCastId);
+            yield return new Change(playedAt, e.CreatedAt, () => Apply(ctx, steps,
+                Effect(playedAt, e.EffectKind, e.EffectParams, 0, e.TargetPlayerId, null, e.Id, card.Name, e.CasterId)));
+        }
+    }
+
+    private static IEnumerable<Change> Backfires(EvalContext ctx, Dictionary<string, List<Action>> steps)
+    {
+        if (!ctx.HasCounters) yield break;
+        foreach (var bf in ctx.ClrRows.Where(r => r.CounterBackfired))
+        {
+            var counter = ctx.AllCasts[bf.CounterCastId];
+            if (ctx.CardOfCast(counter) is not { } card) continue;
+            var diceRolls = counter.CastInputs.Read<BackfirePayload>("backfire")?.DiceRolls;
+            foreach (var pr in ctx.AllCasts.Values
+                         .Where(p => p.CardInstanceId == bf.VictimGroup && EffectKinds.IsModifier(p.EffectKind) && !p.IsCourageSpend)
+                         .OrderBy(p => p.Seq))
+            {
+                var dice = diceRolls is not null && diceRolls.TryGetValue(pr.Id.ToString(), out var rolled) ? rolled : 0;
+                yield return new Change(bf.CounterSeq, counter.CastAt, () => Apply(ctx, steps,
+                    Effect(bf.CounterSeq, pr.EffectKind!, pr.EffectParams, dice, bf.CounterCaster, counter.Id, null, card.Name, counter.CasterId) with
+                    {
+                        Backfire = true,
+                    }));
+            }
+        }
+    }
+
+    /// <summary>Rest-of-day changes count in the round they're played too. A swap exchanges what the two players have by then.</summary>
+    private static IEnumerable<Change> Transfers(EvalContext ctx, Dictionary<string, List<Action>> steps)
+    {
+        var transfers = ctx.Casts.Where(c => c.EffectKind == EffectKind.PersistentModifierTransfer.ToWire() && !c.Negated
+            && c.TargetPlayerId is not null && c.EffectParams.Has("delta") && c.Generation == ctx.Gen).ToList();
+        foreach (var c in transfers)
+        {
+            if (ctx.CardOfCast(c) is not { } card) continue;
+            var isTick = c.CastInputs.Flag("bitter_leech_tick");
+            if (!isTick && transfers.Any(first => first.Id == c.SourceCastId)) continue; // The other half of a swap.
+            var playedAt = isTick ? SourcePlayedAt(ctx, c.SourceCastId!.Value) : PlayedAt(ctx, c);
+            var other = isTick ? null : transfers.FirstOrDefault(x => x.SourceCastId == c.Id);
+
+            yield return new Change(playedAt, c.CastAt, () =>
+            {
+                if (other is null)
+                {
+                    Apply(ctx, steps, new ModEffect(playedAt, c.EffectKind!, c.Id, null, card.Name, c.CasterId, c.TargetPlayerId!,
+                        Flat: c.EffectParams.Dec("delta") ?? 0));
+                    return;
+                }
+                if (!ctx.Modifiers.TryGetValue(c.TargetPlayerId!, out var mine) || !ctx.Modifiers.TryGetValue(other.TargetPlayerId!, out var theirs)) return;
+                // Protection was settled when the swap was played.
+                Move(ctx, steps, new ModEffect(playedAt, c.EffectKind!, c.Id, null, card.Name, c.CasterId, c.TargetPlayerId!), theirs);
+                Move(ctx, steps, new ModEffect(playedAt, c.EffectKind!, other.Id, null, card.Name, c.CasterId, other.TargetPlayerId!), mine);
+            });
+        }
+    }
+
+    /// <summary>Drip Tray goes by the modifiers players have when it's played.</summary>
+    private static IEnumerable<Change> HighestModifierPicks(EvalContext ctx) =>
+        ctx.Casts.Where(c => c.EffectKind == EffectKind.TeaMakerOverride.ToWire() && c.EffectParams.Text("mode") == "highest_modifier")
+            .Select(c => new Change(PlayedAt(ctx, c), c.CastAt, () => ctx.ModifiersWhenPlayed[c.Id] = new Dictionary<string, decimal>(ctx.Modifiers)));
+
+    private static ModEffect Effect(
+        long? playedAt, string kind, JsonElement? ep, decimal dice, string? target, Guid? castId, Guid? effectId, string cardName, string caster) =>
+        new(playedAt, kind, castId, effectId, cardName, caster, target ?? "",
+            Flat: kind switch { "flat_modifier" => ep.Dec("delta") ?? 0, "dice_modifier" => dice * (ep.Dec("sign") ?? 1), _ => null },
+            Mult: kind == "modifier_multiplier" ? ep.Dec("multiplier") ?? 1 : null,
+            Set: kind == "set_modifier" ? ep.Dec("value") ?? 0 : null);
+
+    private static void Apply(EvalContext ctx, Dictionary<string, List<Action>> steps, ModEffect el)
+    {
+        if (!ctx.Modifiers.TryGetValue(el.TargetPlayer, out var before)) return;
+        var after = el.Set ?? (el.Mult is { } m ? before * m : before + (el.Flat ?? 0));
+        var ward = Rules.WardHit(ctx, el.TargetPlayer, "modifier", Rules.Polarity(before, after), el.PlayedAt);
+        if (ward is null)
+        {
+            Move(ctx, steps, el, after);
+            return;
+        }
+
+        if (!steps.TryGetValue(el.TargetPlayer, out var mine)) return;
         var extras = new List<(string, object?)>
         {
-            ("blocked_cast_id", el.CastId), ("ward_cast_id", hit.CastId), ("ward_card_name", hit.CardName),
-            ("target", target), ("would_be_before", wbBefore), ("would_be_after", wbAfter), ("outcome", "blocked"),
+            ("blocked_cast_id", el.CastId), ("ward_cast_id", ward.CastId), ("ward_card_name", ward.CardName),
+            ("target", el.TargetPlayer), ("would_be_before", before), ("would_be_after", after), ("outcome", "blocked"),
         };
         if (el.Backfire) extras.Add(("backfire", true));
-        ctx.Emit("warded", new SourceCast(el.CastId, el.ActiveEffectId, el.CardName, el.CasterPlayerId), target,
-            TraceValue.Modifier(wbBefore), TraceValue.Modifier(wbAfter), [.. extras]);
-        return true;
+        mine.Add(() => ctx.Emit("warded", Source(el), el.TargetPlayer, TraceValue.Modifier(before), TraceValue.Modifier(after), [.. extras]));
     }
+
+    private static void Move(EvalContext ctx, Dictionary<string, List<Action>> steps, ModEffect el, decimal after)
+    {
+        var before = ctx.Modifiers[el.TargetPlayer];
+        ctx.Modifiers[el.TargetPlayer] = after;
+        if (!steps.TryGetValue(el.TargetPlayer, out var mine)) return;
+        // The rest-of-day step reports a swap that changes nothing.
+        if (before == after && EffectKinds.IsPersistentTransfer(el.Kind)) return;
+        (string, object?)[] extras = el.Backfire ? [("backfire", true)] : el.CourageToken ? [("courage_token", true)] : [];
+        mine.Add(() => ctx.Emit(el.Kind, Source(el), el.TargetPlayer, TraceValue.Modifier(before), TraceValue.Modifier(after), extras));
+    }
+
+    private static SourceCast Source(ModEffect el) => new(el.CastId, el.ActiveEffectId, el.CardName, el.CasterPlayerId);
+
+    /// <summary>When the card behind a cast row was played. A table card's rows are only written once the round
+    /// closes, and a copy's once it resolves.</summary>
+    private static long PlayedAt(EvalContext ctx, WorkingCast c) =>
+        c.CastInputs.Flag("is_copy") && c.SourceCastId is { } copier && ctx.AllCasts.TryGetValue(copier, out var invocation) ? invocation.Seq
+        : PlaceholderOf(ctx, c)?.Seq ?? c.Seq;
+
+    private static SpellCastRow? PlaceholderOf(EvalContext ctx, WorkingCast c) =>
+        ctx.S.SpellCasts.Where(p => p.RoundId == ctx.RoundId && p.TargetPending && p.TargetRole is "TABLE" or "ALL_OTHER_PLAYERS"
+                && p.CardInstanceId == c.CardInstanceId && p.CasterId == c.CasterId && p.EffectKind == c.EffectKind && p.Seq < c.Seq)
+            .MaxBy(p => p.Seq);
+
+    private static long? SourcePlayedAt(EvalContext ctx, Guid sourceCastId) =>
+        ctx.AllCasts.TryGetValue(sourceCastId, out var src) && src.RoundId == ctx.RoundId ? PlayedAt(ctx, src) : null;
 }
 
 internal sealed class Phase4cLowestGainsHighest : EvalPhase
@@ -216,9 +287,12 @@ internal sealed class Phase4bPreBitterLeech : EvalPhase
                      .OrderBy(g => g.Key.Item1, DomainJson.UuidOrder).ThenBy(g => g.Key.Item2, StringComparer.Ordinal))
         {
             var victim = g.Key.Item2;
-            if (!ctx.HasRoller(victim)) continue;
             var ward = Rules.WardHit(ctx, victim, "modifier", "negative", null);
-            if (ward is null) continue;
+            if (ward is null)
+            {
+                BlockGain(ctx, g.Key.Item1);
+                continue;
+            }
 
             foreach (var t in ctx.AllCasts.Values.Where(t => t.RoundId == ctx.RoundId && t.SourceCastId == g.Key.Item1
                          && t.CastInputs.Flag("bitter_leech_tick") && t.Generation == ctx.Gen))
@@ -229,6 +303,23 @@ internal sealed class Phase4bPreBitterLeech : EvalPhase
                 TraceValue.Modifier(before), TraceValue.Modifier(before),
                 ("blocked_cast_id", null), ("ward_cast_id", ward.CastId), ("ward_card_name", ward.CardName),
                 ("target", victim), ("would_be_before", before), ("would_be_after", before - 1), ("outcome", "blocked"));
+        }
+    }
+
+    /// <summary>A caster whose own modifier can't change still drains the target, but gains nothing.</summary>
+    private static void BlockGain(EvalContext ctx, Guid sourceCastId)
+    {
+        foreach (var t in ctx.AllCasts.Values.Where(t => t.RoundId == ctx.RoundId && t.SourceCastId == sourceCastId
+                     && t.CastInputs.Flag("bitter_leech_tick") && t.Generation == ctx.Gen && !t.Negated
+                     && (t.EffectParams.Dec("delta") ?? 0) > 0).ToList())
+        {
+            if (Rules.WardHit(ctx, t.TargetPlayerId!, "modifier", "positive", null) is not { } ward) continue;
+            t.Negated = true;
+            var before = RoundQueries.BaseModifier(ctx.S, ctx.RoomId, t.TargetPlayerId!) + RoundQueries.SpellModifierDelta(ctx.S, ctx.RoomId, t.TargetPlayerId!, ctx.RoundId);
+            ctx.Emit("warded", new SourceCast(null, null, "Bitter Leech", null), t.TargetPlayerId,
+                TraceValue.Modifier(before), TraceValue.Modifier(before),
+                ("blocked_cast_id", null), ("ward_cast_id", ward.CastId), ("ward_card_name", ward.CardName),
+                ("target", t.TargetPlayerId), ("would_be_before", before), ("would_be_after", before + 1), ("outcome", "blocked"));
         }
     }
 

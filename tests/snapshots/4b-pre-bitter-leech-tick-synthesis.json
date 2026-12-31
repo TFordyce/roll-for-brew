@@ -2,7 +2,7 @@
   "scenario": "4b-pre-bitter-leech-tick-synthesis",
   "outcome": "brewer",
   "layer": 0,
-  "brewer": "leech-caster",
+  "brewer": "leech-victim",
   "brewerSource": "default",
   "tiedPlayers": [],
   "cupsMade": 2,
@@ -13,8 +13,48 @@
         "type": "modifier",
         "value": 1
       },
-      "delta": 1,
       "index": 0,
+      "before": {
+        "type": "modifier",
+        "value": 0
+      },
+      "outcome": "applied",
+      "source_cast": {
+        "cast_id": "cast#1",
+        "card_name": "Bitter Leech",
+        "active_effect_id": null,
+        "caster_player_id": "P:leech-caster"
+      },
+      "display_kind": "persistent_modifier_transfer",
+      "target_player": "P:leech-caster"
+    },
+    {
+      "after": {
+        "type": "modifier",
+        "value": -1
+      },
+      "index": 1,
+      "before": {
+        "type": "modifier",
+        "value": 0
+      },
+      "outcome": "applied",
+      "source_cast": {
+        "cast_id": "cast#2",
+        "card_name": "Bitter Leech",
+        "active_effect_id": null,
+        "caster_player_id": "P:leech-caster"
+      },
+      "display_kind": "persistent_modifier_transfer",
+      "target_player": "P:leech-victim"
+    },
+    {
+      "after": {
+        "type": "modifier",
+        "value": 1
+      },
+      "delta": 1,
+      "index": 2,
       "before": {
         "type": "modifier",
         "value": 0
@@ -36,7 +76,7 @@
         "value": -1
       },
       "delta": -1,
-      "index": 1,
+      "index": 3,
       "before": {
         "type": "modifier",
         "value": 0
@@ -58,8 +98,8 @@
       "player": "leech-caster",
       "nat": null,
       "roll": 10,
-      "total": 10,
-      "composed": 0,
+      "total": 11,
+      "composed": 1,
       "snapshot": 0,
       "dice_reduced": false
     },
@@ -67,8 +107,8 @@
       "player": "leech-victim",
       "nat": null,
       "roll": 11,
-      "total": 11,
-      "composed": 0,
+      "total": 10,
+      "composed": -1,
       "snapshot": 0,
       "dice_reduced": false
     }

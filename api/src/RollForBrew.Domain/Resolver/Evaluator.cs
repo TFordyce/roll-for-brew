@@ -22,9 +22,9 @@ public static class Evaluator
         new Phase2WardProjection(),
         new Phase3PreDiceTick(),
         new Phase3RollInputs(),
+        new Phase4bPreBitterLeech(),
         new Phase4aModifiers(),
         new Phase4cLowestGainsHighest(),
-        new Phase4bPreBitterLeech(),
         new Phase4bPersistentModifiers(),
         new SummaryPhase(),
         new Phase5TeaMaker(),
@@ -52,6 +52,26 @@ public static class Evaluator
     {
         var round = snapshot.Rounds.FirstOrDefault(r => r.Id == roundId) ?? throw Refusals.ResolveRoundNotFound.Exception("resolve_round: round not found");
         return Run(new EvalContext(snapshot, round, new NoDiceRoller()) { IsPreview = true });
+    }
+
+    private static readonly IReadOnlyList<EvalPhase> ModifierPipeline =
+    [
+        new LoadRollersPhase(),
+        new Phase0aMaterialiseCopies(),
+        new Phase1CastLogResolution(),
+        new WardBlockedPrepass(),
+        new Phase0bInvocationOutcomes(),
+        new Phase2WardProjection(),
+        new Phase4bPreBitterLeech(),
+        new Phase4aModifiers(),
+    ];
+
+    /// <summary>What everyone's modifier counts as this round so far. Works before anyone has rolled.</summary>
+    internal static IReadOnlyDictionary<string, decimal> Modifiers(RoundSnapshot snapshot, Guid roundId)
+    {
+        var ctx = new EvalContext(snapshot, snapshot.Rounds.First(r => r.Id == roundId), new NoDiceRoller()) { IsPreview = true };
+        foreach (var phase in ModifierPipeline) phase.Run(ctx);
+        return ctx.Modifiers;
     }
 
     private static Resolution Run(EvalContext ctx)
