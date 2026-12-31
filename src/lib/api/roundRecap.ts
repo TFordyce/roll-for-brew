@@ -27,9 +27,13 @@ export type ScrappedGeneration = {
   summary: ResolutionSummaryEntry[] | null;
   layers: CompletedLayer[];
   layerParticipants: LayerParticipant[];
+  swapRolloffs: SwapRolloff[];
 };
 
 export type LayerParticipant = { layer: number; playerId: string };
+
+/** A Layer that decided who a card swaps, not who brews (#707). */
+export type SwapRolloff = { layer: number; end: "high" | "low" };
 
 export type ResolutionSummaryEntry = {
   playerId: string;
@@ -52,6 +56,7 @@ export type RoundRecapData = {
   layers: CompletedLayer[];
   layerParticipants: LayerParticipant[];
   reactionSkips: ReactionSkip[];
+  swapRolloffs: SwapRolloff[];
 };
 
 export type ReactionSkip = { playerId: string; reason: "vote" | "timeout" };
@@ -115,10 +120,12 @@ function parseRoundRecap(raw: RoundRecapResponse): RoundRecapData {
       summary: mapSummary(g.summary),
       layers: groupRollsByLayer(g.layers),
       layerParticipants: g.layerParticipants,
+      swapRolloffs: g.swapRolloffs,
     })),
     layers: groupRollsByLayer(raw.layers),
     layerParticipants: raw.layerParticipants,
     reactionSkips: raw.reactionSkips,
+    swapRolloffs: raw.swapRolloffs,
     casts: raw.casts,
   };
 }

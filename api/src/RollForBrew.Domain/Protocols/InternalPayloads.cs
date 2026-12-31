@@ -37,6 +37,24 @@ public sealed record RollTransformCondition(
     int AdvantageAtOrAbove,
     int DisadvantageAtOrBelow);
 
+/// <summary>Which end of a <c>roll_swap</c> the players tied for.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SwapEnd>))]
+public enum SwapEnd
+{
+    [JsonStringEnumMemberName("high")] High,
+    [JsonStringEnumMemberName("low")] Low,
+}
+
+/// <summary>Marks a Layer as a Swap Roll-off (#707).</summary>
+public sealed record SwapRolloffLayer(SwapEnd End, int Layer);
+
+public sealed record SwapRolloffInputs(IReadOnlyList<SwapRolloffLayer> SwapRolloffs);
+
+/// <summary>A Swap Roll-off as its Trace step reports it.</summary>
+public sealed record SwapRolloffTrace(SwapEnd End, int Layer, IReadOnlyList<SwapRolloffRoll> Rolls);
+
+public sealed record SwapRolloffRoll(string PlayerId, int Value);
+
 public sealed record WardBlockMarker(
     Guid WardBlockedBy,
     string WardCardName,

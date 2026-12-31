@@ -79,6 +79,7 @@ function data(over: Partial<RoundRecapData> = {}): RoundRecapData {
     layers: [],
     layerParticipants: [],
     reactionSkips: [],
+    swapRolloffs: [],
     summary: null,
     provisional: false,
     ...over,
@@ -1318,6 +1319,7 @@ function scrappedGen(over: Partial<ScrappedGeneration> = {}): ScrappedGeneration
       { layer: 0, playerId: "ada" },
       { layer: 0, playerId: "ben" },
     ],
+    swapRolloffs: [],
     ...over,
   };
 }
@@ -1784,6 +1786,62 @@ describe("buildRerollChain", () => {
     const lp = parts(1, "ada", "ben");
     expect(buildRerollChain("ada", layers, lp)[0]).toMatchObject({ nat: "nat1", badgeValue: 1 });
     expect(buildRerollChain("ben", layers, lp)[0]).toMatchObject({ nat: "nat20", badgeValue: 20 });
+  });
+});
+
+describe("Swap Roll-offs (issue #707)", () => {
+  const swapTrace = (rolloffs: { end: "high" | "low"; rolls: { playerId: string; value: number }[] }[]) =>
+    data({
+      casts: [cast({ castId: "D", cardName: "Dunkin Disaster", casterPlayerId: "cass", phase: "reaction" })],
+      trace: [
+        step({
+          displayKind: "roll_swap",
+          detail: { kind: "roll_swap", rolloffs },
+          sourceCast: { castId: "D", activeEffectId: null, cardName: "Dunkin Disaster", casterPlayerId: "cass" },
+          targetPlayer: "ada",
+          before: { type: "roll", value: 17 },
+          after: { type: "roll", value: 1 },
+        }),
+      ],
+    });
+  const sentence = (rolloffs: Parameters<typeof swapTrace>[0]) =>
+    buildRoundRecap({ data: swapTrace(rolloffs), displayName }).phases[0]!.steps[0]!.sentence;
+
+  it("the swap step says who tied and what they rolled", () => {
+    expect(sentence([])).toBe("Cass played Dunkin Disaster — Ada's die is swapped");
+    expect(
+      sentence([{ end: "high", rolls: [{ playerId: "ada", value: 8 }, { playerId: "ben", value: 14 }] }]),
+    ).toBe("Cass played Dunkin Disaster — tied for highest, Ada (8) and Ben (14) rolled off; Ada's die is swapped");
+  });
+
+  it("a roll-off that tied again reads in order", () => {
+    const tied = [{ playerId: "ada", value: 8 }, { playerId: "ben", value: 8 }];
+    const again = [{ playerId: "ada", value: 3 }, { playerId: "ben", value: 9 }];
+    expect(sentence([{ end: "low", rolls: tied }, { end: "low", rolls: again }])).toContain(
+      "tied for lowest, Ada (8) and Ben (8), then Ada (3) and Ben (9) rolled off;",
+    );
+  });
+
+  it("the reroll chain marks the roll-off, drops the modifier, and keeps a later tie-break for someone who sat it out", () => {
+    const layers: CompletedLayer[] = [
+      { layer: 0, rolls: [lr("ada", 4), lr("ben", 17), lr("cass", 4)] },
+      { layer: 1, rolls: [lr("ben", 14, 5), lr("cass", 8, 5)] },
+      { layer: 2, rolls: [lr("ada", 9, 2), lr("cass", 3, 5)] },
+    ];
+    const lp = [...parts(1, "ben", "cass"), ...parts(2, "ada", "cass")];
+    const swaps = [{ layer: 1, end: "low" as const }];
+    expect(buildRerollChain("cass", layers, lp, swaps)).toEqual([
+      { layer: 1, roll: 8, modifier: 0, nat: null, badgeValue: 8, tied: false, swapRolloff: true },
+      { layer: 2, roll: 3, modifier: 5, nat: null, badgeValue: 8, tied: false },
+    ]);
+    expect(buildRerollChain("ada", layers, lp, swaps).map((l) => l.layer)).toEqual([2]);
+  });
+
+  it("a scrapped attempt with only a Swap Roll-off did not go to a tie-break", () => {
+    const layers = [layer({ layer: 0 }), layer({ layer: 1 })];
+    const swapRolloffs = [{ layer: 1, end: "high" as const }];
+    expect(buildScrappedGenerationRecap(scrappedGen({ layers, swapRolloffs }), displayName).wentToTieBreak).toBe(false);
+    expect(buildScrappedGenerationRecap(scrappedGen({ layers }), displayName).wentToTieBreak).toBe(true);
   });
 });
 

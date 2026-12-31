@@ -73,7 +73,8 @@ public static class RoomViewProjector
             : new ActiveRoundView(
                 ctx.Active.Id, ctx.Active.StartedBy, ctx.Active.Status, ctx.Active.StartedAt,
                 ctx.Active.ClosedAt, ctx.Layer, ctx.IsTiePhase, round.Participants, round.Tied,
-                round.RolledThisLayer.OrderBy(i => i, StringComparer.Ordinal).ToList(), compelled.ExpectedRollerIds);
+                round.RolledThisLayer.OrderBy(i => i, StringComparer.Ordinal).ToList(), compelled.ExpectedRollerIds,
+                BuildSwapRolloff(ctx));
 
         return new RoomViewResponse(
             version,
@@ -281,6 +282,13 @@ public static class RoomViewProjector
         return new RoundState(rolls, rolledThisLayer, participants, tied, hasDeclared, isStarter, isTied, canClose, canDeclareLate);
     }
 
+    private static SwapRolloffView? BuildSwapRolloff(ProjectContext ctx) =>
+        ctx.Active is { } active
+        && SwapRolloffs.At(ctx.S, active.Id, ctx.Layer) is { } rolloff
+        && SwapRolloffs.Cast(ctx.S, active.Id) is { } cast
+            ? new SwapRolloffView(rolloff.End, ctx.CardOfInstance(cast.CardInstanceId)?.Name ?? "")
+            : null;
+
     private static CompelledState BuildCompelledState(ProjectContext ctx, RoundState round)
     {
         var compelledRound = ctx.IsClosed && ctx.Layer == 0 ? ctx.Active : null;
@@ -401,7 +409,8 @@ public static class RoomViewProjector
         return StallDeadline.Next(new StallClockInput(
             ctx.S.DbNow, ctx.Active?.Status, ctx.Active?.StartedAt, ctx.Active?.ClosedAt, ctx.Layer, layerEntered,
             ctx.Layer == 0 && compelled.StepWaiting.Count > 0, compelled.StepEndedAt, compelled.LayerZeroWindowClosedAt,
-            reaction?.SkipVote?.PollRoundStartedAt, pendingReplayCreatedAt));
+            reaction?.SkipVote?.PollRoundStartedAt, pendingReplayCreatedAt,
+            ctx.Active is { } active && SwapRolloffs.At(ctx.S, active.Id, ctx.Layer) is not null));
     }
 
     private static IReadOnlyList<HeldCard> BuildHeldCards(ProjectContext ctx) =>

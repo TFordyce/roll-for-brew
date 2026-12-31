@@ -2848,6 +2848,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "swapRolloff": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SwapRolloffView"
+              }
+            ]
           }
         }
       },
@@ -4776,7 +4786,8 @@
           "trace",
           "summary",
           "layers",
-          "layerParticipants"
+          "layerParticipants",
+          "swapRolloffs"
         ],
         "type": "object",
         "properties": {
@@ -4836,6 +4847,12 @@
             "items": {
               "$ref": "#/components/schemas/RecapLayerParticipant"
             }
+          },
+          "swapRolloffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapSwapRolloff"
+            }
           }
         }
       },
@@ -4882,6 +4899,22 @@
           },
           "diceReduced": {
             "type": "boolean"
+          }
+        }
+      },
+      "RecapSwapRolloff": {
+        "required": [
+          "layer",
+          "end"
+        ],
+        "type": "object",
+        "properties": {
+          "layer": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "end": {
+            "$ref": "#/components/schemas/SwapEnd"
           }
         }
       },
@@ -5588,7 +5621,8 @@
           "scrappedGenerations",
           "layers",
           "layerParticipants",
-          "reactionSkips"
+          "reactionSkips",
+          "swapRolloffs"
         ],
         "type": "object",
         "properties": {
@@ -5651,6 +5685,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReactionSkip"
+            }
+          },
+          "swapRolloffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapSwapRolloff"
             }
           }
         }
@@ -5918,6 +5958,27 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "SwapEnd": {
+        "enum": [
+          "high",
+          "low"
+        ]
+      },
+      "SwapRolloffView": {
+        "required": [
+          "end",
+          "cardName"
+        ],
+        "type": "object",
+        "properties": {
+          "end": {
+            "$ref": "#/components/schemas/SwapEnd"
+          },
+          "cardName": {
+            "type": "string"
           }
         }
       },

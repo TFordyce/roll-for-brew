@@ -45,6 +45,14 @@ export type FailedOverrideCondition = {
 
 export type RollPairOp = "swap" | "min" | "max";
 
+export type SwapRolloffRolls = { end: "high" | "low"; rolls: { playerId: string; value: number }[] };
+
+export type RawSwapRolloff = {
+  end: "high" | "low";
+  layer: number;
+  rolls: { player_id: string; value: number }[];
+};
+
 export type ImmunityTier = "declared_number" | "tea_maker_override" | "lowest_roller" | "all_immune";
 
 export type ForfeitReason = "no_legal_target" | "stall" | "excluded" | "vote" | "timeout";
@@ -67,7 +75,7 @@ export type TraceStepDetail =
   | { kind: "conditional_advantage"; condition: TraceStepCondition | null }
   | { kind: "forced_reroll" }
   | { kind: "roll_flip" }
-  | { kind: "roll_swap" }
+  | { kind: "roll_swap"; rolloffs: SwapRolloffRolls[] }
   | { kind: "roll_pair_transform"; pairOp: RollPairOp | null }
   | { kind: "fixed_roll" }
   | { kind: "dice_tick"; die: number | null; rolled: number | null }
@@ -176,6 +184,7 @@ export type RawTraceStep = {
   rolloff_opponent_ids?: string[] | null;
   passed_over?: RawLastDripPassedOver[] | null;
   courage_token?: boolean;
+  swap_rolloffs?: RawSwapRolloff[] | null;
 };
 
 export type ApiRecapTraceStep = {

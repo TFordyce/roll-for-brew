@@ -13,6 +13,7 @@ const wireRecap: RoundRecapResponse = {
   layers: [{ playerId: "p", layer: 0, value: 3, modifierSnapshot: 1, discardedValue: null, enteredByAdmin: false }],
   layerParticipants: [],
   reactionSkips: [{ playerId: "q", reason: "vote" }],
+  swapRolloffs: [],
 };
 
 describe("getRoundRecap", () => {

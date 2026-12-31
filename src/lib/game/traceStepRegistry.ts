@@ -14,6 +14,7 @@ import type {
   StepCastPhaseLookup,
   StepNames,
   StepStatus,
+  SwapRolloffRolls,
   TraceStepCondition,
   TraceStepKindTable,
 } from "./traceStepTypes";
@@ -68,6 +69,22 @@ function parseFailedOverrideCondition(raw: RawTraceStep): FailedOverrideConditio
 
 function parsePairOp(raw: string | null | undefined): RollPairOp | null {
   return raw === "swap" || raw === "min" || raw === "max" ? raw : null;
+}
+
+function parseSwapRolloffs(raw: RawTraceStep["swap_rolloffs"]): SwapRolloffRolls[] {
+  return (raw ?? []).map((r) => ({
+    end: r.end,
+    rolls: r.rolls.map((roll) => ({ playerId: roll.player_id, value: roll.value })),
+  }));
+}
+
+function swapRolloffClause(rolloffs: SwapRolloffRolls[], displayName: (playerId: string) => string): string {
+  const first = rolloffs[0];
+  if (!first) return "";
+  const rolls = rolloffs
+    .map((r) => joinNames(r.rolls.map((roll) => `${displayName(roll.playerId)} (${roll.value})`), ""))
+    .join(", then ");
+  return `tied for ${first.end === "high" ? "highest" : "lowest"}, ${rolls} rolled off; `;
 }
 
 export function humanKind(kind: string): string {
@@ -235,8 +252,9 @@ export const TRACE_STEP_KINDS: TraceStepKindTable = {
     resolverPhase: "3",
   },
   roll_swap: {
-    parse: () => ({ kind: "roll_swap" }),
-    sentence: ({ names: { target, caster, cardName } }) => `${playedBy(caster, cardName)} — ${target}'s die is swapped`,
+    parse: (raw) => ({ kind: "roll_swap", rolloffs: parseSwapRolloffs(raw.swap_rolloffs) }),
+    sentence: ({ detail, names: { target, caster, cardName }, displayName }) =>
+      `${playedBy(caster, cardName)} — ${swapRolloffClause(detail.rolloffs, displayName)}${target}'s die is swapped`,
     status: defaultStepStatus,
     recapPhase: castRecapPhase,
     resolverPhase: "3",
